@@ -1,6 +1,6 @@
 {
   "name": "counter",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Keyboard-first Electron POS for a Ghanaian beverage shop. Anti-shrinkage forensics on every cedi.",
   "author": {
     "name": "Counter POS",
@@ -59,6 +59,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "electron-log": "^5.2.0",
+    "electron-updater": "6.3.9",
     "lucide-react": "^1.47.0",
     "node-thermal-printer": "^4.4.5",
     "qrcode.react": "^4.1.0",
@@ -109,6 +110,14 @@
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*"
     ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "najadams",
+        "repo": "counter",
+        "releaseType": "release"
+      }
+    ],
     "directories": {
       "output": "release/${version}",
       "buildResources": "build"
@@ -144,7 +153,6 @@
         }
       ],
       "artifactName": "Counter-Setup-${version}-${arch}.${ext}",
-      "publisherName": "Counter POS",
       "fileAssociations": []
     },
     "nsis": {

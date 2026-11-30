@@ -8,6 +8,9 @@ const base = require('./package.json').build;
 
 module.exports = {
   ...base,
+  // Its own update channel (counters.yml), so automatic updates never move a till
+  // to another edition (src/main/services/autoUpdate.ts).
+  publish: base.publish.map((p) => ({ ...p, channel: 'counters' })),
   appId: 'com.counter.pos.counters',
   productName: 'Counters',
   win: {

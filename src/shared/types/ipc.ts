@@ -3779,7 +3779,23 @@ export const IPC_CHANNELS_APP = {
   APP_ABOUT: 'app:about',
   APP_UPDATE_CHECK: 'app:update-check',
   APP_OPEN_DOWNLOAD_PAGE: 'app:open-download-page',
+  APP_AUTO_UPDATE_SET: 'app:auto-update-set',
+  APP_INSTALL_UPDATE_NOW: 'app:install-update-now',
 } as const;
+
+/** Mirrors AutoUpdateState in src/main/services/autoUpdate.ts. */
+export interface AppAutoUpdateState {
+  supported: boolean;
+  enabled: boolean;
+  status: 'UNSUPPORTED' | 'OFF' | 'IDLE' | 'CHECKING' | 'DOWNLOADING' | 'READY' | 'INSTALLING' | 'ERROR';
+  version: string | null;
+  percent: number | null;
+  error: string | null;
+  unsupportedReason: string | null;
+}
+export interface AppAutoUpdateSetRequest { enabled: boolean }
+export type AppAutoUpdateSetResponse = AppAutoUpdateState;
+export interface AppInstallUpdateNowResponse { installing: true }
 
 export type AppEdition = 'STANDARD' | 'VAT' | 'FRIENDLY' | 'COUNTERS';
 
@@ -3806,6 +3822,8 @@ export interface AppAboutResponse {
   update: AppUpdateInfo | null;
   /** False on a phone over the LAN: the page opens on the shop PC only. */
   canOpenDownloadPage: boolean;
+  /** Background download and install-when-no-shift-is-open (Windows, Linux). */
+  autoUpdate: AppAutoUpdateState | null;
 }
 export type AppUpdateCheckResponse = AppUpdateInfo | null;
 export interface AppOpenDownloadPageResponse { opened: true }

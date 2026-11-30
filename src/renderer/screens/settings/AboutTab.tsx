@@ -1,13 +1,17 @@
 // Settings → About: which Counter this is, and whether a newer one is out.
 //
-// The check itself runs in the main process against the project's GitHub
-// releases (src/main/services/updateCheck.ts). Nothing is downloaded here: the
-// owner opens the release page on the shop PC, gets the installer for this
-// edition and runs it over the old one (CLAUDE.md §16).
+// The check runs in the main process against the project's GitHub releases
+// (src/main/services/updateCheck.ts). On Windows and Linux, automatic updates
+// (autoUpdate.ts) download a newer version in the background and install it
+// when no shift is open; the owner can switch that off here. Otherwise (a Mac,
+// or switched off) the owner opens the release page on the shop PC, gets the
+// installer for this edition and runs it over the old one (CLAUDE.md §16).
 
 import { useEffect, useState } from 'react';
 import { counter } from '../../lib/ipc';
-import type { AppAboutResponse, AppUpdateInfo } from '../../../shared/types/ipc';
+import type { AppAboutResponse, AppAutoUpdateState, AppUpdateInfo } from '../../../shared/types/ipc';
+import { useSession } from '../../store/session';
+import { Checkbox } from '../../components/ui/checkbox';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -25,6 +29,8 @@ export function AboutTab() {
   const [about, setAbout] = useState<AppAboutResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const role = useSession((s) => s.workerRole);
+  const isOwner = role === 'OWNER' || role === 'FOUNDER';
 
   useEffect(() => {
     void (async () => {
@@ -41,6 +47,19 @@ export function AboutTab() {
     setAbout((a) => (a ? { ...a, update: r.data } : a));
   }
 
+  async function setAuto(enabled: boolean) {
+    setError(null);
+    const r = await counter.appSetAutoUpdate(enabled);
+    if (!r.success) { setError(r.error); return; }
+    setAbout((a) => (a ? { ...a, autoUpdate: r.data } : a));
+  }
+
+  async function installNow() {
+    setError(null);
+    const r = await counter.appInstallUpdateNow();
+    if (!r.success) setError(r.error);
+  }
+
   async function openDownloadPage() {
     const r = await counter.appOpenDownloadPage();
     if (!r.success) setError(r.error);
@@ -50,6 +69,8 @@ export function AboutTab() {
     return error ? <FeedbackBanner>{error}</FeedbackBanner> : <p className="text-sm text-text-tertiary">Loading…</p>;
   }
   const update = about.update;
+  const auto = about.autoUpdate;
+  const autoOn = !!auto?.supported && auto.enabled;
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
@@ -74,11 +95,22 @@ export function AboutTab() {
             Updates <UpdateBadge update={update} />
           </CardTitle>
           <CardDescription>
-            Counter looks for a new version twice a day when the computer is online. It downloads nothing by itself.
+            {autoOn
+              ? 'Counter looks for a new version every few hours when the computer is online, downloads it, and installs it when no shift is open.'
+              : 'Counter looks for a new version twice a day when the computer is online. It downloads nothing by itself.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {update?.status === 'AVAILABLE' && update.latestVersion ? (
+          {auto && (
+            <AutoUpdatePanel auto={auto} isOwner={isOwner} onShopPc={about.canOpenDownloadPage}
+              onToggle={(v) => void setAuto(v)} onInstallNow={() => void installNow()} />
+          )}
+          {autoOn && update?.status === 'AVAILABLE' && update.latestVersion ? (
+            <p className="text-sm">
+              Version <span className="font-mono tnum">{update.latestVersion}</span> is out. This till runs{' '}
+              <span className="font-mono tnum">{update.currentVersion}</span> and will update itself.
+            </p>
+          ) : update?.status === 'AVAILABLE' && update.latestVersion ? (
             <div className="flex flex-col gap-3">
               <p className="text-base font-semibold">
                 Version <span className="font-mono tnum">{update.latestVersion}</span> is available
@@ -128,6 +160,56 @@ export function AboutTab() {
           {error && <FeedbackBanner>{error}</FeedbackBanner>}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function AutoUpdatePanel({ auto, isOwner, onShopPc, onToggle, onInstallNow }: {
+  auto: AppAutoUpdateState;
+  isOwner: boolean;
+  onShopPc: boolean;
+  onToggle: (enabled: boolean) => void;
+  onInstallNow: () => void;
+}) {
+  if (!auto.supported) {
+    return auto.unsupportedReason
+      ? <p className="text-xs text-text-tertiary">Automatic updates: {auto.unsupportedReason}</p>
+      : null;
+  }
+  return (
+    <div className="flex flex-col gap-3 border border-border-subtle p-3">
+      <label className="flex items-start gap-3 text-sm">
+        <Checkbox className="mt-0.5" checked={auto.enabled} disabled={!isOwner}
+          onCheckedChange={(checked) => onToggle(checked === true)} />
+        <span>Install updates automatically
+          <small className="block text-xs text-text-secondary mt-1">
+            New versions download in the background. Counter installs one only when every shift is
+            closed, then starts again by itself. It saves a copy of the database first.
+          </small>
+        </span>
+      </label>
+      {!isOwner && <p className="text-xs text-text-tertiary">Only OWNER or FOUNDER can change this.</p>}
+      {auto.enabled && auto.status === 'DOWNLOADING' && (
+        <p className="text-sm">Downloading version <span className="font-mono tnum">{auto.version}</span>
+          {auto.percent != null ? ` (${auto.percent}%)` : ''}…</p>
+      )}
+      {auto.status === 'READY' && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-semibold">
+            Version <span className="font-mono tnum">{auto.version}</span> is downloaded.
+            {auto.enabled ? ' It installs when every shift is closed.' : ' Automatic install is off.'}
+          </p>
+          {isOwner && onShopPc && (
+            <Button size="sm" variant="primary" className="self-start" onClick={onInstallNow}>
+              Install now and restart
+            </Button>
+          )}
+        </div>
+      )}
+      {auto.status === 'INSTALLING' && <p className="text-sm font-semibold">Installing — Counter will close and start again.</p>}
+      {auto.enabled && auto.status === 'ERROR' && auto.error && (
+        <p className="text-xs text-text-tertiary">Last download attempt failed: {auto.error}. Counter will try again.</p>
+      )}
     </div>
   );
 }

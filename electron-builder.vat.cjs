@@ -14,6 +14,9 @@ const base = require('./package.json').build;
 
 module.exports = {
   ...base,
+  // Its own update channel (vat.yml), so automatic updates never move a till
+  // to another edition (src/main/services/autoUpdate.ts).
+  publish: base.publish.map((p) => ({ ...p, channel: 'vat' })),
   appId: 'com.counter.pos.vat',
   productName: 'Counter VAT',
   win: {

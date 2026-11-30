@@ -4159,8 +4159,10 @@ export function registerActivationHandlers(
 import {
   IPC_CHANNELS_APP,
   type AppAboutResponse, type AppOpenDownloadPageResponse, type AppUpdateCheckResponse,
+  type AppAutoUpdateSetRequest, type AppAutoUpdateSetResponse, type AppInstallUpdateNowResponse,
 } from '../../shared/types/ipc.js';
 import { RELEASES_PAGE, type Edition, type UpdateInfo } from '../services/updateCheck.js';
+import type { AutoUpdater } from '../services/autoUpdate.js';
 
 const EDITION_NAMES: Record<Edition, string> = {
   STANDARD: 'Counter', VAT: 'Counter VAT', FRIENDLY: 'Counter Friendly', COUNTERS: 'Counters',
@@ -4178,9 +4180,15 @@ export function registerAppInfoHandlers(
     arch: string;
     updates: { current: () => UpdateInfo | null; checkNow: () => Promise<UpdateInfo | null> };
     openExternal?: (url: string) => Promise<void>;
+    autoUpdater?: AutoUpdater;
   },
 ): void {
   const onShopPc = () => !requestSession.getStore() && !!info.openExternal;
+  const requireOwner = (what: string) => {
+    const w = requireWorker();
+    if (w.role !== 'OWNER' && w.role !== 'FOUNDER') throw new Error(`Only OWNER or FOUNDER can ${what}.`);
+    return w;
+  };
 
   ipcMain.handle(IPC_CHANNELS_APP.APP_ABOUT, wrap<void, AppAboutResponse>(
     () => {
@@ -4193,6 +4201,7 @@ export function registerAppInfoHandlers(
         arch: info.arch,
         update: info.updates.current(),
         canOpenDownloadPage: onShopPc(),
+        autoUpdate: info.autoUpdater?.state() ?? null,
       };
     },
     IPC_CHANNELS_APP.APP_ABOUT,
@@ -4201,9 +4210,33 @@ export function registerAppInfoHandlers(
   ipcMain.handle(IPC_CHANNELS_APP.APP_UPDATE_CHECK, wrap<void, AppUpdateCheckResponse>(
     async () => {
       requireWorker();
+      void info.autoUpdater?.checkNow();
       return info.updates.checkNow();
     },
     IPC_CHANNELS_APP.APP_UPDATE_CHECK,
+  ));
+
+  ipcMain.handle(IPC_CHANNELS_APP.APP_AUTO_UPDATE_SET, wrap<AppAutoUpdateSetRequest, AppAutoUpdateSetResponse>(
+    (req) => {
+      const w = requireOwner('change automatic updates');
+      if (typeof req?.enabled !== 'boolean') throw new Error('enabled must be true or false');
+      if (!info.autoUpdater) throw new Error('Automatic updates are not available here.');
+      return info.autoUpdater.setEnabled(req.enabled, w.workerId);
+    },
+    IPC_CHANNELS_APP.APP_AUTO_UPDATE_SET,
+  ));
+
+  // The restart happens on the shop PC, so only from the shop PC: a phone
+  // must not close the till under the person standing at it.
+  ipcMain.handle(IPC_CHANNELS_APP.APP_INSTALL_UPDATE_NOW, wrap<void, AppInstallUpdateNowResponse>(
+    () => {
+      const w = requireOwner('install an update');
+      if (!onShopPc()) throw new Error('Install the update on the shop PC');
+      if (!info.autoUpdater) throw new Error('Automatic updates are not available here.');
+      info.autoUpdater.installNow(w.workerId);
+      return { installing: true };
+    },
+    IPC_CHANNELS_APP.APP_INSTALL_UPDATE_NOW,
   ));
 
   ipcMain.handle(IPC_CHANNELS_APP.APP_OPEN_DOWNLOAD_PAGE, wrap<void, AppOpenDownloadPageResponse>(

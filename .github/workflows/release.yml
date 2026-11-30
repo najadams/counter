@@ -35,9 +35,16 @@ jobs:
         # no longer produces them. To bring one back, add its row here and
         # its installer pattern to the release `files:` list below.
         include:
+          # update_file: the channel file automatic updates read
+          # (src/main/services/autoUpdate.ts); uploaded with the installer
+          # and its .blockmap. Macs don't update themselves (unsigned).
           - os: windows-latest
             dist_script: dist:win:friendly
-            artifact_glob: 'release/*/Counter-Friendly-Setup-*.exe'
+            artifact_glob: |
+              release/*/Counter-Friendly-Setup-*.exe
+              release/*/Counter-Friendly-Setup-*.exe.blockmap
+              release/*/friendly.yml
+            update_file: friendly.yml
             artifact_name: counter-friendly-windows
           - os: macos-latest
             dist_script: dist:mac:friendly
@@ -45,7 +52,10 @@ jobs:
             artifact_name: counter-friendly-macos
           - os: ubuntu-latest
             dist_script: dist:linux:friendly
-            artifact_glob: 'release/*/Counter-Friendly-*.AppImage'
+            artifact_glob: |
+              release/*/Counter-Friendly-*.AppImage
+              release/*/friendly-linux.yml
+            update_file: friendly-linux.yml
             artifact_name: counter-friendly-linux
 
     steps:
@@ -149,6 +159,14 @@ jobs:
           ls -la release/ || true
           find release/ -type f -name 'Counter*' -print
 
+      - name: Check the update channel file
+        if: matrix.update_file
+        shell: bash
+        run: |
+          f=$(ls release/*/${{ matrix.update_file }})
+          echo "$f:"; cat "$f"
+          grep -q "^version: $(node -p "require('./package.json').version")$" "$f"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -189,8 +207,11 @@ jobs:
           # empty release. Match the installer files directly, at any depth.
           files: |
             dist/**/Counter-Friendly-Setup-*.exe
+            dist/**/Counter-Friendly-Setup-*.exe.blockmap
             dist/**/Counter-Friendly-*.dmg
             dist/**/Counter-Friendly-*.AppImage
+            dist/**/friendly.yml
+            dist/**/friendly-linux.yml
           body: |
             ## Counter Friendly ${{ github.ref_name }}
 

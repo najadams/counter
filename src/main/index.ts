@@ -262,10 +262,36 @@ app.whenReady().then(async () => {
     : 'STANDARD' as const;
   const appInfo = { version: app.getVersion(), edition, platform: process.platform, arch: process.arch };
   updateCheck.configureUpdateChecks({ currentVersion: appInfo.version, edition, platform: process.platform, arch: process.arch, userDataDir: userData });
+  // Automatic updates (autoUpdate.ts): download in the background, install
+  // only when no shift is open. Windows and Linux AppImage; not macOS (needs a
+  // signed app) and not dev runs.
+  const autoUpdateModule = await import('./services/autoUpdate.js');
+  const autoUpdateOff = process.env['COUNTER_UPDATE_CHECK'] === '0' || process.env['COUNTER_AUTO_UPDATE'] === '0';
+  const unsupportedReason = !app.isPackaged ? 'Not in a development run.'
+    : process.platform === 'darwin' ? 'On a Mac, install updates from the download page (automatic updates need a signed app).'
+    : process.platform === 'linux' && !process.env['APPIMAGE'] ? 'Only the AppImage updates itself on Linux.'
+    : autoUpdateOff ? 'Switched off for this computer (COUNTER_AUTO_UPDATE=0).'
+    : null;
+  let updater: import('./services/autoUpdate.js').Updater | null = null;
+  if (!unsupportedReason) {
+    try {
+      const { autoUpdater: eu } = await import('electron-updater');
+      eu.logger = log;
+      updater = eu as unknown as import('./services/autoUpdate.js').Updater;
+    } catch (err) {
+      log.warn(`[auto-update] updater unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  const autoUpdater = new autoUpdateModule.AutoUpdater({
+    db, deviceId, updater, unsupportedReason: unsupportedReason ?? (updater ? null : 'The updater could not start.'),
+    log: (m) => log.info(m),
+  });
+  autoUpdater.start();
   handlers.registerAppInfoHandlers(registry, {
     ...appInfo,
     updates: { current: updateCheck.currentUpdateInfo, checkNow: updateCheck.checkForUpdateNow },
     openExternal: (url) => shell.openExternal(url),
+    autoUpdater,
   });
   updateCheck.startUpdateChecks((u) => log.info(
     `[update] ${u.status}: running ${u.currentVersion}, latest ${u.latestVersion ?? 'unknown'}${u.error ? ` (${u.error})` : ''}`,

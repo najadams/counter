@@ -943,20 +943,58 @@ the shop, only `User-Agent: Counter/<version>`. The answer is kept in
 `<userData>/last_update_check.json`, so an offline till still shows the last
 one. Set `COUNTER_UPDATE_CHECK=0` to switch the check off.
 
-When a newer release exists, owners, founders and supervisors see a notice on
-Home ("Remind tomorrow" hides it for a day, per version), and About lists the
-steps and the exact installer for this edition and computer. **Download page**
-opens the GitHub release on the shop PC only; a phone on the LAN can't make the
-host open a browser. Nothing is downloaded or installed automatically.
+### Automatic updates (Windows and Linux)
 
-To update a shop: close the day, back up and copy the backup to a USB stick,
+On Windows (the NSIS install) and Linux (the AppImage), Counter updates itself
+(`src/main/services/autoUpdate.ts`, electron-updater):
+
+- A minute after start and every 4 hours, it checks this repo's latest GitHub
+  **release** and downloads a newer one in the background. The download is
+  checked against the sha512 in the release's channel file.
+- It **installs only when no shift is open on any till** (desk or phone),
+  checking every 5 minutes, then restarts by itself. A till that starts with an
+  update waiting and no shift open installs it within a minute. An ordinary quit
+  never installs. The pre-migration snapshot (§4) is still taken.
+- Each edition has its **own channel file** (`friendly.yml` /
+  `friendly-linux.yml` for Counter Friendly; `publish.channel` in
+  `electron-builder.*.cjs`), so a till never moves to another edition. CI
+  uploads the channel file and `.blockmap` with each installer.
+- Settings → About: **Install updates automatically** (on by default;
+  OWNER/FOUNDER, audited `AUTO_UPDATE_SETTINGS_CHANGED`), progress, and
+  **Install now and restart** for a downloaded update (shop PC only; refused
+  while a shift is open). The audit log records `UPDATE_DOWNLOADED` and
+  `UPDATE_INSTALLING`.
+- `COUNTER_AUTO_UPDATE=0` (or `COUNTER_UPDATE_CHECK=0`) turns it off for the
+  install. Dev runs never update.
+
+Installers are unsigned, so `win.publisherName` is deliberately **not set**:
+with it, electron-updater rejects any installer not code-signed by that name.
+Set it again once the Windows build is signed.
+
+**macOS doesn't update itself**: an app must be code-signed (Apple Developer
+ID) to replace itself, and Counter isn't. Macs keep the notice below.
+
+**Every published release reaches every online Windows/Linux shop within
+hours.** Test an installer on one PC (a workflow-dispatch build, §2a) before
+tagging. Drafts and pre-releases are ignored. To stop a bad release spreading,
+delete it (or publish a fixed higher version); tills that already installed it
+roll back with the pre-migration snapshot.
+
+### The notice, and updating by hand
+
+When a newer release exists, owners, founders and supervisors see a notice on
+Home ("Remind tomorrow" hides it for a day, per version). Where the till updates
+itself it says so; otherwise About lists the steps and the exact installer for
+this edition and computer. **Download page** opens the GitHub release on the
+shop PC only; a phone on the LAN can't make the host open a browser.
+
+To update by hand: close the day, back up and copy the backup to a USB stick,
 close Counter, run the installer for the **same edition** over the old one, and
 reopen. The data folder isn't touched, and Counter snapshots the database
 before applying new migrations (§4). A different edition installs as a separate
 app with its own empty database.
 
-Publishing a release (§2a, tag `vX.Y.Z`) is what makes the notice appear. Drafts
-and pre-releases are ignored.
+Verify with `npx vitest --run tests/auto-update.test.ts tests/about-update-ui.test.tsx`.
 
 ## 17. Kept and free — what the owner can actually spend
 

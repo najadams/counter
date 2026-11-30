@@ -33,6 +33,9 @@ export function createCounterApi(invoke: Invoke) {
     appAbout: () => invoke<ipc.AppAboutResponse>(ipc.IPC_CHANNELS_APP.APP_ABOUT, {}),
     appCheckForUpdate: () => invoke<ipc.AppUpdateCheckResponse>(ipc.IPC_CHANNELS_APP.APP_UPDATE_CHECK, {}),
     appOpenDownloadPage: () => invoke<ipc.AppOpenDownloadPageResponse>(ipc.IPC_CHANNELS_APP.APP_OPEN_DOWNLOAD_PAGE, {}),
+    appSetAutoUpdate: (enabled: boolean) =>
+      invoke<ipc.AppAutoUpdateSetResponse>(ipc.IPC_CHANNELS_APP.APP_AUTO_UPDATE_SET, { enabled }),
+    appInstallUpdateNow: () => invoke<ipc.AppInstallUpdateNowResponse>(ipc.IPC_CHANNELS_APP.APP_INSTALL_UPDATE_NOW, {}),
     syncGetConfig: () => invoke<ipc.SyncConfigView>(ipc.IPC_CHANNELS_SYNC.SYNC_GET_CONFIG, {}),
     syncSetConfig: (req: ipc.SyncSetConfigRequest) => invoke<ipc.SyncConfigView>(ipc.IPC_CHANNELS_SYNC.SYNC_SET_CONFIG, req),
     syncAddShop: (req: ipc.AddShopRequest) => invoke<ipc.AddShopResult>(ipc.IPC_CHANNELS_SYNC.SYNC_ADD_SHOP, req),
