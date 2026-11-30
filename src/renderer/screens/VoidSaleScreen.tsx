@@ -1,4 +1,6 @@
-// Recent sales and the asynchronous same-day void-request workflow.
+// Recent sales and the same-day void workflow. A cashier's void is a request
+// a senior approves; a supervisor, owner or founder voids and edits directly
+// (a supervisor's shows on the owner's to-check list).
 
 import { useEffect, useState } from 'react';
 import { useCart } from '../store/cart';
@@ -31,6 +33,9 @@ interface RecentSale {
 export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => void; onDuplicate?: () => void }) {
   const loadLines = useCart((s) => s.loadLines);
   const workerId = useSession((s) => s.workerId);
+  const role = useSession((s) => s.workerRole);
+  // Seniors act directly: no request, no approval.
+  const senior = role === 'SUPERVISOR' || role === 'OWNER' || role === 'FOUNDER';
   const [sales, setSales] = useState<RecentSale[]>([]);
   const [selected, setSelected] = useState<RecentSale | null>(null);
   const [reason, setReason] = useState('');
@@ -43,7 +48,7 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
     receipt: SaleReceipt; amountPaidPesewas: number; amountOutstandingPesewas: number | null;
   } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
-  const [correcting, setCorrecting] = useState<RecentSale | null>(null);
+  const [correcting, setCorrecting] = useState<{ sale: RecentSale; mode: 'correct' | 'edit' } | null>(null);
 
   async function refresh() {
     const r = await counter.listRecentSales(50);
@@ -121,6 +126,17 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
       refundCash: selected.cashPesewas > 0 ? cashBack === 'refund' : undefined,
     });
     if (!res.success) { setError(res.error); return; }
+    if (res.data.status === 'APPROVED') {
+      const back = res.data.cashRefundPesewas
+        ? ` Give the customer ${formatMoneyWithCurrency(res.data.cashRefundPesewas)} from ${res.data.refundDrawerName ? `${res.data.refundDrawerName}’s` : 'the'} drawer, and put the goods back on the shelf.`
+        : ' Put the goods back on the shelf.';
+      setInfo(`Voided receipt #${selected.id.slice(-8)}.${back}${role === 'SUPERVISOR' ? ' The owner will see this void on their list.' : ''}`);
+      setSelected(null);
+      setReason('');
+      setCashBack(null);
+      await refresh();
+      return;
+    }
     const refund = res.data.cashRefundPesewas
       ? ` Once approved, give the customer ${formatMoneyWithCurrency(res.data.cashRefundPesewas)} from ${res.data.refundDrawerName ? `${res.data.refundDrawerName}’s` : 'the'} drawer.`
       : '';
@@ -192,12 +208,12 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
                           </>
                         : <>
                             <Button size="sm" className="text-text-tertiary"
-                              onClick={() => { setCorrecting(s); setError(null); setInfo(null); }}>
-                              Correct
+                              onClick={() => { setCorrecting({ sale: s, mode: senior ? 'edit' : 'correct' }); setError(null); setInfo(null); }}>
+                              {senior ? 'Edit' : 'Correct'}
                             </Button>
                             <Button variant="danger" size="sm"
                               onClick={() => { setSelected(s); setReason(''); setCashBack(null); setError(null); setInfo(null); }}>
-                              Submit void request
+                              {senior ? 'Void' : 'Submit void request'}
                             </Button>
                           </>}
                     </div>
@@ -219,8 +235,8 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
         {selected && (
           <div className="panel p-6 flex flex-col gap-4">
             <div>
-              <div className="eyebrow">Same-day review</div>
-              <h3 className="text-lg font-semibold mt-1">Request void for receipt #{selected.id.slice(-8)}</h3>
+              <div className="eyebrow">{senior ? 'Void now' : 'Same-day review'}</div>
+              <h3 className="text-lg font-semibold mt-1">{senior ? 'Void' : 'Request void for'} receipt #{selected.id.slice(-8)}</h3>
             </div>
             <div className="text-text-tertiary text-sm">
               {selected.workerName} · {selected.channel} · {selected.paymentMethod} ·
@@ -256,17 +272,20 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
                 onClick={() => void submitRequest()}
                 disabled={reason.trim().length < 3 || reason.trim().length > 200 || (selected.cashPesewas > 0 && cashBack === null)}
                 className="disabled:opacity-40">
-                Submit void request
+                {senior ? 'Void sale' : 'Submit void request'}
               </Button>
             </div>
-            <p className="text-xs text-warning">Do not hand over cash or put stock back yet. The original sale remains valid until approval.</p>
+            <p className="text-xs text-warning">{senior
+              ? `The sale is voided as soon as you confirm.${role === 'SUPERVISOR' ? ' The owner will see it on their list.' : ''}`
+              : 'Do not hand over cash or put stock back yet. The original sale remains valid until approval.'}</p>
           </div>
         )}
       </main>
 
       {correcting && (
         <CorrectSaleModal
-          sale={correcting}
+          sale={correcting.sale}
+          mode={correcting.mode}
           onCancel={() => setCorrecting(null)}
           onDone={(msg) => { setCorrecting(null); setInfo(msg); void refresh(); }}
         />

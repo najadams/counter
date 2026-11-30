@@ -39,6 +39,7 @@ import {
   type CompleteSaleLine, type SalePaymentInput, type SaleChannel,
 } from './sales.js';
 import type { SaleReceipt } from '../printer/receipt.js';
+import { recordDirectAction } from './directActions.js';
 
 export const EXTRA_PAYMENT_METHODS = [
   'CASH', 'MOMO_MTN', 'MOMO_VODAFONE', 'MOMO_AIRTELTIGO', 'BANK_TRANSFER', 'CREDIT',
@@ -94,87 +95,14 @@ export async function correctSale(db: DB, input: CorrectSaleInput): Promise<Corr
   if (!EXTRA_PAYMENT_METHODS.includes(input.extraPayment?.method)) {
     throw new Error('correctSale: choose how the customer pays for the added items');
   }
-  for (const l of input.addedLines) {
-    if (!Number.isInteger(l.quantity) || l.quantity <= 0) {
-      throw new Error('correctSale: added line quantity must be a positive integer');
-    }
-    if (!Number.isInteger(l.unitPricePesewas) || l.unitPricePesewas <= 0) {
-      throw new Error('correctSale: added line unitPricePesewas must be a positive integer (additive only)');
-    }
-  }
+  assertAddedLines('correctSale', input.addedLines);
 
-  // --- load + guard the original (all before the transaction) ----------------
-  const orig = db.prepare(
-    `SELECT id, shift_id AS shiftId, worker_id AS workerId, location_id AS locationId,
-            customer_id AS customerId, channel, total_pesewas AS totalPesewas,
-            discount_pesewas AS discountPesewas, discount_reason AS discountReason,
-            is_credit AS isCredit, credit_due_date AS creditDueDate,
-            voided, superseded_by_sale_id AS supersededBy, created_at AS createdAt
-       FROM sales WHERE id = ?`,
-  ).get(input.originalSaleId) as
-    | {
-        id: string; shiftId: string; workerId: string; locationId: string;
-        customerId: string | null; channel: SaleChannel; totalPesewas: number;
-        discountPesewas: number; discountReason: string | null; isCredit: number;
-        creditDueDate: string | null;
-        voided: number; supersededBy: string | null; createdAt: string;
-      }
-    | undefined;
-  if (!orig) throw new Error(`correctSale: sale ${input.originalSaleId} not found`);
-  if (orig.voided === 1) throw new Error('correctSale: sale is already voided');
-  if (orig.supersededBy) throw new Error('correctSale: sale was already corrected');
-  const pendingVoid = db.prepare(
-    "SELECT 1 FROM sale_void_requests WHERE sale_id = ? AND status = 'PENDING' LIMIT 1",
-  ).get(orig.id);
-  if (pendingVoid) throw new Error('correctSale: sale has a pending void request; resolve or withdraw it first');
-
-  // Refuse if the sale has been (partly) returned — voiding it would
-  // double-restore stock. Those use the existing void + re-ring path.
-  const returned = db.prepare(
-    'SELECT 1 FROM customer_returns WHERE original_sale_id = ? LIMIT 1',
-  ).get(input.originalSaleId);
-  if (returned) throw new Error('correctSale: sale has a linked return; use void + re-ring instead');
-
-  // Same day, same open shift, same drawer (see the header).
-  const today = new Date().toISOString().slice(0, 10);
-  if (orig.createdAt.slice(0, 10) !== today) {
-    throw new Error('correctSale: only sales from today can be corrected; ring the missed items as a new sale');
-  }
-  assertNotSealed(db, orig.locationId, today, `correcting sale ${orig.id}`);
-  const origShift = db.prepare('SELECT closed_at AS closedAt FROM shifts WHERE id = ?')
-    .get(orig.shiftId) as { closedAt: string | null } | undefined;
-  if (!origShift || origShift.closedAt) {
-    throw new Error("correctSale: this sale's shift is closed; ring the missed items as a new sale");
-  }
+  const { orig, origSaleLines, voidLines } = loadReplaceableSale(db, input.originalSaleId, 'correctSale');
   if (input.correctorShiftId && input.correctorShiftId !== orig.shiftId) {
     throw new Error(
       "correctSale: this sale was rung in another cashier's shift; correct it at that till, or ring the missed items as a new sale",
     );
   }
-  // Pay-later sales already paid down would leave those payments allocated to
-  // the voided original. Rare on the same day; a return handles it instead.
-  const allocated = db.prepare(
-    'SELECT 1 FROM customer_payment_allocations WHERE sale_id = ? LIMIT 1',
-  ).get(orig.id);
-  if (allocated) {
-    throw new Error('correctSale: the customer has already paid towards this sale; ring the missed items as a new sale');
-  }
-
-  // Original lines for the RE-RING, at their snapshot prices + units.
-  const origSaleLines = db.prepare(
-    `SELECT product_id AS productId, quantity, unit_price_pesewas AS unitPricePesewas,
-            applied_unit_id AS unitId
-       FROM sale_lines WHERE sale_id = ? ORDER BY created_at ASC`,
-  ).all(input.originalSaleId) as Array<{
-    productId: string; quantity: number; unitPricePesewas: number; unitId: string | null;
-  }>;
-  if (origSaleLines.length === 0) throw new Error('correctSale: original has no lines (corrupt)');
-
-  // Original stock outflows for the VOID reversal — exact canonical
-  // quantities and cost values, immune to conversion-factor edits since
-  // the sale (same rationale as voidSale).
-  const voidLines = loadSaleOutflows(db, input.originalSaleId);
-  if (voidLines.length === 0) throw new Error('correctSale: original has no stock movements (corrupt)');
 
   // The corrected cart = original lines (verbatim, snapshot-priced) + additions.
   const correctedLines: CompleteSaleLine[] = [
@@ -191,64 +119,14 @@ export async function correctSale(db: DB, input: CorrectSaleInput): Promise<Corr
   const extraPesewas = input.addedLines.reduce((sum, l) => sum + l.quantity * l.unitPricePesewas, 0);
   const payments = correctedPayments(db, orig.id, orig.customerId, extraPesewas, input.extraPayment);
 
-  const now = new Date().toISOString();
-  const voidReason = `Superseded by correction of sale ${orig.id}`;
-
-  // --- one atomic transaction: void + re-ring + link + audit + purge ---------
-  // completeSaleCore runs its own inner transaction; nested inside this outer
-  // one it becomes a savepoint, so the whole correction commits or rolls back
-  // as a unit. Printing happens AFTER commit (below).
-  const core = db.transaction(() => {
-    voidSaleCore(db, {
-      sale: { id: orig.id, location_id: orig.locationId, customer_id: orig.customerId, is_credit: orig.isCredit },
-      lines: voidLines,
-      workerId: input.workerId,
-      reason: voidReason,
-      deviceId: input.deviceId,
-      supervisorApprovalId: null,
-    });
-
-    const built = completeSaleCore(db, {
-      shiftId: orig.shiftId,
-      workerId: input.workerId,
-      workerName: input.workerName,
-      locationId: orig.locationId,
-      channel: orig.channel,
-      lines: correctedLines,
-      // Carry the original discount forward as a FIXED amount (premise 5: no
-      // re-pricing). discountReason is required when discount > 0.
-      discountPesewas: orig.discountPesewas,
-      discountReason: orig.discountReason,
-      payments,
-      customerId: orig.customerId,
-      // Pay-later keeps the original due date; the customer's terms don't
-      // restart because an item was added.
-      creditDueDate: orig.creditDueDate,
-      deviceId: input.deviceId,
-      shopName: input.shopName,
-      shopSubtitle: input.shopSubtitle ?? null,
-      station: input.station,
-      lockPrices: true,
-      supersedesSaleId: orig.id,
-      allowUnrecordedStock: input.allowUnrecordedStock === true,
-    });
-
-    // Bidirectional link: the original is now provably dead for the door/reports.
-    db.prepare('UPDATE sales SET superseded_by_sale_id = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-      .run(built.saleId, now, input.workerId, orig.id);
-    db.prepare('UPDATE sales SET supersedes_sale_id = ? WHERE id = ?')
-      .run(orig.id, built.saleId);
-
-    // Purge ONLY the original's open reprint so a stale receipt can't print
-    // later and become a phantom exit token.
-    db.prepare('DELETE FROM pending_receipt_reprints WHERE sale_id = ? AND resolved_at IS NULL')
-      .run(orig.id);
-
-    logAudit(db, {
-      workerId: input.workerId,
+  return replaceSale(db, {
+    orig, voidLines, lines: correctedLines, payments,
+    voidReason: `Superseded by correction of sale ${orig.id}`,
+    allowUnrecordedStock: input.allowUnrecordedStock === true,
+    workerId: input.workerId, workerName: input.workerName, deviceId: input.deviceId,
+    shopName: input.shopName, shopSubtitle: input.shopSubtitle, station: input.station,
+    audit: (built) => ({
       action: 'SALE_CORRECTED',
-      entityType: 'sales',
-      entityId: built.saleId,
       afterValue: {
         supersedesSaleId: orig.id,
         originalTotalPesewas: orig.totalPesewas,
@@ -257,13 +135,315 @@ export async function correctSale(db: DB, input: CorrectSaleInput): Promise<Corr
         addedLineCount: input.addedLines.length,
         extraPaymentMethod: input.extraPayment.method,
       },
-      deviceId: input.deviceId,
+    }),
+  });
+}
+
+// --- a senior's edit -------------------------------------------------------
+//
+// Owners, founders and supervisors can change a sale outright: remove items,
+// change quantities and add items, with no approval. It works like a
+// correction (void the original, ring the edited sale in its place, link the
+// two, one CORRECTED receipt) so the original stays in the records. A
+// supervisor's edit goes on the owner's to-check list (directActions.ts).
+//
+// Money, when the total goes DOWN: the customer owes less on pay-later first,
+// then gets cash back from the drawer that took the sale. A sale paid by MoMo
+// or bank can't be refunded here (the money went to a wallet, not the till);
+// those keep using a void. When the total goes UP the extra is paid like a
+// correction's.
+
+const SENIOR_ROLES = new Set(['SUPERVISOR', 'OWNER', 'FOUNDER']);
+
+export interface EditSaleInput {
+  originalSaleId: string;
+  /** New quantity for original lines, by sale line id. 0 removes the line;
+   *  a line left out keeps its quantity. */
+  lineQuantities: Array<{ saleLineId: string; quantity: number }>;
+  addedLines: CompleteSaleLine[];
+  /** How an increase is paid. Required only when the total goes up. */
+  extraPayment?: CorrectSaleExtraPayment | null;
+  reason: string;
+  allowUnrecordedStock?: boolean;
+  workerId: string;
+  workerName: string;
+  deviceId: string;
+  shopName: string;
+  shopSubtitle?: string | null;
+  station?: Station;
+}
+
+export interface EditSaleResult extends CorrectSaleResult {
+  /** Cash to hand back to the customer (from the sale's drawer), or 0. */
+  cashBackPesewas: number;
+  /** Taken off what the customer owes on pay-later, or 0. */
+  creditReducedPesewas: number;
+}
+
+export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleResult> {
+  const editor = db.prepare(
+    `SELECT role FROM workers WHERE id = ? AND active = 1 AND deleted_at IS NULL AND terminated_at IS NULL`,
+  ).get(input.workerId) as { role: string } | undefined;
+  if (!editor || !SENIOR_ROLES.has(editor.role)) {
+    throw new Error('editSale: only a supervisor, owner or founder can edit a sale');
+  }
+  const reason = input.reason?.trim() ?? '';
+  if (reason.length < 3 || reason.length > 200) {
+    throw new Error('editSale: say why the sale is being edited (3 to 200 characters)');
+  }
+  assertAddedLines('editSale', input.addedLines);
+
+  const { orig, origSaleLines, voidLines } = loadReplaceableSale(db, input.originalSaleId, 'editSale');
+
+  const quantities = new Map<string, number>();
+  for (const q of input.lineQuantities) {
+    if (!origSaleLines.some((l) => l.id === q.saleLineId)) {
+      throw new Error('editSale: a changed line is not on this sale');
+    }
+    if (!Number.isInteger(q.quantity) || q.quantity < 0) {
+      throw new Error('editSale: quantities must be whole numbers, 0 to remove a line');
+    }
+    quantities.set(q.saleLineId, q.quantity);
+  }
+  const kept = origSaleLines.map((l) => ({ ...l, newQuantity: quantities.get(l.id) ?? l.quantity }));
+  const changedLines = kept.filter((l) => l.newQuantity !== l.quantity);
+  if (changedLines.length === 0 && input.addedLines.length === 0) {
+    throw new Error('editSale: nothing was changed');
+  }
+  const editedLines: CompleteSaleLine[] = [
+    ...kept.filter((l) => l.newQuantity > 0).map((l) => ({
+      productId: l.productId,
+      quantity: l.newQuantity,
+      unitPricePesewas: l.unitPricePesewas,
+      unitId: l.unitId ?? undefined,
+    })),
+    ...input.addedLines,
+  ];
+  if (editedLines.length === 0) {
+    throw new Error('editSale: every item was removed; void the sale instead');
+  }
+
+  // Line totals before the (unchanged) discount, so the difference is exact.
+  const subtotal = (lines: Array<{ quantity: number; unitPricePesewas: number }>) =>
+    lines.reduce((sum, l) => sum + l.quantity * l.unitPricePesewas, 0);
+  const deltaPesewas = subtotal(editedLines) - subtotal(origSaleLines);
+  if (orig.discountPesewas > subtotal(editedLines)) {
+    throw new Error('editSale: the sale\'s discount is more than the edited sale; void it and ring it again');
+  }
+
+  let payments: SalePaymentInput[];
+  let cashBack = 0;
+  let creditReduced = 0;
+  if (deltaPesewas > 0) {
+    if (!input.extraPayment || !EXTRA_PAYMENT_METHODS.includes(input.extraPayment.method)) {
+      throw new Error('editSale: choose how the customer pays the extra');
+    }
+    payments = correctedPayments(db, orig.id, orig.customerId, deltaPesewas, input.extraPayment);
+  } else {
+    ({ payments, cashBack, creditReduced } = reducedPayments(db, orig.id, -deltaPesewas));
+  }
+
+  const result = await replaceSale(db, {
+    orig, voidLines, lines: editedLines, payments,
+    voidReason: `Superseded by edit of sale ${orig.id}: ${reason}`,
+    allowUnrecordedStock: input.allowUnrecordedStock === true,
+    workerId: input.workerId, workerName: input.workerName, deviceId: input.deviceId,
+    shopName: input.shopName, shopSubtitle: input.shopSubtitle, station: input.station,
+    audit: (built) => ({
+      action: 'SALE_EDITED',
+      afterValue: {
+        supersedesSaleId: orig.id,
+        reason,
+        originalTotalPesewas: orig.totalPesewas,
+        editedTotalPesewas: built.totalPesewas,
+        deltaPesewas: built.totalPesewas - orig.totalPesewas,
+        changedLines: changedLines.map((l) => ({ productId: l.productId, from: l.quantity, to: l.newQuantity })),
+        addedLineCount: input.addedLines.length,
+        extraPaymentMethod: deltaPesewas > 0 ? input.extraPayment!.method : null,
+        cashBackPesewas: cashBack,
+        creditReducedPesewas: creditReduced,
+      },
+    }),
+    afterCommit: (built) => recordDirectAction(db, {
+      kind: 'SALE_EDIT', entityId: built.saleId, saleId: orig.id,
+      workerId: input.workerId, locationId: orig.locationId,
+      summary: `Edited sale #${orig.id.slice(-6)}: ${changedLines.length} line(s) changed, ${input.addedLines.length} added`
+        + ` (${orig.totalPesewas} → ${built.totalPesewas} pesewas)`,
+      amountPesewas: built.totalPesewas - orig.totalPesewas,
+      reason, deviceId: input.deviceId,
+    }),
+  });
+  return { ...result, cashBackPesewas: cashBack, creditReducedPesewas: creditReduced };
+}
+
+// --- shared by correction and edit ------------------------------------------
+
+interface ReplaceableSale {
+  id: string; shiftId: string; workerId: string; locationId: string;
+  customerId: string | null; channel: SaleChannel; totalPesewas: number;
+  discountPesewas: number; discountReason: string | null; isCredit: number;
+  creditDueDate: string | null;
+  voided: number; supersededBy: string | null; createdAt: string;
+}
+
+function assertAddedLines(label: string, lines: CompleteSaleLine[]): void {
+  for (const l of lines) {
+    if (!Number.isInteger(l.quantity) || l.quantity <= 0) {
+      throw new Error(`${label}: added line quantity must be a positive integer`);
+    }
+    if (!Number.isInteger(l.unitPricePesewas) || l.unitPricePesewas <= 0) {
+      throw new Error(`${label}: added line unitPricePesewas must be a positive integer`);
+    }
+  }
+}
+
+/** The sale to replace, after every guard: today, its shift still open, not
+ *  voided/corrected/returned/paid towards, no pending void request. */
+function loadReplaceableSale(db: DB, saleId: string, label: string) {
+  const orig = db.prepare(
+    `SELECT id, shift_id AS shiftId, worker_id AS workerId, location_id AS locationId,
+            customer_id AS customerId, channel, total_pesewas AS totalPesewas,
+            discount_pesewas AS discountPesewas, discount_reason AS discountReason,
+            is_credit AS isCredit, credit_due_date AS creditDueDate,
+            voided, superseded_by_sale_id AS supersededBy, created_at AS createdAt
+       FROM sales WHERE id = ?`,
+  ).get(saleId) as ReplaceableSale | undefined;
+  if (!orig) throw new Error(`${label}: sale ${saleId} not found`);
+  if (orig.voided === 1) throw new Error(`${label}: sale is already voided`);
+  if (orig.supersededBy) throw new Error(`${label}: sale was already corrected`);
+  const pendingVoid = db.prepare(
+    "SELECT 1 FROM sale_void_requests WHERE sale_id = ? AND status = 'PENDING' LIMIT 1",
+  ).get(orig.id);
+  if (pendingVoid) throw new Error(`${label}: sale has a pending void request; resolve or withdraw it first`);
+
+  // Refuse if the sale has been (partly) returned — voiding it would
+  // double-restore stock. Those use the existing void + re-ring path.
+  const returned = db.prepare(
+    'SELECT 1 FROM customer_returns WHERE original_sale_id = ? LIMIT 1',
+  ).get(saleId);
+  if (returned) throw new Error(`${label}: sale has a linked return; use void + re-ring instead`);
+
+  // Same day, same open shift, same drawer (see the header).
+  const today = new Date().toISOString().slice(0, 10);
+  if (orig.createdAt.slice(0, 10) !== today) {
+    throw new Error(`${label}: only sales from today can be ${label === 'correctSale' ? 'corrected' : 'edited'}; ring the missed items as a new sale`);
+  }
+  assertNotSealed(db, orig.locationId, today, `${label === 'correctSale' ? 'correcting' : 'editing'} sale ${orig.id}`);
+  const origShift = db.prepare('SELECT closed_at AS closedAt FROM shifts WHERE id = ?')
+    .get(orig.shiftId) as { closedAt: string | null } | undefined;
+  if (!origShift || origShift.closedAt) {
+    throw new Error(`${label}: this sale's shift is closed; ring the missed items as a new sale`);
+  }
+  // Pay-later sales already paid down would leave those payments allocated to
+  // the voided original. Rare on the same day; a return handles it instead.
+  const allocated = db.prepare(
+    'SELECT 1 FROM customer_payment_allocations WHERE sale_id = ? LIMIT 1',
+  ).get(orig.id);
+  if (allocated) {
+    throw new Error(`${label}: the customer has already paid towards this sale; ring the missed items as a new sale`);
+  }
+
+  // Original lines for the RE-RING, at their snapshot prices + units.
+  const origSaleLines = db.prepare(
+    `SELECT id, product_id AS productId, quantity, unit_price_pesewas AS unitPricePesewas,
+            applied_unit_id AS unitId
+       FROM sale_lines WHERE sale_id = ? ORDER BY created_at ASC`,
+  ).all(saleId) as Array<{
+    id: string; productId: string; quantity: number; unitPricePesewas: number; unitId: string | null;
+  }>;
+  if (origSaleLines.length === 0) throw new Error(`${label}: original has no lines (corrupt)`);
+
+  // Original stock outflows for the VOID reversal — exact canonical
+  // quantities and cost values, immune to conversion-factor edits since
+  // the sale (same rationale as voidSale).
+  const voidLines = loadSaleOutflows(db, saleId);
+  if (voidLines.length === 0) throw new Error(`${label}: original has no stock movements (corrupt)`);
+  return { orig, origSaleLines, voidLines };
+}
+
+type BuiltSale = ReturnType<typeof completeSaleCore>;
+
+/** Void the original and ring its replacement, in one transaction; then print. */
+async function replaceSale(db: DB, args: {
+  orig: ReplaceableSale;
+  voidLines: ReturnType<typeof loadSaleOutflows>;
+  lines: CompleteSaleLine[];
+  payments: SalePaymentInput[];
+  voidReason: string;
+  allowUnrecordedStock: boolean;
+  workerId: string; workerName: string; deviceId: string;
+  shopName: string; shopSubtitle?: string | null; station?: Station;
+  audit: (built: BuiltSale) => { action: string; afterValue: Record<string, unknown> };
+  afterCommit?: (built: BuiltSale) => void;
+}): Promise<CorrectSaleResult> {
+  const { orig } = args;
+  const now = new Date().toISOString();
+
+  // --- one atomic transaction: void + re-ring + link + audit + purge ---------
+  // completeSaleCore runs its own inner transaction; nested inside this outer
+  // one it becomes a savepoint, so the whole change commits or rolls back
+  // as a unit. Printing happens AFTER commit (below).
+  const core = db.transaction(() => {
+    voidSaleCore(db, {
+      sale: { id: orig.id, location_id: orig.locationId, customer_id: orig.customerId, is_credit: orig.isCredit },
+      lines: args.voidLines,
+      workerId: args.workerId,
+      reason: args.voidReason,
+      deviceId: args.deviceId,
+      supervisorApprovalId: null,
     });
+
+    const built = completeSaleCore(db, {
+      shiftId: orig.shiftId,
+      workerId: args.workerId,
+      workerName: args.workerName,
+      locationId: orig.locationId,
+      channel: orig.channel,
+      lines: args.lines,
+      // Carry the original discount forward as a FIXED amount (premise 5: no
+      // re-pricing). discountReason is required when discount > 0.
+      discountPesewas: orig.discountPesewas,
+      discountReason: orig.discountReason,
+      payments: args.payments,
+      customerId: orig.customerId,
+      // Pay-later keeps the original due date; the customer's terms don't
+      // restart because the sale changed.
+      creditDueDate: orig.creditDueDate,
+      deviceId: args.deviceId,
+      shopName: args.shopName,
+      shopSubtitle: args.shopSubtitle ?? null,
+      station: args.station,
+      lockPrices: true,
+      supersedesSaleId: orig.id,
+      allowUnrecordedStock: args.allowUnrecordedStock,
+    });
+
+    // Bidirectional link: the original is now provably dead for the door/reports.
+    db.prepare('UPDATE sales SET superseded_by_sale_id = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+      .run(built.saleId, now, args.workerId, orig.id);
+    db.prepare('UPDATE sales SET supersedes_sale_id = ? WHERE id = ?')
+      .run(orig.id, built.saleId);
+
+    // Purge ONLY the original's open reprint so a stale receipt can't print
+    // later and become a phantom exit token.
+    db.prepare('DELETE FROM pending_receipt_reprints WHERE sale_id = ? AND resolved_at IS NULL')
+      .run(orig.id);
+
+    const audit = args.audit(built);
+    logAudit(db, {
+      workerId: args.workerId,
+      action: audit.action,
+      entityType: 'sales',
+      entityId: built.saleId,
+      afterValue: audit.afterValue,
+      deviceId: args.deviceId,
+    });
+    args.afterCommit?.(built);
 
     return built;
   })();
 
-  // --- print the corrected receipt (after commit) ----------------------------
+  // --- print the replacement receipt (after commit) --------------------------
   const station = core.station;
   let printerFailed = false;
   let printerError: string | undefined;
@@ -275,7 +455,7 @@ export async function correctSale(db: DB, input: CorrectSaleInput): Promise<Corr
     printerError = err instanceof Error ? err.message : String(err);
   }
   if (printerFailed) {
-    flagReceiptFailed(db, core.saleId, station, printerError, input.workerId, input.deviceId);
+    flagReceiptFailed(db, core.saleId, station, printerError, args.workerId, args.deviceId);
   }
 
   return {
@@ -289,6 +469,49 @@ export async function correctSale(db: DB, input: CorrectSaleInput): Promise<Corr
     receipt: core.receipt,
     station,
   };
+}
+
+/**
+ * The edited sale's tenders when its total went down by `reducePesewas`:
+ * what's owed on pay-later comes down first, then cash goes back from the
+ * drawer. MoMo and bank tenders are never touched.
+ */
+function reducedPayments(db: DB, originalSaleId: string, reducePesewas: number): {
+  payments: SalePaymentInput[]; cashBack: number; creditReduced: number;
+} {
+  const original = db.prepare(
+    `SELECT payment_method AS method, amount_pesewas AS amountPesewas, reference
+       FROM sale_payments WHERE sale_id = ? ORDER BY display_order, created_at`,
+  ).all(originalSaleId) as Array<{ method: string; amountPesewas: number; reference: string | null }>;
+  if (original.length === 0) throw new Error('editSale: original has no payments (corrupt)');
+  const payments: SalePaymentInput[] = original.map((p) => ({
+    method: p.method,
+    amountPesewas: p.amountPesewas,
+    reference: p.reference,
+    cashGivenPesewas: p.method === 'CASH' ? p.amountPesewas : null,
+  }));
+  let left = reducePesewas;
+  const takeFrom = (method: string): number => {
+    let taken = 0;
+    for (const p of payments) {
+      if (p.method !== method || left === 0) continue;
+      const cut = Math.min(p.amountPesewas, left);
+      p.amountPesewas -= cut;
+      if (p.method === 'CASH') p.cashGivenPesewas = p.amountPesewas;
+      left -= cut;
+      taken += cut;
+    }
+    return taken;
+  };
+  const creditReduced = takeFrom('CREDIT');
+  const cashBack = takeFrom('CASH');
+  if (left > 0) {
+    throw new Error(
+      `editSale: ${left} pesewas of this sale was paid by MoMo or bank and can't be given back here; ` +
+      'refund it to the customer and void the sale instead',
+    );
+  }
+  return { payments: payments.filter((p) => p.amountPesewas > 0), cashBack, creditReduced };
 }
 
 /**

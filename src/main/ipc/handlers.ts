@@ -37,6 +37,9 @@ import {
   type SaleVoidRequestGetRequest, type SaleVoidRequestReviewRequest,
   type SaleVoidRequestWithdrawRequest, type SaleVoidRequestPendingCountResponse,
   type SaleCorrectRequest, type SaleCorrectResponse,
+  type SaleEditRequest, type SaleEditResponse,
+  type DirectActionListRequest, type DirectActionListResponse, type DirectActionCheckRequest,
+  type DirectActionRow, type DirectActionUncheckedCountResponse,
   type ShiftCloseRequest, type ShiftCloseResponse,
   type ShiftGetOpenResponse, type ShiftOpenRequest, type ShiftOpenResponse,
   type ShiftSubmitCountRequest, type ShiftSubmitCountResponse,
@@ -84,7 +87,6 @@ import { priceForUnit } from '../services/productUnits.js';
 import { searchCustomers } from '../services/customers.js';
 import { unitsOnHand } from '../services/stockMovements.js';
 import {
-  createSaleVoidRequest,
   getSaleVoidRequest,
   listRecentSales,
   listSaleVoidRequests,
@@ -92,7 +94,10 @@ import {
   reviewSaleVoidRequest,
   withdrawSaleVoidRequest,
 } from '../services/voids.js';
-import { correctSale } from '../services/correctSale.js';
+import { correctSale, editSale } from '../services/correctSale.js';
+import {
+  checkDirectAction, listDirectActions, submitSaleVoid, submitStockReceipt, uncheckedDirectActionCount,
+} from '../services/directActions.js';
 import { listRecentBreakage, reportBreakage } from '../services/breakage.js';
 import { getMonthlyUsage, recordConsumption } from '../services/consumption.js';
 import { listActiveSuppliers } from '../services/stockReceipts.js';
@@ -103,7 +108,7 @@ import {
 import { DEFAULT_LOCATION_ID } from '../../shared/lib/constants.js';
 import { logAudit } from '../db/audit.js';
 import {
-  createStockReceiptRequest, getStockReceiptRequest, listStockReceiptRequests,
+  getStockReceiptRequest, listStockReceiptRequests,
   reviewStockReceiptRequest, stockReceiptRequestPendingCount, withdrawStockReceiptRequest,
 } from '../services/stockReceiptRequests.js';
 import {
@@ -512,7 +517,8 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.SALE_VOID_REQUEST_CREATE, wrap<SaleVoidRequestCreateRequest, SaleVoidRequestDetail>(
     (req) => {
       const w = requireWorker();
-      const created = createSaleVoidRequest(db, {
+      // A senior's void takes effect now; a cashier's waits for approval.
+      const created = submitSaleVoid(db, {
         saleId: req.saleId,
         reason: req.reason,
         requesterWorkerId: w.workerId,
@@ -605,6 +611,55 @@ export function registerIpcHandlers(
       };
     },
     IPC_CHANNELS.SALE_CORRECT,
+  ));
+  ipcMain.handle(IPC_CHANNELS.SALE_EDIT, wrap<SaleEditRequest, SaleEditResponse>(
+    async (req) => {
+      const w = requireWorker();
+      assertSalesAllowed(db, app?.getPath('userData'));
+      const header = getShopHeader(db);
+      const r = await editSale(db, {
+        originalSaleId: req.originalSaleId,
+        lineQuantities: req.lineQuantities ?? [],
+        addedLines: req.addedLines ?? [],
+        extraPayment: req.extraPayment ?? null,
+        reason: req.reason,
+        allowUnrecordedStock: req.allowUnrecordedStock,
+        workerId: w.workerId, workerName: w.fullName,
+        deviceId: currentDeviceId(deviceId), shopName: header.shopName, shopSubtitle: header.shopSubtitle,
+        station: currentStation(),
+      });
+      refreshExactIntelligenceNonFatal(db, w.workerId, currentDeviceId(deviceId));
+      return {
+        originalSaleId: r.originalSaleId, newSaleId: r.newSaleId,
+        totalPesewas: r.totalPesewas, deltaPesewas: r.deltaPesewas,
+        changePesewas: r.changePesewas, printerFailed: r.printerFailed,
+        printerError: r.printerError, station: r.station,
+        cashBackPesewas: r.cashBackPesewas, creditReducedPesewas: r.creditReducedPesewas,
+      };
+    },
+    IPC_CHANNELS.SALE_EDIT,
+  ));
+  ipcMain.handle(IPC_CHANNELS.DIRECT_ACTION_LIST, wrap<DirectActionListRequest, DirectActionListResponse>(
+    (req) => {
+      const w = requireWorker();
+      return { actions: listDirectActions(db, { actorWorkerId: w.workerId, status: req.status, limit: req.limit }) };
+    },
+    IPC_CHANNELS.DIRECT_ACTION_LIST,
+  ));
+  ipcMain.handle(IPC_CHANNELS.DIRECT_ACTION_CHECK, wrap<DirectActionCheckRequest, DirectActionRow>(
+    (req) => {
+      const w = requireWorker();
+      return checkDirectAction(db, { id: req.id, actorWorkerId: w.workerId, deviceId: currentDeviceId(deviceId) });
+    },
+    IPC_CHANNELS.DIRECT_ACTION_CHECK,
+  ));
+  ipcMain.handle(IPC_CHANNELS.DIRECT_ACTION_UNCHECKED_COUNT, wrap<unknown, DirectActionUncheckedCountResponse>(
+    () => {
+      const w = requireWorker();
+      // Only owners see the list; everyone else counts none.
+      return { count: ['OWNER', 'FOUNDER'].includes(w.role) ? uncheckedDirectActionCount(db) : 0 };
+    },
+    IPC_CHANNELS.DIRECT_ACTION_UNCHECKED_COUNT,
   ));
 
   // --- variance investigations ------------------------------------------
@@ -705,7 +760,8 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.STOCK_RECEIPT_REQUEST_CREATE, wrap<StockReceiptRequestCreateRequest, StockReceiptRequestDetail>(
     (req) => {
       const w = requireWorker();
-      const created = createStockReceiptRequest(db, { ...req, locationId: DEFAULT_LOCATION_ID,
+      // A senior's delivery posts now; a cashier's waits for approval.
+      const created = submitStockReceipt(db, { ...req, locationId: DEFAULT_LOCATION_ID,
         requesterWorkerId: w.workerId, deviceId: currentDeviceId(deviceId) });
       refreshExactIntelligenceNonFatal(db, w.workerId, currentDeviceId(deviceId));
       return created;

@@ -41,6 +41,7 @@ import PaperReceiptsScreen from './PaperReceiptsScreen';
 import VoidApprovalsScreen from './VoidApprovalsScreen';
 import VarianceCasesScreen from './VarianceCasesScreen';
 import StockReceiptApprovalsScreen from './StockReceiptApprovalsScreen';
+import SupervisorActionsScreen from './SupervisorActionsScreen';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { Kbd } from '../components/ui/kbd';
 import { IntelligenceBriefPanel } from '../components/IntelligenceBriefPanel';
@@ -54,7 +55,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { useVocabulary } from '../store/business';
 
-type View = 'home' | 'sale' | 'void' | 'voidApprovals' | 'varianceCases' | 'stockApprovals' | 'breakage' | 'consumption' | 'stock' | 'settings' | 'stocktake' | 'summary' | 'customers' | 'reports' | 'intelligence' | 'pendingOrders' | 'moneyOut' | 'paperReceipts';
+type View = 'home' | 'sale' | 'void' | 'voidApprovals' | 'supervisorActions' | 'varianceCases' | 'stockApprovals' | 'breakage' | 'consumption' | 'stock' | 'settings' | 'stocktake' | 'summary' | 'customers' | 'reports' | 'intelligence' | 'pendingOrders' | 'moneyOut' | 'paperReceipts';
 
 export default function HomeScreen({ onReactivate }: { onReactivate?: () => void } = {}) {
   const words = useVocabulary();
@@ -75,6 +76,9 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   const [varianceCounts, setVarianceCounts] = useState({ openCount: 0, overdueCount: 0, unresolvedPesewas: 0 });
   const [stockRequestCounts, setStockRequestCounts] = useState({ minePendingCount: 0, reviewablePendingCount: 0 });
   const isSenior = workerRole === 'SUPERVISOR' || workerRole === 'OWNER' || workerRole === 'FOUNDER';
+  const isOwner = workerRole === 'OWNER' || workerRole === 'FOUNDER';
+  // Supervisors' direct voids, edits and deliveries the owner hasn't checked.
+  const [uncheckedSupervisorActions, setUncheckedSupervisorActions] = useState(0);
   // The cart store outlives SaleScreen, so leaving for home keeps an unfinished
   // sale. The Friendly menu offers "Continue sale" while lines remain.
   const cartItemCount = useCart((s) => s.lines.reduce((n, l) => n + l.quantity, 0));
@@ -99,6 +103,14 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     const onFocus = () => void refresh(); window.addEventListener('focus', onFocus);
     return () => { cancelled = true; window.clearInterval(interval); window.removeEventListener('focus', onFocus); };
   }, [view]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    let cancelled = false;
+    async function refresh() { const result = await counter.directActionUncheckedCount(); if (!cancelled && result.success) setUncheckedSupervisorActions(result.data.count); }
+    void refresh(); const interval = window.setInterval(() => void refresh(), 10_000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [isOwner, view]);
 
   useEffect(() => {
     if (!isSenior) return;
@@ -205,6 +217,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   if (view === 'sale') return <SaleScreen onExit={() => setView('home')} />;
   if (view === 'void') return <VoidSaleScreen onExit={() => setView('home')} onDuplicate={() => setView('sale')} />;
   if (view === 'voidApprovals') return <VoidApprovalsScreen onExit={() => setView('home')} />;
+  if (view === 'supervisorActions') return <SupervisorActionsScreen onExit={() => setView('home')} />;
   if (view === 'varianceCases') return <VarianceCasesScreen onExit={() => setView('home')} />;
   if (view === 'stockApprovals') return <StockReceiptApprovalsScreen onExit={() => setView('home')} />;
   if (view === 'breakage') return <BreakageScreen onExit={() => setView('home')} />;
@@ -287,6 +300,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
               <>
                 <FriendlyHomeMenu
                   isSenior={isSenior}
+                  isOwner={isOwner}
                   cartItemCount={cartItemCount}
                   counts={{
                     pendingOrders: pendingOrderCount,
@@ -297,6 +311,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
                     openVarianceCases: varianceCounts.openCount,
                     overdueVarianceCases: varianceCounts.overdueCount,
                     unresolvedVariancePesewas: varianceCounts.unresolvedPesewas,
+                    uncheckedSupervisorActions,
                   }}
                   onNavigate={setView}
                   onCloseShift={() => { setStep('count'); setError(null); }}
@@ -325,10 +340,11 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
               <ActionRow label="Daily summary" hot="F5" caption="Revenue, margin, shrinkage, alerts." onClick={() => setView('summary')} />
               <ActionRow label="Customers" hot="F6" caption="Debts, take payments, aging." onClick={() => setView('customers')} />
               <ActionRow label="Breakage" hot="F7" caption="Report broken/leaked stock with photo." onClick={() => setView('breakage')} />
-              <ActionRow label="Stock receipt" hot="F8" kind={stockRequestCounts.minePendingCount > 0 ? 'warn' : 'default'} caption={stockRequestCounts.minePendingCount > 0 ? `${stockRequestCounts.minePendingCount} of your receipt request(s) await approval.` : 'Record a delivery and submit it for approval.'} onClick={() => setView('stock')} />
+              <ActionRow label="Stock receipt" hot="F8" kind={stockRequestCounts.minePendingCount > 0 ? 'warn' : 'default'} caption={stockRequestCounts.minePendingCount > 0 ? `${stockRequestCounts.minePendingCount} of your receipt request(s) await approval.` : isSenior ? 'Record a delivery; it is received straight away.' : 'Record a delivery and submit it for approval.'} onClick={() => setView('stock')} />
               <ActionRow label="Paper receipts" caption="Review photographed receipts before posting sales." onClick={() => setView('paperReceipts')} />
-              <ActionRow label="Recent sales" hot="F11" kind={voidCounts.minePendingCount > 0 ? 'warn' : 'default'} caption={voidCounts.minePendingCount > 0 ? `${voidCounts.minePendingCount} of your void request(s) await a decision.` : 'Review receipts and submit same-day void requests.'} onClick={() => setView('void')} />
+              <ActionRow label="Recent sales" hot="F11" kind={voidCounts.minePendingCount > 0 ? 'warn' : 'default'} caption={voidCounts.minePendingCount > 0 ? `${voidCounts.minePendingCount} of your void request(s) await a decision.` : isSenior ? 'Review receipts; void or edit same-day sales.' : 'Review receipts and submit same-day void requests.'} onClick={() => setView('void')} />
               {isSenior && <ActionRow label="Void approvals" kind={voidCounts.reviewablePendingCount > 0 ? 'warn' : 'default'} caption={voidCounts.reviewablePendingCount > 0 ? `${voidCounts.reviewablePendingCount} request(s) waiting for your decision.` : 'Review pending requests and decision history.'} onClick={() => setView('voidApprovals')} />}
+              {isOwner && <ActionRow label="Supervisor actions" kind={uncheckedSupervisorActions > 0 ? 'warn' : 'default'} caption={uncheckedSupervisorActions > 0 ? `${uncheckedSupervisorActions} void(s), edit(s) or deliver(ies) to check.` : 'Voids, edits and deliveries supervisors did without approval.'} onClick={() => setView('supervisorActions')} />}
               {isSenior && <ActionRow label="Variance cases" kind={varianceCounts.overdueCount > 0 ? 'warn' : 'default'} caption={varianceCounts.openCount > 0 ? `${varianceCounts.openCount} open · ${varianceCounts.overdueCount} overdue · ${formatMoneyWithCurrency(varianceCounts.unresolvedPesewas)} unresolved.` : 'Investigate cash, stock, account, and customer differences.'} onClick={() => setView('varianceCases')} />}
               {isSenior && <ActionRow label="Stock approvals" kind={stockRequestCounts.reviewablePendingCount > 0 ? 'warn' : 'default'} caption={stockRequestCounts.reviewablePendingCount > 0 ? `${stockRequestCounts.reviewablePendingCount} receipt request(s) waiting for review.` : 'Approve supplier deliveries before inventory and payables change.'} onClick={() => setView('stockApprovals')} />}
               <ActionRow label="Settings" hot="F12" caption="Workers admin, change PIN." onClick={() => setView('settings')} />

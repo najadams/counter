@@ -119,6 +119,14 @@ export function createCounterApi(invoke: Invoke) {
       invoke<ipc.SaleVoidRequestPendingCountResponse>(ipc.IPC_CHANNELS.SALE_VOID_REQUEST_PENDING_COUNT, {}),
     correctSale: (req: ipc.SaleCorrectRequest) =>
       invoke<ipc.SaleCorrectResponse>(ipc.IPC_CHANNELS.SALE_CORRECT, req),
+    editSale: (req: ipc.SaleEditRequest) =>
+      invoke<ipc.SaleEditResponse>(ipc.IPC_CHANNELS.SALE_EDIT, req),
+    directActionList: (req: ipc.DirectActionListRequest) =>
+      invoke<ipc.DirectActionListResponse>(ipc.IPC_CHANNELS.DIRECT_ACTION_LIST, req),
+    directActionCheck: (id: string) =>
+      invoke<ipc.DirectActionRow>(ipc.IPC_CHANNELS.DIRECT_ACTION_CHECK, { id }),
+    directActionUncheckedCount: () =>
+      invoke<ipc.DirectActionUncheckedCountResponse>(ipc.IPC_CHANNELS.DIRECT_ACTION_UNCHECKED_COUNT, {}),
 
     // variance investigations
     varianceCaseCreate: (req: ipc.VarianceCaseCreateRequest) =>

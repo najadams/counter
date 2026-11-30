@@ -1041,6 +1041,7 @@ export interface SaleWithLinesForDuplicate {
   customerId: string | null;
   customerName: string | null;
   lines: Array<{
+    saleLineId: string;
     productId: string; productSku: string; productName: string;
     quantity: number; unitPricePesewas: number; unitsOnHand: number;
     unitId: string | null; unitName: string; factor: number;
@@ -1071,7 +1072,7 @@ export function getSaleWithLines(db: DB, saleId: string): SaleWithLinesForDuplic
   // round-trips into a cart line with sensible defaults.
   const rows = db
     .prepare(
-      `SELECT sl.product_id AS productId, p.sku AS productSku, p.name AS productName,
+      `SELECT sl.id AS saleLineId, sl.product_id AS productId, p.sku AS productSku, p.name AS productName,
               sl.quantity, sl.unit_price_pesewas AS unitPricePesewas,
               sl.applied_unit_id AS unitId,
               COALESCE(pu.unit_name, 'UNIT') AS unitName,
@@ -1083,6 +1084,7 @@ export function getSaleWithLines(db: DB, saleId: string): SaleWithLinesForDuplic
          ORDER BY sl.created_at ASC`,
     )
     .all(saleId) as Array<{
+      saleLineId: string;
       productId: string; productSku: string; productName: string;
       quantity: number; unitPricePesewas: number;
       unitId: string | null; unitName: string; factor: number;

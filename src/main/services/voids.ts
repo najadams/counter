@@ -244,7 +244,11 @@ export function reviewSaleVoidRequest(db: DB, input: {
   note?: string | null;
   reviewerWorkerId: string;
   deviceId: string;
-}): SaleVoidRequestDetail {
+}, opts: {
+  /** A senior voiding directly (directActions.submitSaleVoid): their own
+   *  request, approved in the same step. Never set from a renderer request. */
+  direct?: boolean;
+} = {}): SaleVoidRequestDetail {
   const reviewer = activeWorker(db, input.reviewerWorkerId);
   if (!SUPERVISOR_ROLES.has(reviewer.role)) {
     throw new Error('sale void review requires SUPERVISOR, OWNER, or FOUNDER');
@@ -266,7 +270,7 @@ export function reviewSaleVoidRequest(db: DB, input: {
     } | undefined;
     if (!request) throw new Error(`sale void request ${input.requestId} not found`);
     if (request.status !== 'PENDING') throw new Error(`sale void request is already ${request.status.toLowerCase()}`);
-    if (request.requestedBy === reviewer.id && reviewer.role === 'SUPERVISOR') {
+    if (request.requestedBy === reviewer.id && reviewer.role === 'SUPERVISOR' && !opts.direct) {
       throw new Error('a supervisor cannot review their own void request');
     }
 
@@ -350,6 +354,7 @@ export function reviewSaleVoidRequest(db: DB, input: {
         saleId: sale.id,
         note,
         selfApproved: request.requestedBy === reviewer.id,
+        direct: opts.direct === true,
         reversalMovementCount: reversal.reversalMovementCount,
         customerBalanceDelta: reversal.customerBalanceDelta,
         cashRefundPesewas: request.cashRefundPesewas,
