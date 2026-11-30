@@ -131,6 +131,12 @@ app.whenReady().then(async () => {
   // Console-print fallback is a dev convenience only. In the packaged app an
   // unconfigured/unreachable station must fail loud, never silently "succeed".
   printerModule.setPrinterDevMode(isDev);
+  // Receipts print as a picture in Verdana (like the on-screen preview);
+  // anything that stops the picture falls back to the printer's own font.
+  if (process.env['COUNTER_RECEIPT_TEXT_ONLY'] !== '1') {
+    const { renderReceiptBitmap } = await import('./printer/electronRaster.js');
+    printerModule.setReceiptRasterizer(renderReceiptBitmap);
+  }
   const userData = app.getPath('userData');
   const dbPath = connection.defaultDbPath(userData);
   log.info(`[main] DB path: ${dbPath}`);

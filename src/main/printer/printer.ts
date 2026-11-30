@@ -15,6 +15,11 @@
 import type { SaleReceipt } from './receipt.js';
 import { formatReceiptRows, maxReceiptColumns, receiptColumns } from './receipt.js';
 import { parseSpoolerSpec, printRawViaSpooler, type SpoolerOptions } from './spooler.js';
+import { receiptRaster, type ReceiptImageLayout } from './receiptImage.js';
+
+// Re-exported so index.ts registers the picture renderer on the very module
+// instance the printers read (main is split into chunks).
+export { setReceiptRasterizer } from './receiptImage.js';
 
 export type Station = 'counter' | 'door';
 
@@ -41,7 +46,7 @@ const configuredInterfaces: Partial<Record<Station, string | null>> = {};
 // switch as the on-screen preview. setPrinterInterfaceSpecs receives the whole
 // receipt config (boot and every save), so the layout rides along with it.
 
-export type ReceiptDensity = 'compact' | 'normal' | 'spacious';
+export type ReceiptDensity = ReceiptImageLayout['density'];
 
 export interface ReceiptLayoutInput {
   paperWidthMm?: 58 | 80;
@@ -57,6 +62,8 @@ interface ReceiptLayout {
   /** ESC 3 n line spacing, in dots (printer default is about 30). */
   lineSpacingDots: number;
   bold: boolean;
+  /** The same settings, for the picture receipt. */
+  image: ReceiptImageLayout;
 }
 
 const LINE_SPACING_DOTS: Record<ReceiptDensity, number> = { compact: 26, normal: 32, spacious: 42 };
@@ -73,6 +80,7 @@ function layoutFrom(input: ReceiptLayoutInput): ReceiptLayout {
     indent: Math.floor((maxReceiptColumns(paper) - columns) / 2),
     lineSpacingDots: LINE_SPACING_DOTS[density] ?? LINE_SPACING_DOTS.normal,
     bold: input.bold !== false,
+    image: { paperWidthMm: paper, sideMarginMm: input.sideMarginMm ?? 2, density, bold: input.bold !== false },
   };
 }
 
@@ -93,13 +101,21 @@ interface ReceiptWriter {
   setTextDoubleHeight(): void;
   setTextNormal(): void;
   println(text: string): void;
+  add(buffer: Buffer): void;
   cut(options?: { verticalTabAmount?: number }): void;
 }
 
-/** Writes a receipt in the shop's layout: Font A at the paper's width, the
- *  chosen line spacing and weight, and the shop name and TOTAL printed tall
- *  (double height keeps the width, so the columns still line up). */
-export function writeReceipt(printer: ReceiptWriter, receipt: SaleReceipt): void {
+/** Writes a receipt in the shop's layout. With a picture (receiptRaster) it
+ *  prints that: Verdana, laid out like the on-screen preview. Without one it
+ *  uses the printer's own Font A at the paper's width, the chosen line
+ *  spacing and weight, and the shop name and TOTAL printed tall (double
+ *  height keeps the width, so the columns still line up). */
+export function writeReceipt(printer: ReceiptWriter, receipt: SaleReceipt, picture?: Buffer | null): void {
+  if (picture) {
+    printer.add(picture);
+    printer.cut({ verticalTabAmount: 1 });
+    return;
+  }
   const { lines, emphasis } = formatReceiptRows(receipt, { columns: layout.columns });
   const pad = ' '.repeat(layout.indent);
   printer.setTypeFontA();
@@ -218,7 +234,7 @@ class ThermalPrinter implements PrinterAdapter {
         return { ok: false, reason: 'OFFLINE', message: 'printer offline' };
       }
 
-      writeReceipt(printer, receipt);
+      writeReceipt(printer, receipt, await receiptRaster(receipt, layout.image));
       await printer.execute();
       return { ok: true };
     } catch (err) {
@@ -280,7 +296,7 @@ async function receiptBytes(receipt: SaleReceipt): Promise<Buffer> {
     // The library accepts an interface object in place of a spec string.
     interface: noSend as unknown as string,
   });
-  writeReceipt(printer, receipt);
+  writeReceipt(printer, receipt, await receiptRaster(receipt, layout.image));
   return printer.getBuffer();
 }
 

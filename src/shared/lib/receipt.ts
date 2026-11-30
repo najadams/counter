@@ -5,7 +5,7 @@
 // The print adapter joins the lines with '\n' and ships them to the device.
 
 import { RECEIPT_COLUMNS } from './constants.js';
-import { formatMoney } from './money.js';
+import { formatMoneyWithCurrency } from './money.js';
 
 export interface ReceiptLine {
   quantity: number;
@@ -149,104 +149,110 @@ function leftRight(left: string, right: string): string {
   return left + ' '.repeat(pad) + right;
 }
 
-/** Format a sale line: "qty x name ............ total" */
-function formatLine(line: ReceiptLine): string[] {
-  const qtyAndName = `${line.quantity} x ${line.name}`;
-  const totalStr = formatMoney(line.lineTotalPesewas);
-  // Reserve right-side space for total (1 space + total). Wrap name if needed.
-  const rightWidth = totalStr.length + 1;
-  const leftWidth = W - rightWidth;
+/** Money the way the on-screen receipt shows it: "GHS 1,234.50". */
+function money(pesewas: number): string {
+  return formatMoneyWithCurrency(pesewas);
+}
 
-  if (qtyAndName.length <= leftWidth) {
-    return [leftRight(qtyAndName, totalStr)];
+/** "29 Nov 2026, 12:19" in local time, as the on-screen receipt shows it.
+ *  Spelled out by hand so a till without full ICU data prints the same. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function receiptDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Quantity column, as wide as the on-screen receipt's: "1  ", "12 ". */
+const QTY_COL = 3;
+
+/** One sale line in monospace, laid out like the on-screen receipt:
+ *    1  Club Beer 625ml                    GHS 30.00
+ *       @ GHS 15.00                       (only when qty > 1)
+ *  A long name wraps under itself, and the total sits on its first row. */
+function formatItem(item: { qty: string; name: string; total: string; unit: string | null }): string[] {
+  const qty = item.qty.padEnd(QTY_COL - 1) + ' ';
+  const nameWidth = Math.max(8, W - QTY_COL - item.total.length - 1);
+  const rows: string[] = [];
+  let row = '';
+  for (const word of item.name.split(/\s+/)) {
+    for (let w = word; w.length > 0; w = w.slice(nameWidth)) {
+      const piece = w.slice(0, nameWidth);
+      const next = row ? `${row} ${piece}` : piece;
+      if (next.length <= nameWidth) row = next;
+      else {
+        rows.push(row);
+        row = piece;
+      }
+    }
   }
-  // Wrap: first line has the qty + as much name as fits, second line continues.
-  const firstChunk = qtyAndName.slice(0, leftWidth).trimEnd();
-  const remaining = qtyAndName.slice(firstChunk.length).trimStart();
-  const out: string[] = [leftRight(firstChunk, '')];
-  // Subsequent lines hold (continuation) + total on last
-  let cursor = remaining;
-  while (cursor.length > leftWidth) {
-    out.push(cursor.slice(0, leftWidth).trimEnd());
-    cursor = cursor.slice(leftWidth).trimStart();
-  }
-  if (cursor.length > 0) out.push(leftRight(cursor, totalStr));
-  else out[out.length - 1] = leftRight(out[out.length - 1]!.trimEnd(), totalStr);
+  rows.push(row);
+  const indent = ' '.repeat(QTY_COL);
+  const out = rows.map((r, i) => (i === 0 ? leftRight(qty + r, item.total) : indent + r));
+  if (item.unit) out.push(indent + item.unit);
   return out;
 }
 
-export function formatReceipt(r: SaleReceipt, opts: ReceiptFormatOptions = {}): string[] {
-  return formatReceiptRows(r, opts).lines;
-}
+export type ReceiptBlock =
+  | { kind: 'title'; text: string }
+  | { kind: 'center'; text: string }
+  | { kind: 'rule' }
+  | { kind: 'notice'; lines: string[] }
+  | { kind: 'row'; left: string; right: string; total?: boolean }
+  | { kind: 'item'; qty: string; name: string; total: string; unit: string | null }
+  | { kind: 'blank' };
 
-export function formatReceiptRows(r: SaleReceipt, opts: ReceiptFormatOptions = {}): FormattedReceipt {
-  const previous = W;
-  W = Math.max(24, Math.floor(opts.columns ?? RECEIPT_COLUMNS));
-  try {
-    return buildReceipt(r);
-  } finally {
-    W = previous;
+// The printed receipt follows the on-screen one (ReceiptBody in
+// ReceiptPrintModal.tsx), which is what Settings → Receipt previews: same
+// rows, same labels, same order, amounts in GHS, rules between blocks.
+export function receiptBlocks(r: SaleReceipt): ReceiptBlock[] {
+  const out: ReceiptBlock[] = [];
+
+  out.push({ kind: 'title', text: r.shopName });
+  for (const extra of [r.shopSubtitle, r.headerLine3, r.headerLine4]) {
+    if (extra) out.push({ kind: 'center', text: extra });
   }
-}
+  out.push({ kind: 'rule' });
 
-function buildReceipt(r: SaleReceipt): FormattedReceipt {
-  const lines: string[] = [];
-  const emphasis = new Set<number>();
-
-  emphasis.add(lines.length);
-  lines.push(center(r.shopName.toUpperCase().slice(0, W)));
-  if (r.shopSubtitle) lines.push(center(r.shopSubtitle.slice(0, W)));
-  if (r.headerLine3) lines.push(center(r.headerLine3.slice(0, W)));
-  if (r.headerLine4) lines.push(center(r.headerLine4.slice(0, W)));
-  lines.push(divider('='));
-
-  lines.push(`Receipt #${r.receiptId.slice(-8)}`);
   if (r.statusNotice) {
-    lines.push(divider('!'));
-    // Status notices deliberately use an em dash to separate the decision
-    // from its consequence. Keep those clauses on distinct thermal lines so
-    // a door checker can read the state at a glance instead of seeing an
-    // arbitrary 32-column wrap such as "PENDING — SALE".
-    const noticeClauses = r.statusNotice.split(/\s+—\s+/);
-    for (const clause of noticeClauses) {
-      for (const noticeLine of wrapWords(clause)) lines.push(center(noticeLine));
-    }
-    lines.push(divider('!'));
+    // Status notices use an em dash to separate the decision from its
+    // consequence. Each clause gets its own line so a door checker reads the
+    // state at a glance.
+    out.push({ kind: 'notice', lines: r.statusNotice.split(/\s+—\s+/) });
   }
   if (r.correctedFromReceiptId) {
-    lines.push(center('*** CORRECTED ***'));
-    lines.push(center(`supersedes #${r.correctedFromReceiptId.slice(-8)}`));
-  }
-  const dt = new Date(r.saleAt);
-  // Compact "YYYY-MM-DD HH:mm" — local time, padded.
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  const dtStr = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
-  const showCashier = r.showCashier !== false;
-  if (showCashier) {
-    lines.push(leftRight(dtStr, r.workerName.slice(0, W - dtStr.length - 1)));
-  } else {
-    lines.push(dtStr);
+    out.push({ kind: 'center', text: '*** CORRECTED ***' });
+    out.push({ kind: 'center', text: `supersedes #${r.correctedFromReceiptId.slice(-8)}` });
   }
 
+  out.push({ kind: 'row', left: 'Date', right: receiptDateTime(r.saleAt) });
+  out.push({ kind: 'row', left: 'Receipt', right: `#${r.receiptId.slice(-8)}` });
+  if (r.showCashier !== false) out.push({ kind: 'row', left: 'Cashier', right: r.workerName });
   if (r.showChannel !== false && r.channel !== 'WALK_IN') {
-    lines.push(`Channel: ${r.channel}`);
+    out.push({ kind: 'row', left: 'Channel', right: r.channel.replace('_', ' ').toLowerCase() });
   }
   if (r.showCustomer !== false && r.customerName) {
-    lines.push(`Customer: ${r.customerName.slice(0, W - 10)}`);
+    out.push({ kind: 'row', left: 'Customer', right: r.customerName });
   }
-  lines.push(divider('-'));
+  out.push({ kind: 'rule' });
 
   for (const line of r.lines) {
-    for (const out of formatLine(line)) lines.push(out);
+    out.push({
+      kind: 'item',
+      qty: String(line.quantity),
+      name: line.name.trim(),
+      total: money(line.lineTotalPesewas),
+      unit: line.quantity > 1 ? `@ ${money(line.unitPricePesewas)}` : null,
+    });
   }
+  out.push({ kind: 'rule' });
 
-  lines.push(divider('-'));
-  lines.push(leftRight('Subtotal', formatMoney(r.subtotalPesewas)));
+  out.push({ kind: 'row', left: 'Subtotal', right: money(r.subtotalPesewas) });
   if (r.discountPesewas > 0) {
-    lines.push(leftRight('Discount', `-${formatMoney(r.discountPesewas)}`));
+    out.push({ kind: 'row', left: 'Discount', right: `-${money(r.discountPesewas)}` });
   }
-  emphasis.add(lines.length);
-  lines.push(leftRight('TOTAL', formatMoney(r.totalPesewas)));
+  out.push({ kind: 'row', left: 'TOTAL', right: money(r.totalPesewas), total: true });
 
   // VAT breakdown (Ghana, Act 1151). Inclusive prices, so this is informational:
   // it shows the tax already contained in TOTAL. Printed only when there is VAT
@@ -255,20 +261,16 @@ function buildReceipt(r: SaleReceipt): FormattedReceipt {
   const nhilPesewas = r.nhilPesewas ?? 0;
   const getfundPesewas = r.getfundPesewas ?? 0;
   if (r.showVatBreakdown !== false && (vatPesewas > 0 || nhilPesewas > 0 || getfundPesewas > 0)) {
-    lines.push(center('TOTAL includes VAT'));
-    lines.push(leftRight('Taxable (excl)', formatMoney(r.taxablePesewas ?? 0)));
-    lines.push(leftRight('VAT 15%', formatMoney(vatPesewas)));
-    lines.push(leftRight('NHIL 2.5%', formatMoney(nhilPesewas)));
-    lines.push(leftRight('GETFund 2.5%', formatMoney(getfundPesewas)));
-    if (r.vatRegistrationNumber) {
-      lines.push(`VAT Reg: ${r.vatRegistrationNumber.slice(0, W - 9)}`);
-    }
+    out.push({ kind: 'center', text: 'TOTAL includes VAT' });
+    out.push({ kind: 'row', left: 'Taxable (excl)', right: money(r.taxablePesewas ?? 0) });
+    out.push({ kind: 'row', left: 'VAT 15%', right: money(vatPesewas) });
+    out.push({ kind: 'row', left: 'NHIL 2.5%', right: money(nhilPesewas) });
+    out.push({ kind: 'row', left: 'GETFund 2.5%', right: money(getfundPesewas) });
+    if (r.vatRegistrationNumber) out.push({ kind: 'row', left: 'VAT Reg', right: r.vatRegistrationNumber });
   }
+  out.push({ kind: 'rule' });
 
-  lines.push(divider('-'));
-
-  // Payment block: split-tender aware. If `payments` has more than one entry,
-  // print one line per tender. Otherwise use the legacy single-payment block.
+  // Payment: one row per tender with its amount, then cash given and change.
   const tenders: ReceiptTender[] = (r.payments && r.payments.length > 0)
     ? r.payments
     : [{
@@ -278,42 +280,75 @@ function buildReceipt(r: SaleReceipt): FormattedReceipt {
         cashGivenPesewas: r.payment.cashGivenPesewas ?? null,
         changePesewas: r.payment.changePesewas ?? null,
       }];
-
-  if (tenders.length === 1) {
-    const t = tenders[0]!;
-    lines.push(leftRight('Payment', paymentLabel(t.method)));
-    if (t.reference) lines.push(leftRight('Ref', t.reference.slice(0, W - 5)));
-    if (t.method === 'CASH' && t.cashGivenPesewas != null) {
-      lines.push(leftRight('Cash given', formatMoney(t.cashGivenPesewas)));
-      if (t.changePesewas != null && t.changePesewas !== 0) {
-        lines.push(leftRight('Change', formatMoney(t.changePesewas)));
-      }
-    }
-  } else {
-    lines.push('Payments:');
-    for (const t of tenders) {
-      lines.push(leftRight(`  ${paymentLabel(t.method)}`, formatMoney(t.amountPesewas)));
-      if (t.reference) lines.push(leftRight(`    Ref`, t.reference.slice(0, W - 9)));
-      if (t.method === 'CASH' && t.cashGivenPesewas != null) {
-        lines.push(leftRight(`    Cash given`, formatMoney(t.cashGivenPesewas)));
-        if (t.changePesewas != null && t.changePesewas !== 0) {
-          lines.push(leftRight(`    Change`, formatMoney(t.changePesewas)));
-        }
-      }
-    }
+  for (const t of tenders) {
+    const label = t.reference ? `${paymentLabel(t.method)} (${t.reference})` : paymentLabel(t.method);
+    out.push({ kind: 'row', left: label, right: money(t.amountPesewas) });
   }
-  lines.push(divider('='));
+  const cashTenders = tenders.filter((t) => t.method === 'CASH' && t.cashGivenPesewas != null);
+  const cashGiven = cashTenders.reduce((sum, t) => sum + (t.cashGivenPesewas ?? 0), 0);
+  const change = cashTenders.reduce((sum, t) => sum + Math.max(0, (t.cashGivenPesewas ?? 0) - t.amountPesewas), 0);
+  if (cashGiven > 0) {
+    out.push({ kind: 'row', left: 'Cash given', right: money(cashGiven) });
+    if (change > 0) out.push({ kind: 'row', left: 'Change', right: money(change) });
+  }
+  out.push({ kind: 'rule' });
 
   if (r.printerFailedNotice) {
-    lines.push(center('** REPRINT — PRINTER FAILED **'));
-    lines.push('');
+    out.push({ kind: 'center', text: '** REPRINT — PRINTER FAILED **' });
+    out.push({ kind: 'blank' });
   }
-  const footer = (r.footerText ?? 'Thank you. Come again.').trim();
   // Wrapped, never cut: a footer is the shop's own words ("Goods sold are not
   // returnable after 24 hours") and losing its end changes what it says.
-  if (footer) for (const row of wrapWords(footer)) lines.push(center(row));
+  const footer = (r.footerText ?? 'Thank you. Come again.').trim();
+  if (footer) out.push({ kind: 'center', text: footer });
 
-  return { lines, emphasis };
+  return out;
+}
+
+export function formatReceipt(r: SaleReceipt, opts: ReceiptFormatOptions = {}): string[] {
+  return formatReceiptRows(r, opts).lines;
+}
+
+/** The receipt as monospace text lines, for the printer's built-in font. */
+export function formatReceiptRows(r: SaleReceipt, opts: ReceiptFormatOptions = {}): FormattedReceipt {
+  const previous = W;
+  W = Math.max(24, Math.floor(opts.columns ?? RECEIPT_COLUMNS));
+  try {
+    const lines: string[] = [];
+    const emphasis = new Set<number>();
+    for (const b of receiptBlocks(r)) {
+      switch (b.kind) {
+        case 'title':
+          emphasis.add(lines.length);
+          lines.push(center(b.text.slice(0, W)));
+          break;
+        case 'center':
+          for (const row of wrapWords(b.text)) lines.push(center(row));
+          break;
+        case 'rule':
+          lines.push(divider());
+          break;
+        case 'notice':
+          lines.push(divider('!'));
+          for (const clause of b.lines) for (const row of wrapWords(clause)) lines.push(center(row));
+          lines.push(divider('!'));
+          break;
+        case 'row':
+          if (b.total) emphasis.add(lines.length);
+          lines.push(leftRight(b.left, b.right));
+          break;
+        case 'item':
+          for (const row of formatItem(b)) lines.push(row);
+          break;
+        case 'blank':
+          lines.push('');
+          break;
+      }
+    }
+    return { lines, emphasis };
+  } finally {
+    W = previous;
+  }
 }
 
 function paymentLabel(method: string): string {

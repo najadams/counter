@@ -113,7 +113,8 @@ describe('receipt layout follows Settings → Receipt', () => {
     } as never, { columns: 48 });
     expect(lines.filter((l) => /^[-=]+$/.test(l)).every((l) => l.length === 48)).toBe(true);
     expect(lines.find((l) => l.startsWith('TOTAL'))).toHaveLength(48);
-    expect([...emphasis].map((i) => lines[i]!.trim().split(/\s+/)[0])).toEqual(['OSU', 'TOTAL']);
+    expect(lines.find((l) => l.startsWith('TOTAL'))).toMatch(/GHS 30\.00$/);
+    expect([...emphasis].map((i) => lines[i]!.trim().split(/\s+/)[0])).toEqual(['Osu', 'TOTAL']);
   });
 
   it('sends spacing, weight, tall name and total, and the margin indent', async () => {
@@ -124,14 +125,71 @@ describe('receipt layout follows Settings → Receipt', () => {
     const rec = (name: string) => (arg?: unknown) => { calls.push(arg === undefined ? name : `${name}:${JSON.stringify(arg)}`); };
     writeReceipt({
       setTypeFontA: rec('fontA'), bold: rec('bold'), setLineSpacing: rec('spacing'),
-      setTextDoubleHeight: rec('tall'), setTextNormal: rec('normal'), println: rec('line'), cut: rec('cut'),
+      setTextDoubleHeight: rec('tall'), setTextNormal: rec('normal'), println: rec('line'), add: rec('add'), cut: rec('cut'),
     }, {
       shopName: 'Osu', receiptId: 'r', workerName: 'W', saleAt: new Date().toISOString(), channel: 'WALK_IN',
       lines: [], subtotalPesewas: 0, discountPesewas: 0, totalPesewas: 0, showVatBreakdown: false, payment: { method: 'CASH' },
     } as never);
-    expect(calls.slice(0, 5)).toEqual(['fontA', 'spacing:42', 'bold:false', 'tall', `line:${JSON.stringify(' ' + ' '.repeat(21) + 'OSU')}`]);
+    expect(calls.slice(0, 5)).toEqual(['fontA', 'spacing:42', 'bold:false', 'tall', `line:${JSON.stringify(' ' + ' '.repeat(21) + 'Osu')}`]);
     expect(calls).toContain('normal');
     expect(calls.at(-1)).toBe('cut:{"verticalTabAmount":1}');
     setReceiptLayout({});
+  });
+});
+
+describe('printed receipt follows the on-screen preview', () => {
+  it('prints the same rows, labels and amounts as Settings → Receipt shows', async () => {
+    const { formatReceipt } = await import('../src/shared/lib/receipt');
+    const saleAt = new Date(2026, 10, 29, 12, 19).toISOString();
+    const lines = formatReceipt({
+      shopName: 'Counter Shop', shopSubtitle: 'Accra, Ghana', headerLine3: '0244-123456', headerLine4: null,
+      receiptId: 'sa-11af0897c4b9aa1', workerName: 'Beatrice', saleAt, channel: 'WHOLESALE', customerName: 'Kofi',
+      lines: [
+        { quantity: 1, name: '5star', unitPricePesewas: 4400, lineTotalPesewas: 4400 },
+        { quantity: 2, name: '5star kids', unitPricePesewas: 3100, lineTotalPesewas: 6200 },
+      ],
+      subtotalPesewas: 10600, discountPesewas: 0, totalPesewas: 10600, showVatBreakdown: false,
+      payment: { method: 'CASH', cashGivenPesewas: 12000, changePesewas: 1400 }, footerText: 'Thank you. Come again.',
+    } as never, { columns: 32 });
+    expect(lines).toEqual([
+      '          Counter Shop',
+      '          Accra, Ghana',
+      '          0244-123456',
+      '-'.repeat(32),
+      'Date          29 Nov 2026, 12:19',
+      'Receipt                #7c4b9aa1',
+      'Cashier                 Beatrice',
+      'Channel                wholesale',
+      'Customer                    Kofi',
+      '-'.repeat(32),
+      '1  5star               GHS 44.00',
+      '2  5star kids          GHS 62.00',
+      '   @ GHS 31.00',
+      '-'.repeat(32),
+      'Subtotal              GHS 106.00',
+      'TOTAL                 GHS 106.00',
+      '-'.repeat(32),
+      'Cash                  GHS 106.00',
+      'Cash given            GHS 120.00',
+      'Change                 GHS 14.00',
+      '-'.repeat(32),
+      '     Thank you. Come again.',
+    ]);
+  });
+
+  it('wraps a long item name under itself and keeps every line inside the paper', async () => {
+    const { formatReceipt } = await import('../src/shared/lib/receipt');
+    const lines = formatReceipt({
+      shopName: 'S', receiptId: 'r', workerName: 'W', saleAt: new Date().toISOString(), channel: 'WALK_IN',
+      lines: [{ quantity: 12, name: 'Guinness Foreign Extra Stout 625ml Returnable Bottle', unitPricePesewas: 2500, lineTotalPesewas: 30000 }],
+      subtotalPesewas: 30000, discountPesewas: 0, totalPesewas: 30000, showVatBreakdown: false,
+      payment: { method: 'MOMO_MTN', reference: 'TX123' },
+    } as never, { columns: 32 });
+    expect(lines.every((l) => l.length <= 32)).toBe(true);
+    const item = lines.findIndex((l) => l.startsWith('12 '));
+    expect(lines[item]).toMatch(/^12 Guinness.*GHS 300\.00$/);
+    expect(lines[item + 1]).toMatch(/^ {3}\S/);
+    expect(lines).toContain('   @ GHS 25.00');
+    expect(lines.some((l) => /^MTN MoMo \(TX123\) +GHS 300\.00$/.test(l))).toBe(true);
   });
 });

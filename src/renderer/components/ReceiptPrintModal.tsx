@@ -126,7 +126,7 @@ export function ReceiptBody({
       className="receipt-print-body text-black"
       style={{
         padding: `${tokens.sectionGap} ${config.sideMarginMm}mm`,
-        fontFamily: '"Helvetica Neue", Arial, sans-serif',
+        fontFamily: 'Verdana, "DejaVu Sans", Tahoma, Arial, sans-serif', // the printed receipt's font
         fontWeight: baseWeight,
         fontSize: '12pt',
         lineHeight: tokens.lineHeight,

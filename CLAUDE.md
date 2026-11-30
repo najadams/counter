@@ -165,13 +165,20 @@ prints fail and queue for reprint. Each takes one of:
 | Network IP | `tcp://192.168.1.50:9100` | Ethernet/Wi‑Fi printer. Reserve its IP on the router. Needs a local network, not internet. |
 | Default | `printer:auto` | Whatever the host's OS default printer is |
 
-**Printed receipts follow the Receipts settings** on the same page, like the
-on-screen preview: paper width (80 mm prints 48 characters a line, 58 mm 32;
-`receiptColumns` in `src/shared/lib/receipt.ts`), side margin (from the paper
-edge — up to 4 mm costs nothing on 80 mm, 6 mm gives 45 characters, centred),
-density (ESC 3 line spacing 26/32/42 dots) and bold. The shop name and TOTAL
-print double height. `writeReceipt` in `src/main/printer/printer.ts` applies it
-for both network and USB printers; a saved setting applies to the next print.
+**Printed receipts look like the on-screen preview.** Both come from one row
+list (`receiptBlocks` in `src/shared/lib/receipt.ts`): the same labels, order,
+GHS amounts and unit prices. They print as a **picture in Verdana**: the main
+process draws the page in a hidden offscreen window
+(`src/main/printer/electronRaster.ts`) at one pixel per head dot (576 on 80 mm,
+384 on 58 mm) and sends it as ESC/POS raster (GS v 0, `receiptImage.ts`). Text
+stays 20 dots inside the head's edges, where the outer elements print faint,
+plus any side margin beyond the head's own unprinted edge. Density sets the line
+height and Bold the weight. A saved setting applies to the next print.
+
+If drawing fails (or `COUNTER_RECEIPT_TEXT_ONLY=1`), the receipt prints in the
+printer's own monospace Font A instead, from the same rows: 48 characters a line
+on 80 mm, 32 on 58 mm (`receiptColumns`), ESC 3 line spacing 26/32/42 dots, the
+shop name and TOTAL double height. Tests and the dev LAN server always use this.
 
 A network printer that doesn't answer fails with the reason in the message:
 no answer within 1.5 s (off, unplugged, wrong IP), `ECONNREFUSED` (something
@@ -211,7 +218,7 @@ own name. Pick that instead. A Windows "offline" flag isn't always accurate
 for USB printers. If Test print succeeds but nothing comes out, check the
 Windows print queue.
 
-Verify with `npx vitest --run tests/printer-spooler.test.ts tests/printer-network.test.ts tests/printer-picker-ui.test.tsx`.
+Verify with `npx vitest --run tests/printer-spooler.test.ts tests/printer-network.test.ts tests/receipt-image.test.ts tests/printer-picker-ui.test.tsx`.
 
 If the printer is offline at sale time the receipt is queued in the
 `pending_receipt_reprints` table — see Settings → Reprint queue.
