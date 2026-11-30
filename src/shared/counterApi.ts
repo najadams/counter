@@ -33,6 +33,9 @@ export function createCounterApi(invoke: Invoke) {
     appAbout: () => invoke<ipc.AppAboutResponse>(ipc.IPC_CHANNELS_APP.APP_ABOUT, {}),
     appCheckForUpdate: () => invoke<ipc.AppUpdateCheckResponse>(ipc.IPC_CHANNELS_APP.APP_UPDATE_CHECK, {}),
     appOpenDownloadPage: () => invoke<ipc.AppOpenDownloadPageResponse>(ipc.IPC_CHANNELS_APP.APP_OPEN_DOWNLOAD_PAGE, {}),
+    appSetAutoUpdate: (enabled: boolean) =>
+      invoke<ipc.AppAutoUpdateSetResponse>(ipc.IPC_CHANNELS_APP.APP_AUTO_UPDATE_SET, { enabled }),
+    appInstallUpdateNow: () => invoke<ipc.AppInstallUpdateNowResponse>(ipc.IPC_CHANNELS_APP.APP_INSTALL_UPDATE_NOW, {}),
     syncGetConfig: () => invoke<ipc.SyncConfigView>(ipc.IPC_CHANNELS_SYNC.SYNC_GET_CONFIG, {}),
     syncSetConfig: (req: ipc.SyncSetConfigRequest) => invoke<ipc.SyncConfigView>(ipc.IPC_CHANNELS_SYNC.SYNC_SET_CONFIG, req),
     syncAddShop: (req: ipc.AddShopRequest) => invoke<ipc.AddShopResult>(ipc.IPC_CHANNELS_SYNC.SYNC_ADD_SHOP, req),
@@ -581,6 +584,10 @@ export function createCounterApi(invoke: Invoke) {
       invoke<ipc.ReceiptConfigResponse>(ipc.IPC_CHANNELS_RECEIPT.RECEIPT_SET_CONFIG, req),
     receiptTestPrinter: (req: ipc.ReceiptTestPrinterRequest) =>
       invoke<ipc.ReceiptTestPrinterResponse>(ipc.IPC_CHANNELS_RECEIPT.RECEIPT_TEST_PRINTER, req),
+    receiptListPrinters: () =>
+      invoke<ipc.ReceiptListPrintersResponse>(ipc.IPC_CHANNELS_RECEIPT.RECEIPT_LIST_PRINTERS, {}),
+    receiptSetupUsbPrinter: () =>
+      invoke<ipc.ReceiptSetupUsbPrinterResponse>(ipc.IPC_CHANNELS_RECEIPT.RECEIPT_SETUP_USB_PRINTER, {}),
 
     // --- Payment settings (does the shop use a bank?) ---
     paymentSettingsGet: () =>

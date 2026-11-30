@@ -3745,9 +3745,11 @@ import {
   IPC_CHANNELS_RECEIPT,
   type ReceiptConfigResponse, type ReceiptSetConfigRequest,
   type ReceiptTestPrinterRequest, type ReceiptTestPrinterResponse,
+  type ReceiptListPrintersResponse, type ReceiptSetupUsbPrinterResponse,
 } from '../../shared/types/ipc.js';
 import { getReceiptConfig, setReceiptConfig } from '../services/receiptConfig.js';
 import { setPrinterInterfaceSpecs } from '../printer/printer.js';
+import { listSpoolerPrinters, setupWindowsUsbPrinter } from '../printer/spooler.js';
 
 function receiptTestSlip(station: 'counter' | 'door'): import('../../shared/lib/receipt.js').SaleReceipt {
   return {
@@ -3825,6 +3827,51 @@ export function registerReceiptConfigHandlers(
         return { ok: false, printed: false, error: `${result.reason}: ${result.message}` };
       },
       IPC_CHANNELS_RECEIPT.RECEIPT_TEST_PRINTER,
+    ),
+  );
+
+  // The printers installed on the host — phones print there too (§9), so a
+  // phone looking at Settings sees the host's list.
+  ipcMain.handle(IPC_CHANNELS_RECEIPT.RECEIPT_LIST_PRINTERS,
+    wrap<void, ReceiptListPrintersResponse>(
+      async () => {
+        const w = requireWorker();
+        if (w.role !== 'OWNER' && w.role !== 'FOUNDER') {
+          throw new Error('Only OWNER or FOUNDER can change printer settings.');
+        }
+        const { printers, error } = await listSpoolerPrinters();
+        return { printers, ...(error ? { error } : {}), canSetupUsb: process.platform === 'win32' };
+      },
+      IPC_CHANNELS_RECEIPT.RECEIPT_LIST_PRINTERS,
+    ),
+  );
+
+  // Adds a "Counter Receipt" printer on a driver-less USB port. It raises a
+  // Windows administrator prompt, so only someone at the host PC may start it:
+  // a phone on the LAN would pop a prompt on a screen nobody is watching.
+  ipcMain.handle(IPC_CHANNELS_RECEIPT.RECEIPT_SETUP_USB_PRINTER,
+    wrap<void, ReceiptSetupUsbPrinterResponse>(
+      async () => {
+        const w = requireWorker();
+        if (w.role !== 'OWNER' && w.role !== 'FOUNDER') {
+          throw new Error('Only OWNER or FOUNDER can change printer settings.');
+        }
+        if (currentStation() !== 'counter') {
+          return { ok: false, reason: 'NOT_ON_HOST', message: 'Set up the USB printer on the counter PC itself — Windows asks for permission on that screen.' };
+        }
+        const result = await setupWindowsUsbPrinter();
+        logAudit(db, {
+          workerId: w.workerId,
+          action: 'PRINTER_USB_SETUP',
+          entityType: 'device_config',
+          entityId: 'receipt',
+          beforeValue: null,
+          afterValue: result,
+          deviceId,
+        });
+        return result;
+      },
+      IPC_CHANNELS_RECEIPT.RECEIPT_SETUP_USB_PRINTER,
     ),
   );
 }
@@ -4112,8 +4159,10 @@ export function registerActivationHandlers(
 import {
   IPC_CHANNELS_APP,
   type AppAboutResponse, type AppOpenDownloadPageResponse, type AppUpdateCheckResponse,
+  type AppAutoUpdateSetRequest, type AppAutoUpdateSetResponse, type AppInstallUpdateNowResponse,
 } from '../../shared/types/ipc.js';
 import { RELEASES_PAGE, type Edition, type UpdateInfo } from '../services/updateCheck.js';
+import type { AutoUpdater } from '../services/autoUpdate.js';
 
 const EDITION_NAMES: Record<Edition, string> = {
   STANDARD: 'Counter', VAT: 'Counter VAT', FRIENDLY: 'Counter Friendly', COUNTERS: 'Counters',
@@ -4131,9 +4180,15 @@ export function registerAppInfoHandlers(
     arch: string;
     updates: { current: () => UpdateInfo | null; checkNow: () => Promise<UpdateInfo | null> };
     openExternal?: (url: string) => Promise<void>;
+    autoUpdater?: AutoUpdater;
   },
 ): void {
   const onShopPc = () => !requestSession.getStore() && !!info.openExternal;
+  const requireOwner = (what: string) => {
+    const w = requireWorker();
+    if (w.role !== 'OWNER' && w.role !== 'FOUNDER') throw new Error(`Only OWNER or FOUNDER can ${what}.`);
+    return w;
+  };
 
   ipcMain.handle(IPC_CHANNELS_APP.APP_ABOUT, wrap<void, AppAboutResponse>(
     () => {
@@ -4146,6 +4201,7 @@ export function registerAppInfoHandlers(
         arch: info.arch,
         update: info.updates.current(),
         canOpenDownloadPage: onShopPc(),
+        autoUpdate: info.autoUpdater?.state() ?? null,
       };
     },
     IPC_CHANNELS_APP.APP_ABOUT,
@@ -4154,9 +4210,33 @@ export function registerAppInfoHandlers(
   ipcMain.handle(IPC_CHANNELS_APP.APP_UPDATE_CHECK, wrap<void, AppUpdateCheckResponse>(
     async () => {
       requireWorker();
+      void info.autoUpdater?.checkNow();
       return info.updates.checkNow();
     },
     IPC_CHANNELS_APP.APP_UPDATE_CHECK,
+  ));
+
+  ipcMain.handle(IPC_CHANNELS_APP.APP_AUTO_UPDATE_SET, wrap<AppAutoUpdateSetRequest, AppAutoUpdateSetResponse>(
+    (req) => {
+      const w = requireOwner('change automatic updates');
+      if (typeof req?.enabled !== 'boolean') throw new Error('enabled must be true or false');
+      if (!info.autoUpdater) throw new Error('Automatic updates are not available here.');
+      return info.autoUpdater.setEnabled(req.enabled, w.workerId);
+    },
+    IPC_CHANNELS_APP.APP_AUTO_UPDATE_SET,
+  ));
+
+  // The restart happens on the shop PC, so only from the shop PC: a phone
+  // must not close the till under the person standing at it.
+  ipcMain.handle(IPC_CHANNELS_APP.APP_INSTALL_UPDATE_NOW, wrap<void, AppInstallUpdateNowResponse>(
+    () => {
+      const w = requireOwner('install an update');
+      if (!onShopPc()) throw new Error('Install the update on the shop PC');
+      if (!info.autoUpdater) throw new Error('Automatic updates are not available here.');
+      info.autoUpdater.installNow(w.workerId);
+      return { installing: true };
+    },
+    IPC_CHANNELS_APP.APP_INSTALL_UPDATE_NOW,
   ));
 
   ipcMain.handle(IPC_CHANNELS_APP.APP_OPEN_DOWNLOAD_PAGE, wrap<void, AppOpenDownloadPageResponse>(

@@ -2042,6 +2042,8 @@ export const IPC_CHANNELS_RECEIPT = {
   RECEIPT_GET_CONFIG: 'receipt:get-config',
   RECEIPT_SET_CONFIG: 'receipt:set-config',
   RECEIPT_TEST_PRINTER: 'receipt:test-printer',
+  RECEIPT_LIST_PRINTERS: 'receipt:list-printers',
+  RECEIPT_SETUP_USB_PRINTER: 'receipt:setup-usb-printer',
 } as const;
 
 export type ReceiptPaperWidth = 58 | 80;
@@ -2095,6 +2097,27 @@ export interface ReceiptTestPrinterResponse {
   printed: boolean;
   error?: string;
 }
+
+/** A printer installed on the computer running Counter (the host). */
+export interface ReceiptInstalledPrinter {
+  name: string;
+  isDefault: boolean;
+  offline: boolean;
+  port: string;
+  usb: boolean;
+}
+
+export interface ReceiptListPrintersResponse {
+  printers: ReceiptInstalledPrinter[];
+  /** Set when the OS could not be asked; the list is then empty. */
+  error?: string;
+  /** Only the Windows host offers one-click USB setup. */
+  canSetupUsb: boolean;
+}
+
+export type ReceiptSetupUsbPrinterResponse =
+  | { ok: true; printerName: string; port: string; created: boolean }
+  | { ok: false; reason: 'NOT_WINDOWS' | 'NO_USB_PORT' | 'CANCELLED' | 'NOT_ON_HOST' | 'ERROR'; message: string };
 
 // --- Wave C.1: Printable customer statement ------------------------------
 
@@ -3756,7 +3779,23 @@ export const IPC_CHANNELS_APP = {
   APP_ABOUT: 'app:about',
   APP_UPDATE_CHECK: 'app:update-check',
   APP_OPEN_DOWNLOAD_PAGE: 'app:open-download-page',
+  APP_AUTO_UPDATE_SET: 'app:auto-update-set',
+  APP_INSTALL_UPDATE_NOW: 'app:install-update-now',
 } as const;
+
+/** Mirrors AutoUpdateState in src/main/services/autoUpdate.ts. */
+export interface AppAutoUpdateState {
+  supported: boolean;
+  enabled: boolean;
+  status: 'UNSUPPORTED' | 'OFF' | 'IDLE' | 'CHECKING' | 'DOWNLOADING' | 'READY' | 'INSTALLING' | 'ERROR';
+  version: string | null;
+  percent: number | null;
+  error: string | null;
+  unsupportedReason: string | null;
+}
+export interface AppAutoUpdateSetRequest { enabled: boolean }
+export type AppAutoUpdateSetResponse = AppAutoUpdateState;
+export interface AppInstallUpdateNowResponse { installing: true }
 
 export type AppEdition = 'STANDARD' | 'VAT' | 'FRIENDLY' | 'COUNTERS';
 
@@ -3783,6 +3822,8 @@ export interface AppAboutResponse {
   update: AppUpdateInfo | null;
   /** False on a phone over the LAN: the page opens on the shop PC only. */
   canOpenDownloadPage: boolean;
+  /** Background download and install-when-no-shift-is-open (Windows, Linux). */
+  autoUpdate: AppAutoUpdateState | null;
 }
 export type AppUpdateCheckResponse = AppUpdateInfo | null;
 export interface AppOpenDownloadPageResponse { opened: true }

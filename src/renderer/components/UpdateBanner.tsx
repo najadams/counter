@@ -48,6 +48,9 @@ export function UpdateBanner(): JSX.Element | null {
   if (!about || !update || update.status !== 'AVAILABLE' || !update.latestVersion) return null;
   if (hidden || dismissedFor(update.latestVersion)) return null;
   const latest = update.latestVersion;
+  const auto = about.autoUpdate;
+  const selfUpdating = !!auto?.supported && auto.enabled;
+  const ready = selfUpdating && auto!.status === 'READY';
 
   return (
     <div role="status" aria-live="polite" className="border border-accent bg-accent/10 rounded px-4 py-3 flex flex-wrap items-start gap-3">
@@ -56,12 +59,14 @@ export function UpdateBanner(): JSX.Element | null {
           {about.editionName} {latest} is available. This till runs {update.currentVersion}.
         </div>
         <div className="text-xs text-text-secondary mt-1">
-          Install it after closing the day{update.installerName ? ` (${update.installerName})` : ''}. Sales, stock and settings stay as they are. Settings → About has the steps.
+          {selfUpdating
+            ? `${ready ? 'It is downloaded and' : 'It downloads by itself and'} installs when every shift is closed. Counter restarts by itself; sales, stock and settings stay as they are.`
+            : `Install it after closing the day${update.installerName ? ` (${update.installerName})` : ''}. Sales, stock and settings stay as they are. Settings → About has the steps.`}
         </div>
         {error && <div className="text-xs text-danger mt-1">{error}</div>}
       </div>
       <div className="flex items-center gap-3">
-        {about.canOpenDownloadPage && (
+        {about.canOpenDownloadPage && !selfUpdating && (
           <Button size="sm" variant="primary" type="button"
             onClick={async () => { const r = await counter.appOpenDownloadPage(); if (!r.success) setError(r.error); }}>
             Download page

@@ -14,6 +14,9 @@ const base = require('./package.json').build;
 
 module.exports = {
   ...base,
+  // Its own update channel (friendly.yml), so automatic updates never move a till
+  // to another edition (src/main/services/autoUpdate.ts).
+  publish: base.publish.map((p) => ({ ...p, channel: 'friendly' })),
   appId: 'com.counter.pos.friendly',
   productName: 'Counter Friendly',
   win: {

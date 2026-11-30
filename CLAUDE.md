@@ -69,14 +69,30 @@ rebuild.
 — `npm run dist:win:vat`, `dist:mac:vat`, `dist:linux:vat` — to build the **VAT**
 installer (`Counter-VAT-Setup-${version}-x64.exe`, etc.). The `:vat` scripts set
 `COUNTER_VAT=1` and use `electron-builder.vat.cjs` to give the VAT build a
-distinct appId/name so both can install side by side. CI builds every variant —
-see `.github/workflows/release.yml` for the current matrix.
+distinct appId/name so both can install side by side. CI no longer builds
+this variant (see below); build it locally if a shop needs it.
 
 **Friendly variant.** `npm run dist:win:friendly` (and `dist:mac:friendly`,
 `dist:linux:friendly`) builds **Counter Friendly** — the no-VAT build with large
 illustrated buttons, simple wording and on-screen number pads (see §13). Output is
 `Counter-Friendly-Setup-${version}-x64.exe` etc.; it installs beside Counter with
-its own data. CI builds these three too.
+its own data.
+
+**CI builds Counter Friendly only.** The shops run Friendly, so
+`.github/workflows/release.yml` builds just `dist:{win,mac,linux}:friendly`
+(artifacts `counter-friendly-windows`, `-macos`, `-linux`) and a `v*` tag
+publishes only those installers. The standard, VAT and Counters builds still
+work locally with their `dist:*` scripts; to bring one back to CI, add its row
+to the matrix and its installer pattern to the release `files:` list.
+
+**Mac and the local network.** macOS (15+) blocks an app from reaching devices
+on the LAN — a network receipt printer — until the user allows it, and only
+asks if the app declares why. `build.mac.extendInfo` sets
+`NSLocalNetworkUsageDescription` for that. A dev run (`npm run dev`) is the
+bare Electron app with no such declaration: a print to a `tcp://` printer can
+fail at once with `EHOSTUNREACH` even though the printer answers from a
+terminal. Start the dev app from a terminal that already has Local Network
+access, or test printing with the packaged app.
 
 ### 2a. Cross-build caveat & the recommended path
 
@@ -136,14 +152,73 @@ copying `node_modules` across OS lines does not.
 
 ### Receipt printer
 
-The thermal printer driver is configured in the OS, not in Counter.
-Counter calls into `node-thermal-printer` against the default Windows
-printer. On a fresh PC:
+Counter prints from the host PC only. Phones and tablets on the LAN (§9)
+never print themselves: their sales print on the host's **Door printer**,
+desktop sales on the **Counter printer** (Settings → Appearance → Printers).
+A Door printer left on **Same as Counter** (empty) prints on the Counter
+printer, so a one-printer shop sets one printer and is done. With neither set,
+prints fail and queue for reprint. Each takes one of:
 
-1. Install the printer's vendor driver.
-2. Set the thermal printer as the **default** printer (Settings →
-   Bluetooth & devices → Printers).
-3. Print a Windows test page; if that works, Counter's print path works.
+| Setting | Interface | Use |
+|---|---|---|
+| USB / installed | `printer:<OS name>` | Picked from a list of the printers installed on the host. It doesn't need to be the OS default. |
+| Network IP | `tcp://192.168.1.50:9100` | Ethernet/Wi‑Fi printer. Reserve its IP on the router. Needs a local network, not internet. |
+| Default | `printer:auto` | Whatever the host's OS default printer is |
+
+**Printed receipts look like the on-screen preview.** Both come from one row
+list (`receiptBlocks` in `src/shared/lib/receipt.ts`): the same labels, order,
+GHS amounts and unit prices. They print as a **picture in Verdana**: the main
+process draws the page in a hidden offscreen window
+(`src/main/printer/electronRaster.ts`) at one pixel per head dot (576 on 80 mm,
+384 on 58 mm) and sends it as ESC/POS raster (GS v 0, `receiptImage.ts`). Text
+stays 20 dots inside the head's edges, where the outer elements print faint,
+plus any side margin beyond the head's own unprinted edge. Density sets the line
+height and Bold the weight. A saved setting applies to the next print.
+
+If drawing fails (or `COUNTER_RECEIPT_TEXT_ONLY=1`), the receipt prints in the
+printer's own monospace Font A instead, from the same rows: 48 characters a line
+on 80 mm, 32 on 58 mm (`receiptColumns`), ESC 3 line spacing 26/32/42 dots, the
+shop name and TOTAL double height. Tests and the dev LAN server always use this.
+
+A network printer that doesn't answer fails with the reason in the message:
+no answer within 1.5 s (off, unplugged, wrong IP), `ECONNREFUSED` (something
+else at that IP) or `EHOSTUNREACH` (not reachable from this PC — another
+subnet, or on a Mac, Local Network access not allowed). A printer that came
+with a fixed factory IP on another subnet (e.g. `192.168.0.118` on a
+`192.168.1.x` network) has to be moved: print its self-test page (hold FEED
+while switching on) for the address, reach its web page from a PC with an
+address on that subnet, set an IP on the shop's network, and power-cycle it.
+
+`printer:` specs go **raw through the OS spooler** (`src/main/printer/spooler.ts`):
+on Windows a PowerShell call to winspool `WritePrinter` (datatype RAW), on
+macOS/Linux `lp -o raw`. node-thermal-printer's own `printer:` interface needs
+a native driver module Counter doesn't ship, so it is never used. A missing
+printer, a paused/offline queue or a stuck spooler (10 s,
+`COUNTER_PRINTER_SPOOL_TIMEOUT_MS`) fails the print and queues a reprint. A
+`tcp://` printer is probed with a 1.5 s socket timeout instead.
+
+**A USB receipt printer needs no vendor driver.** Counter sends raw ESC/POS, so
+on Windows, when no USB printer is installed, Settings offers **Set up USB
+receipt printer**. It adds a printer called **Counter Receipt** on the first
+free `USB00x` port with Windows' built-in *Generic / Text Only* driver. Windows
+creates that port when the printer is plugged in, driver or not. This raises
+one administrator (UAC) prompt, so it only runs from the counter PC itself,
+never from a phone. It is audited as `PRINTER_USB_SETUP`.
+
+On a fresh counter PC:
+
+1. Plug in the receipt printer and switch it on.
+2. Settings → Appearance → Printers → Counter printer: pick it from the list. If
+   it isn't there, press **Set up USB receipt printer** and answer **Yes**.
+3. Press **Test print**. Leave the Door printer on **Same as Counter** unless
+   the door has its own printer.
+
+If a vendor driver is already installed, the printer is in the list under its
+own name. Pick that instead. A Windows "offline" flag isn't always accurate
+for USB printers. If Test print succeeds but nothing comes out, check the
+Windows print queue.
+
+Verify with `npx vitest --run tests/printer-spooler.test.ts tests/printer-network.test.ts tests/receipt-image.test.ts tests/printer-picker-ui.test.tsx`.
 
 If the printer is offline at sale time the receipt is queued in the
 `pending_receipt_reprints` table — see Settings → Reprint queue.
@@ -868,20 +943,58 @@ the shop, only `User-Agent: Counter/<version>`. The answer is kept in
 `<userData>/last_update_check.json`, so an offline till still shows the last
 one. Set `COUNTER_UPDATE_CHECK=0` to switch the check off.
 
-When a newer release exists, owners, founders and supervisors see a notice on
-Home ("Remind tomorrow" hides it for a day, per version), and About lists the
-steps and the exact installer for this edition and computer. **Download page**
-opens the GitHub release on the shop PC only; a phone on the LAN can't make the
-host open a browser. Nothing is downloaded or installed automatically.
+### Automatic updates (Windows and Linux)
 
-To update a shop: close the day, back up and copy the backup to a USB stick,
+On Windows (the NSIS install) and Linux (the AppImage), Counter updates itself
+(`src/main/services/autoUpdate.ts`, electron-updater):
+
+- A minute after start and every 4 hours, it checks this repo's latest GitHub
+  **release** and downloads a newer one in the background. The download is
+  checked against the sha512 in the release's channel file.
+- It **installs only when no shift is open on any till** (desk or phone),
+  checking every 5 minutes, then restarts by itself. A till that starts with an
+  update waiting and no shift open installs it within a minute. An ordinary quit
+  never installs. The pre-migration snapshot (§4) is still taken.
+- Each edition has its **own channel file** (`friendly.yml` /
+  `friendly-linux.yml` for Counter Friendly; `publish.channel` in
+  `electron-builder.*.cjs`), so a till never moves to another edition. CI
+  uploads the channel file and `.blockmap` with each installer.
+- Settings → About: **Install updates automatically** (on by default;
+  OWNER/FOUNDER, audited `AUTO_UPDATE_SETTINGS_CHANGED`), progress, and
+  **Install now and restart** for a downloaded update (shop PC only; refused
+  while a shift is open). The audit log records `UPDATE_DOWNLOADED` and
+  `UPDATE_INSTALLING`.
+- `COUNTER_AUTO_UPDATE=0` (or `COUNTER_UPDATE_CHECK=0`) turns it off for the
+  install. Dev runs never update.
+
+Installers are unsigned, so `win.publisherName` is deliberately **not set**:
+with it, electron-updater rejects any installer not code-signed by that name.
+Set it again once the Windows build is signed.
+
+**macOS doesn't update itself**: an app must be code-signed (Apple Developer
+ID) to replace itself, and Counter isn't. Macs keep the notice below.
+
+**Every published release reaches every online Windows/Linux shop within
+hours.** Test an installer on one PC (a workflow-dispatch build, §2a) before
+tagging. Drafts and pre-releases are ignored. To stop a bad release spreading,
+delete it (or publish a fixed higher version); tills that already installed it
+roll back with the pre-migration snapshot.
+
+### The notice, and updating by hand
+
+When a newer release exists, owners, founders and supervisors see a notice on
+Home ("Remind tomorrow" hides it for a day, per version). Where the till updates
+itself it says so; otherwise About lists the steps and the exact installer for
+this edition and computer. **Download page** opens the GitHub release on the
+shop PC only; a phone on the LAN can't make the host open a browser.
+
+To update by hand: close the day, back up and copy the backup to a USB stick,
 close Counter, run the installer for the **same edition** over the old one, and
 reopen. The data folder isn't touched, and Counter snapshots the database
 before applying new migrations (§4). A different edition installs as a separate
 app with its own empty database.
 
-Publishing a release (§2a, tag `vX.Y.Z`) is what makes the notice appear. Drafts
-and pre-releases are ignored.
+Verify with `npx vitest --run tests/auto-update.test.ts tests/about-update-ui.test.tsx`.
 
 ## 17. Kept and free — what the owner can actually spend
 

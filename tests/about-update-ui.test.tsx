@@ -12,8 +12,14 @@ const counterMock = vi.hoisted(() => ({
   appAbout: vi.fn(),
   appCheckForUpdate: vi.fn(),
   appOpenDownloadPage: vi.fn(),
+  appSetAutoUpdate: vi.fn(),
+  appInstallUpdateNow: vi.fn(),
 }));
 vi.mock('../src/renderer/lib/ipc', () => ({ counter: counterMock, isDesktopHost: true }));
+const sessionRole = vi.hoisted(() => ({ role: 'OWNER' as string }));
+vi.mock('../src/renderer/store/session', () => ({
+  useSession: (sel: (s: { workerRole: string }) => unknown) => sel({ workerRole: sessionRole.role }),
+}));
 
 import { AboutTab } from '../src/renderer/screens/settings/AboutTab';
 import { UpdateBanner } from '../src/renderer/components/UpdateBanner';
@@ -21,6 +27,7 @@ import { UpdateBanner } from '../src/renderer/components/UpdateBanner';
 const base: AppAboutResponse = {
   version: '0.4.1', edition: 'FRIENDLY', editionName: 'Counter Friendly', platform: 'win32', arch: 'x64',
   canOpenDownloadPage: true,
+  autoUpdate: null,
   update: {
     status: 'AVAILABLE', currentVersion: '0.4.1', latestVersion: '0.4.2', releasedAt: '2026-09-25T09:00:00Z',
     releaseUrl: 'https://github.com/najadams/counter/releases/tag/v0.4.2',
@@ -33,6 +40,60 @@ beforeEach(() => {
   for (const fn of Object.values(counterMock)) fn.mockReset();
   counterMock.appOpenDownloadPage.mockResolvedValue({ success: true, data: { opened: true } });
   localStorage.clear();
+  sessionRole.role = 'OWNER';
+});
+
+const auto = (over: Partial<NonNullable<AppAboutResponse['autoUpdate']>> = {}): NonNullable<AppAboutResponse['autoUpdate']> => ({
+  supported: true, enabled: true, status: 'IDLE', version: null, percent: null, error: null, unsupportedReason: null, ...over,
+});
+
+describe('automatic updates in Settings → About', () => {
+  it('says the till updates itself instead of listing manual steps', async () => {
+    counterMock.appAbout.mockResolvedValue({ success: true, data: { ...base, autoUpdate: auto() } });
+    render(<AboutTab />);
+    expect(await screen.findByText(/will update itself/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open download page' })).toBeNull();
+    expect(screen.getByRole('checkbox')).toBeChecked();
+  });
+
+  it('a downloaded update offers Install now to the owner, and the owner can switch it off', async () => {
+    counterMock.appAbout.mockResolvedValue({ success: true, data: { ...base, autoUpdate: auto({ status: 'READY', version: '0.4.2' }) } });
+    counterMock.appInstallUpdateNow.mockResolvedValue({ success: false, error: 'Close every open shift first, so nobody is selling when Counter restarts.' });
+    counterMock.appSetAutoUpdate.mockResolvedValue({ success: true, data: auto({ enabled: false, status: 'READY', version: '0.4.2' }) });
+    render(<AboutTab />);
+    expect(await screen.findByText(/It installs when every shift is closed/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Install now and restart' }));
+    expect(await screen.findByText(/Close every open shift first/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(counterMock.appSetAutoUpdate).toHaveBeenCalledWith(false);
+    expect(await screen.findByText(/Automatic install is off/)).toBeInTheDocument();
+  });
+
+  it('a cashier sees the switch but cannot change it or install', async () => {
+    sessionRole.role = 'CASHIER';
+    counterMock.appAbout.mockResolvedValue({ success: true, data: { ...base, autoUpdate: auto({ status: 'READY', version: '0.4.2' }) } });
+    render(<AboutTab />);
+    expect(await screen.findByText('Only OWNER or FOUNDER can change this.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install now and restart' })).toBeNull();
+  });
+
+  it('on a Mac, says why it cannot update itself and keeps the manual steps', async () => {
+    counterMock.appAbout.mockResolvedValue({
+      success: true,
+      data: { ...base, platform: 'darwin', autoUpdate: auto({ supported: false, enabled: false, status: 'UNSUPPORTED', unsupportedReason: 'On a Mac, install updates from the download page (automatic updates need a signed app).' }) },
+    });
+    render(<AboutTab />);
+    expect(await screen.findByText(/automatic updates need a signed app/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open download page' })).toBeInTheDocument();
+  });
+
+  it('the Home notice says it installs by itself, with no download button', async () => {
+    counterMock.appAbout.mockResolvedValue({ success: true, data: { ...base, autoUpdate: auto({ status: 'READY', version: '0.4.2' }) } });
+    render(<UpdateBanner />);
+    expect(await screen.findByText(/It is downloaded and installs when every shift is closed/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download page' })).toBeNull();
+  });
 });
 afterEach(cleanup);
 

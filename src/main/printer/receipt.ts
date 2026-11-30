@@ -9,4 +9,12 @@ export type {
   ReceiptTender,
   SaleReceipt,
 } from '../../shared/lib/receipt.js';
-export { formatReceipt, renderReceiptText } from '../../shared/lib/receipt.js';
+export type { FormattedReceipt, ReceiptBlock } from '../../shared/lib/receipt.js';
+export {
+  formatReceipt,
+  formatReceiptRows,
+  maxReceiptColumns,
+  receiptBlocks,
+  receiptColumns,
+  renderReceiptText,
+} from '../../shared/lib/receipt.js';
