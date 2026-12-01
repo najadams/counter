@@ -59,10 +59,27 @@ describe('editing a sale', () => {
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(counterMock.editSale).toHaveBeenCalledWith(expect.objectContaining({
       originalSaleId: sale.id,
-      lineQuantities: [{ saleLineId: 'sl-1', quantity: 1 }],
+      lineChanges: [{ saleLineId: 'sl-1', quantity: 1 }],
       addedLines: [], extraPayment: null, reason: 'Two came back',
     }));
     expect(done.mock.calls[0]![0]).toMatch(/Give the customer GHS 16\.00 back from the drawer/);
+  });
+
+  it('changes a price each and sends only that line', async () => {
+    counterMock.editSale.mockResolvedValue({ success: true, data: {
+      originalSaleId: sale.id, newSaleId: 'sale-new-00def456', totalPesewas: 2100, deltaPesewas: -300,
+      changePesewas: null, printerFailed: false, station: 'counter', cashBackPesewas: 300, creditReducedPesewas: 0,
+    } });
+    render(<CorrectSaleModal sale={sale} mode="edit" onCancel={() => {}} onDone={() => {}} />);
+    const price = await screen.findByLabelText('Price each of Star 330ml');
+    fireEvent.change(price, { target: { value: '7.x' } });
+    expect(screen.getByText('Type a price in cedis, like 12.50.')).toBeInTheDocument();
+    fireEvent.change(price, { target: { value: '7.00' } });
+    fireEvent.change(screen.getByPlaceholderText(/customer brought two back/), { target: { value: 'Agreed price' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save & give back GHS 3\.00/ }));
+    await waitFor(() => expect(counterMock.editSale).toHaveBeenCalledWith(expect.objectContaining({
+      lineChanges: [{ saleLineId: 'sl-1', quantity: 3, unitPricePesewas: 700 }],
+    })));
   });
 
   it('asks for a void instead when every item is removed', async () => {

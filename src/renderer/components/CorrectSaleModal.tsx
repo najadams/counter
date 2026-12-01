@@ -8,8 +8,9 @@
 // What the customer already paid stays as it was (the server carries the
 // original tenders over); the cashier only says how the EXTRA is paid.
 //
-// mode 'edit' (supervisor, owner, founder): the original lines' quantities can
-// change too, down to 0 to remove one, with a reason. When the total goes
+// mode 'edit' (supervisor, owner, founder): the original lines' quantities and
+// prices can change too (quantity 0 removes a line), with a reason; an added
+// item's price can be typed as well. When the total goes
 // down, the server takes it off what's owed on account first, then gives cash
 // back from the sale's drawer; MoMo and bank aren't refunded here.
 
@@ -45,6 +46,8 @@ interface OrigLine { saleLineId: string; productName: string; quantity: number; 
 interface Addition {
   productId: string; name: string; unitId: string | undefined; unitName: string;
   quantity: number; unitPricePesewas: number;
+  /** Edit mode: a price typed over the catalog one, in cedis, as typed. */
+  priceRaw?: string;
 }
 type Hit = {
   id: string; name: string; sku: string; unitPricePesewas: number;
@@ -58,6 +61,8 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
   const [origLines, setOrigLines] = useState<OrigLine[]>([]);
   // Edit mode: the new quantity per original line (by sale line id).
   const [newQty, setNewQty] = useState<Record<string, number>>({});
+  // Edit mode: the price typed per original line, in cedis, as typed.
+  const [newPriceRaw, setNewPriceRaw] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
   const [additions, setAdditions] = useState<Addition[]>([]);
   const [query, setQuery] = useState('');
@@ -116,6 +121,10 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
     setQuery(''); setHits([]);
   }
 
+  function setAddedPrice(i: number, raw: string) {
+    setAdditions((cur) => { const next = [...cur]; next[i] = { ...next[i]!, priceRaw: raw }; return next; });
+  }
+
   function setQty(i: number, q: number) {
     setAdditions((cur) => {
       if (q <= 0) return cur.filter((_, idx) => idx !== i);
@@ -124,9 +133,18 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
   }
 
   const qtyOf = (l: OrigLine) => newQty[l.saleLineId] ?? l.quantity;
-  const changedLines = origLines.filter((l) => qtyOf(l) !== l.quantity);
-  const delta = additions.reduce((s, a) => s + a.quantity * a.unitPricePesewas, 0)
-    + changedLines.reduce((s, l) => s + (qtyOf(l) - l.quantity) * l.unitPricePesewas, 0);
+  // A typed price, or null when it can't be read. Blank keeps the old price.
+  const readPrice = (raw: string | undefined, fallback: number): number | null => (
+    raw === undefined || raw.trim() === '' ? fallback : parseCedisToPesewas(raw)
+  );
+  const priceOf = (l: OrigLine) => readPrice(newPriceRaw[l.saleLineId], l.unitPricePesewas);
+  const addedPriceOf = (a: Addition) => readPrice(a.priceRaw, a.unitPricePesewas);
+  const badPrice = origLines.some((l) => priceOf(l) == null) || additions.some((a) => addedPriceOf(a) == null);
+  const changedLines = origLines.filter((l) => (
+    qtyOf(l) !== l.quantity || (qtyOf(l) > 0 && priceOf(l) != null && priceOf(l) !== l.unitPricePesewas)
+  ));
+  const delta = additions.reduce((s, a) => s + a.quantity * (addedPriceOf(a) ?? a.unitPricePesewas), 0)
+    + changedLines.reduce((s, l) => s + qtyOf(l) * (priceOf(l) ?? l.unitPricePesewas) - l.quantity * l.unitPricePesewas, 0);
   const newTotal = sale.totalPesewas + delta;
   const changed = additions.length > 0 || changedLines.length > 0;
   const allRemoved = editing && additions.length === 0 && origLines.length > 0 && origLines.every((l) => qtyOf(l) === 0);
@@ -141,14 +159,17 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
     : `collect ${formatMoneyWithCurrency(delta)}`;
 
   async function submitEdit() {
-    if (!changed || allRemoved || !reasonOk || (delta > 0 && cashShort)) return;
+    if (!changed || allRemoved || badPrice || !reasonOk || (delta > 0 && cashShort)) return;
     setBusy(true); setError(null);
     const r = await counter.editSale({
       originalSaleId: sale.id,
-      lineQuantities: changedLines.map((l) => ({ saleLineId: l.saleLineId, quantity: qtyOf(l) })),
+      lineChanges: changedLines.map((l) => ({
+        saleLineId: l.saleLineId, quantity: qtyOf(l),
+        ...(priceOf(l) !== l.unitPricePesewas ? { unitPricePesewas: priceOf(l)! } : {}),
+      })),
       addedLines: additions.map((a) => ({
         productId: a.productId, quantity: a.quantity,
-        unitPricePesewas: a.unitPricePesewas, unitId: a.unitId,
+        unitPricePesewas: addedPriceOf(a)!, unitId: a.unitId,
       })),
       extraPayment: delta > 0
         ? { method, reference: needsReference ? reference.trim() || null : null, cashGivenPesewas: cashGiven }
@@ -242,7 +263,14 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
                   aria-label={`Quantity of ${a.name}`}
                   onChange={(e) => setQty(i, Math.floor(Number(e.target.value) || 0))}
                   className="h-8 w-16 px-2 text-right font-mono tnum" />
-                <span className="w-20 text-right font-mono tnum shrink-0">{formatMoney(a.quantity * a.unitPricePesewas)}</span>
+                {editing && (
+                  <Input inputMode="decimal" value={a.priceRaw ?? ''} placeholder={formatMoney(a.unitPricePesewas)}
+                    aria-label={`Price each of ${a.name}`} disabled={busy}
+                    aria-invalid={addedPriceOf(a) == null || undefined}
+                    onChange={(e) => setAddedPrice(i, e.target.value)}
+                    className="h-8 w-20 px-2 text-right font-mono tnum" />
+                )}
+                <span className="w-20 text-right font-mono tnum shrink-0">{formatMoney(a.quantity * (addedPriceOf(a) ?? a.unitPricePesewas))}</span>
               </li>
             ))}
           </ul>
@@ -250,7 +278,7 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
 
         {/* Original lines — context, capped so a long sale doesn't push the
             confirm button off-screen. */}
-        <div className="text-text-tertiary text-xs">On the original sale ({formatMoneyWithCurrency(sale.totalPesewas)}){editing ? ' — change a quantity, 0 removes it' : ''}</div>
+        <div className="text-text-tertiary text-xs">On the original sale ({formatMoneyWithCurrency(sale.totalPesewas)}){editing ? ' — change a quantity (0 removes it) or a price each' : ''}</div>
         {editing ? (
           <ul className="text-sm rounded-lg border border-border max-h-48 overflow-y-auto">
             {origLines.map((l) => (
@@ -260,7 +288,12 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
                   aria-label={`Quantity of ${l.productName}`} disabled={busy}
                   onChange={(e) => setNewQty((cur) => ({ ...cur, [l.saleLineId]: Math.max(0, Math.floor(Number(e.target.value) || 0)) }))}
                   className="h-8 w-16 px-2 text-right font-mono tnum" />
-                <span className="w-20 text-right font-mono tnum shrink-0">{formatMoney(qtyOf(l) * l.unitPricePesewas)}</span>
+                <Input inputMode="decimal" value={newPriceRaw[l.saleLineId] ?? ''} placeholder={formatMoney(l.unitPricePesewas)}
+                  aria-label={`Price each of ${l.productName}`} disabled={busy || qtyOf(l) === 0}
+                  aria-invalid={priceOf(l) == null || undefined}
+                  onChange={(e) => setNewPriceRaw((cur) => ({ ...cur, [l.saleLineId]: e.target.value }))}
+                  className="h-8 w-20 px-2 text-right font-mono tnum" />
+                <span className="w-20 text-right font-mono tnum shrink-0">{formatMoney(qtyOf(l) * (priceOf(l) ?? l.unitPricePesewas))}</span>
               </li>
             ))}
           </ul>
@@ -282,6 +315,7 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
           </Field>
         )}
         {allRemoved && <FeedbackBanner>Every item is removed. Void the sale instead.</FeedbackBanner>}
+        {badPrice && <FeedbackBanner>Type a price in cedis, like 12.50.</FeedbackBanner>}
 
         {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
@@ -353,7 +387,7 @@ export function CorrectSaleModal({ sale, mode = 'correct', onCancel, onDone }: {
             <Button size="lg" onClick={onCancel} disabled={busy}>Cancel</Button>
             {editing ? (
               <Button size="lg" variant="primary" onClick={() => void submit()}
-                disabled={!changed || allRemoved || !reasonOk || busy || (delta > 0 && cashShort)} className="flex-1">
+                disabled={!changed || allRemoved || badPrice || !reasonOk || busy || (delta > 0 && cashShort)} className="flex-1">
                 {busy ? 'Saving…' : delta > 0 ? `Save & ${collectLabel}` : delta < 0 ? `Save & give back ${formatMoneyWithCurrency(-delta)}` : 'Save edit'}
               </Button>
             ) : (

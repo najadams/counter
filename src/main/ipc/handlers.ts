@@ -619,7 +619,7 @@ export function registerIpcHandlers(
       const header = getShopHeader(db);
       const r = await editSale(db, {
         originalSaleId: req.originalSaleId,
-        lineQuantities: req.lineQuantities ?? [],
+        lineChanges: req.lineChanges ?? [],
         addedLines: req.addedLines ?? [],
         extraPayment: req.extraPayment ?? null,
         reason: req.reason,

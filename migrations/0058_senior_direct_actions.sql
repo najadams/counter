@@ -1,6 +1,6 @@
 -- 0058_senior_direct_actions.sql
--- Owners and supervisors void a sale, edit a sale and receive stock directly,
--- without a second person approving it first. An owner's own action needs no
+-- Owners and supervisors void a sale, edit a sale, change a line's price and
+-- receive stock directly, without a second person approving it first. An owner's own action needs no
 -- one else's eyes. A supervisor's is listed here until an owner or founder
 -- marks it checked: the approval comes after the fact instead of before.
 --
@@ -10,16 +10,18 @@
 
 CREATE TABLE senior_direct_actions (
   id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('SALE_VOID', 'SALE_EDIT', 'STOCK_RECEIPT')),
-  -- sale_void_requests.id, the edited (new) sales.id, or stock_receipt_requests.id
+  kind TEXT NOT NULL CHECK (kind IN ('SALE_VOID', 'SALE_EDIT', 'SALE_PRICE', 'STOCK_RECEIPT')),
+  -- sale_void_requests.id, the edited (new) sales.id, the sale rung at a set
+  -- price, or stock_receipt_requests.id
   entity_id TEXT NOT NULL,
   -- The sale voided or edited (the original), for sale actions.
   sale_id TEXT REFERENCES sales(id),
   worker_id TEXT NOT NULL REFERENCES workers(id),
   location_id TEXT NOT NULL REFERENCES locations(id),
   summary TEXT NOT NULL,
-  -- Money the action moved, positive: the sale voided, the change in an edited
-  -- sale's total (signed), or a delivery's payable.
+  -- Money the action moved: the sale voided, the change in an edited sale's
+  -- total (signed), the difference set prices made against the catalog
+  -- (signed), or a delivery's payable.
   amount_pesewas INTEGER NOT NULL DEFAULT 0,
   reason TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),

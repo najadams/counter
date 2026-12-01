@@ -160,7 +160,7 @@ describe('receiving stock', () => {
 describe('editing a sale', () => {
   const lineIds = (saleId: string) => getSaleWithLines(db, saleId).lines.map((l) => l.saleLineId);
   const edit = (saleId: string, workerId: string, extra: Partial<Parameters<typeof editSale>[1]> = {}) => editSale(db, {
-    originalSaleId: saleId, lineQuantities: [], addedLines: [], reason: 'Customer brought two back',
+    originalSaleId: saleId, lineChanges: [], addedLines: [], reason: 'Customer brought two back',
     workerId, workerName: workerId, deviceId: D, shopName: 'TEST', ...extra,
   });
 
@@ -168,7 +168,7 @@ describe('editing a sale', () => {
     const saleId = await sale(3);
     const stock = unitsOnHand(db, star, L);
     const cash = getCurrentExpectedCash(db, shiftId);
-    const r = await edit(saleId, OWNER, { lineQuantities: [{ saleLineId: lineIds(saleId)[0]!, quantity: 1 }] });
+    const r = await edit(saleId, OWNER, { lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 1 }] });
     expect(r).toMatchObject({ totalPesewas: 800, deltaPesewas: -1600, cashBackPesewas: 1600, creditReducedPesewas: 0 });
     expect(unitsOnHand(db, star, L)).toBe(stock + 2);
     expect(getCurrentExpectedCash(db, shiftId)).toBe(cash - 1600);
@@ -185,7 +185,7 @@ describe('editing a sale', () => {
     const saleId = await sale(2);
     const club = (db.prepare("SELECT id FROM products WHERE sku <> 'STAR-330' ORDER BY sku LIMIT 1").get() as { id: string }).id;
     const r = await edit(saleId, SUP, {
-      lineQuantities: [{ saleLineId: lineIds(saleId)[0]!, quantity: 0 }],
+      lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 0 }],
       addedLines: [{ productId: club, quantity: 1, unitPricePesewas: 2000 }],
       extraPayment: { method: 'CASH', cashGivenPesewas: 1000 },
       reason: 'Swapped for another drink',
@@ -199,7 +199,7 @@ describe('editing a sale', () => {
 
   it('a lower pay-later sale lowers what the customer owes', async () => {
     const saleId = await sale(3, 'CREDIT');
-    const r = await edit(saleId, OWNER, { lineQuantities: [{ saleLineId: lineIds(saleId)[0]!, quantity: 2 }] });
+    const r = await edit(saleId, OWNER, { lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 2 }] });
     expect(r).toMatchObject({ creditReducedPesewas: 800, cashBackPesewas: 0 });
     const owed = db.prepare(
       "SELECT SUM(amount_pesewas) AS n FROM sale_payments WHERE sale_id = ? AND payment_method = 'CREDIT'",
@@ -210,16 +210,75 @@ describe('editing a sale', () => {
   it('refuses what it cannot do', async () => {
     const saleId = await sale(3);
     const [line] = lineIds(saleId);
-    await expect(edit(saleId, W, { lineQuantities: [{ saleLineId: line!, quantity: 1 }] })).rejects.toThrow(/supervisor, owner or founder/);
+    await expect(edit(saleId, W, { lineChanges: [{ saleLineId: line!, quantity: 1 }] })).rejects.toThrow(/supervisor, owner or founder/);
     await expect(edit(saleId, OWNER)).rejects.toThrow(/nothing was changed/);
-    await expect(edit(saleId, OWNER, { lineQuantities: [{ saleLineId: line!, quantity: 0 }] })).rejects.toThrow(/void the sale/);
-    await expect(edit(saleId, OWNER, { lineQuantities: [{ saleLineId: line!, quantity: 1 }], reason: 'x' })).rejects.toThrow(/say why/);
-    await expect(edit(saleId, OWNER, { lineQuantities: [{ saleLineId: line!, quantity: 5 }] })).rejects.toThrow(/pays the extra/);
+    await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 0 }] })).rejects.toThrow(/void the sale/);
+    await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 1 }], reason: 'x' })).rejects.toThrow(/say why/);
+    await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 5 }] })).rejects.toThrow(/pays the extra/);
     expect(voided(saleId)).toBe(0);
 
     const momo = await sale(3, 'MOMO_MTN');
-    await expect(edit(momo, OWNER, { lineQuantities: [{ saleLineId: lineIds(momo)[0]!, quantity: 1 }] }))
+    await expect(edit(momo, OWNER, { lineChanges: [{ saleLineId: lineIds(momo)[0]!, quantity: 1 }] }))
       .rejects.toThrow(/MoMo or bank/);
     expect(voided(momo)).toBe(0);
+  });
+});
+
+describe('changing a price', () => {
+  const ring = (workerId: string, unitPricePesewas: number, priceSet = true) => completeSale(db, {
+    shiftId, workerId, workerName: workerId, locationId: L, channel: 'WALK_IN',
+    lines: [{ productId: star, quantity: 2, unitPricePesewas, priceSet }],
+    paymentMethod: 'CASH', cashGivenPesewas: 10000, deviceId: D, shopName: 'TEST',
+  });
+
+  it("a supervisor rings a line below the catalog price; it's charged, audited and listed", async () => {
+    const r = await ring(SUP, 600);
+    expect(r.totalPesewas).toBe(1200);
+    const [line] = getSaleWithLines(db, r.saleId).lines;
+    expect(line).toMatchObject({ unitPricePesewas: 600 });
+    expect(db.prepare('SELECT list_price_pesewas AS n FROM sale_lines WHERE sale_id = ?').get(r.saleId)).toEqual({ n: 800 });
+    const audit = db.prepare("SELECT after_value FROM audit_log WHERE action = 'SALE_PRICE_SET'").get() as { after_value: string };
+    expect(JSON.parse(audit.after_value)).toMatchObject({
+      differencePesewas: -400, lines: [{ productId: star, quantity: 2, listPricePesewas: 800, unitPricePesewas: 600 }],
+    });
+    expect(listDirectActions(db, { actorWorkerId: OWNER, status: 'UNCHECKED' })).toMatchObject([
+      { kind: 'SALE_PRICE', entityId: r.saleId, saleId: r.saleId, workerId: SUP, amountPesewas: -400 },
+    ]);
+  });
+
+  it('an owner can ring a price above the catalog, and it is not listed', async () => {
+    const r = await ring(OWNER, 1000);
+    expect(r.totalPesewas).toBe(2000);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'SALE_PRICE_SET'").get()).toEqual({ n: 1 });
+    expect(uncheckedDirectActionCount(db)).toBe(0);
+  });
+
+  it('a cashier cannot set a price, and without priceSet the catalog floor still holds', async () => {
+    await expect(ring(W, 600)).rejects.toThrow(/only a supervisor, owner or founder can change a price/);
+    await expect(ring(SUP, 600, false)).rejects.toThrow(/below the active catalog price/);
+  });
+
+  it('a price typed at the catalog price records nothing', async () => {
+    await ring(SUP, 800);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'SALE_PRICE_SET'").get()).toEqual({ n: 0 });
+    expect(uncheckedDirectActionCount(db)).toBe(0);
+  });
+
+  it('an edit changes a line price and gives the difference back', async () => {
+    const saleId = await sale(3);
+    const lineId = getSaleWithLines(db, saleId).lines[0]!.saleLineId;
+    const r = await editSale(db, {
+      originalSaleId: saleId, lineChanges: [{ saleLineId: lineId, unitPricePesewas: 700 }], addedLines: [],
+      reason: 'Agreed a lower price', workerId: SUP, workerName: 'Sup', deviceId: D, shopName: 'TEST',
+    });
+    expect(r).toMatchObject({ totalPesewas: 2100, deltaPesewas: -300, cashBackPesewas: 300 });
+    expect(getSaleWithLines(db, r.newSaleId).lines[0]).toMatchObject({ quantity: 3, unitPricePesewas: 700 });
+    const [listed] = listDirectActions(db, { actorWorkerId: OWNER, status: 'UNCHECKED' });
+    expect(listed).toMatchObject({ kind: 'SALE_EDIT', amountPesewas: -300 });
+    expect(listed!.summary).toMatch(/1 price\(s\) changed/);
+    await expect(editSale(db, {
+      originalSaleId: r.newSaleId, lineChanges: [{ saleLineId: getSaleWithLines(db, r.newSaleId).lines[0]!.saleLineId, unitPricePesewas: 700 }],
+      addedLines: [], reason: 'Same again', workerId: SUP, workerName: 'Sup', deviceId: D, shopName: 'TEST',
+    })).rejects.toThrow(/nothing was changed/);
   });
 });

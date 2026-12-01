@@ -28,6 +28,8 @@ import type { SaleReceipt } from '../printer/receipt.js';
 import { getReceiptConfig } from './receiptConfig.js';
 import { vatForSale, VAT_ENABLED } from '../../shared/lib/vat.js';
 import { computeTrueBalance } from './customerCredit.js';
+import { recordDirectAction } from './directActions.js';
+import { formatMoneyWithCurrency } from '../../shared/lib/money.js';
 
 export type SaleChannel = 'WALK_IN' | 'WHOLESALE' | 'ROUTE';
 
@@ -192,6 +194,11 @@ export interface CompleteSaleLine {
   unitId?: string | null;
   /** Per-unit price the worker quoted to the customer. */
   unitPricePesewas: number;
+  /** A supervisor, owner or founder typed this line's price: charge
+   *  unitPricePesewas as it is, up or down, with no tier, customer price or
+   *  catalog floor applied. Refused for anyone else. Audited, and a
+   *  supervisor's goes on the owner's list. */
+  priceSet?: boolean;
 }
 
 export interface SalePaymentInput {
@@ -293,6 +300,14 @@ export function completeSaleCore(
     }
     if (!Number.isInteger(line.unitPricePesewas) || line.unitPricePesewas < 0) {
       throw new Error(`completeSale: line unitPricePesewas must be a non-negative integer`);
+    }
+  }
+  if (input.lines.some((l) => l.priceSet) && !input.lockPrices) {
+    const seller = db.prepare(
+      'SELECT role FROM workers WHERE id = ? AND active = 1 AND deleted_at IS NULL AND terminated_at IS NULL',
+    ).get(input.workerId) as { role: string } | undefined;
+    if (!seller || !['SUPERVISOR', 'OWNER', 'FOUNDER'].includes(seller.role)) {
+      throw new Error('completeSale: only a supervisor, owner or founder can change a price');
     }
   }
   const discount = input.discountPesewas ?? 0;
@@ -468,7 +483,9 @@ export function completeSaleCore(
     // lockPrices (sale correction): use the line's price verbatim, skipping
     // tier/override re-pricing AND the price floor, so re-ringing the original
     // lines can't shift their totals if prices changed since the original sale.
-    if (!input.lockPrices) {
+    // priceSet (a senior typed the price): also verbatim, up or down. The
+    // catalog price is still snapshotted, so the change shows in reports.
+    if (!input.lockPrices && !l.priceSet) {
       // The floor: the lowest price this line may be rung at without a
       // discount. Starts at the list price; a customer override or a volume
       // tier can legitimately lower it.
@@ -835,6 +852,43 @@ export function completeSaleCore(
              WHERE id = ?`,
         ).run(creditAmount, now, input.workerId, input.customerId);
       }
+    }
+
+    // Prices a senior typed that differ from the catalog. Under lockPrices
+    // (correction/edit) the caller records its own changes.
+    const priceChanges = input.lockPrices ? [] : resolvedLines.flatMap((line, i) => (
+      input.lines[i]!.priceSet && line.unitPricePesewas !== line.listPricePesewas
+        ? [{
+            productId: line.productId,
+            productName: productRows.get(line.productId)!.name,
+            unitName: line.unitName,
+            quantity: line.quantityInUnit,
+            listPricePesewas: line.listPricePesewas,
+            unitPricePesewas: line.unitPricePesewas,
+          }]
+        : []
+    ));
+    if (priceChanges.length > 0) {
+      const differencePesewas = priceChanges.reduce(
+        (sum, c) => sum + (c.unitPricePesewas - c.listPricePesewas) * c.quantity, 0,
+      );
+      logAudit(db, {
+        workerId: input.workerId,
+        action: 'SALE_PRICE_SET',
+        entityType: 'sales',
+        entityId: saleId,
+        afterValue: { lines: priceChanges, differencePesewas },
+        deviceId: input.deviceId,
+      });
+      recordDirectAction(db, {
+        kind: 'SALE_PRICE', entityId: saleId, saleId,
+        workerId: input.workerId, locationId: input.locationId,
+        summary: `Sale #${saleId.slice(-6)}: ` + priceChanges.map((c) => (
+          `${c.productName} at ${formatMoneyWithCurrency(c.unitPricePesewas)} (catalog ${formatMoneyWithCurrency(c.listPricePesewas)})`
+        )).join(', '),
+        amountPesewas: differencePesewas,
+        deviceId: input.deviceId,
+      });
     }
 
     if (discount > 0) {

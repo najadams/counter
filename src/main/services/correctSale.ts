@@ -40,6 +40,7 @@ import {
 } from './sales.js';
 import type { SaleReceipt } from '../printer/receipt.js';
 import { recordDirectAction } from './directActions.js';
+import { formatMoneyWithCurrency } from '../../shared/lib/money.js';
 
 export const EXTRA_PAYMENT_METHODS = [
   'CASH', 'MOMO_MTN', 'MOMO_VODAFONE', 'MOMO_AIRTELTIGO', 'BANK_TRANSFER', 'CREDIT',
@@ -157,9 +158,10 @@ const SENIOR_ROLES = new Set(['SUPERVISOR', 'OWNER', 'FOUNDER']);
 
 export interface EditSaleInput {
   originalSaleId: string;
-  /** New quantity for original lines, by sale line id. 0 removes the line;
-   *  a line left out keeps its quantity. */
-  lineQuantities: Array<{ saleLineId: string; quantity: number }>;
+  /** Changes to the original lines, by sale line id: a new quantity (0
+   *  removes the line) and/or a new per-unit price. A line left out, or a
+   *  field left out, stays as it was. */
+  lineChanges: Array<{ saleLineId: string; quantity?: number; unitPricePesewas?: number }>;
   addedLines: CompleteSaleLine[];
   /** How an increase is paid. Required only when the total goes up. */
   extraPayment?: CorrectSaleExtraPayment | null;
@@ -195,18 +197,27 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
 
   const { orig, origSaleLines, voidLines } = loadReplaceableSale(db, input.originalSaleId, 'editSale');
 
-  const quantities = new Map<string, number>();
-  for (const q of input.lineQuantities) {
-    if (!origSaleLines.some((l) => l.id === q.saleLineId)) {
+  const changes = new Map<string, { quantity?: number; unitPricePesewas?: number }>();
+  for (const c of input.lineChanges) {
+    if (!origSaleLines.some((l) => l.id === c.saleLineId)) {
       throw new Error('editSale: a changed line is not on this sale');
     }
-    if (!Number.isInteger(q.quantity) || q.quantity < 0) {
+    if (c.quantity !== undefined && (!Number.isInteger(c.quantity) || c.quantity < 0)) {
       throw new Error('editSale: quantities must be whole numbers, 0 to remove a line');
     }
-    quantities.set(q.saleLineId, q.quantity);
+    if (c.unitPricePesewas !== undefined && (!Number.isInteger(c.unitPricePesewas) || c.unitPricePesewas < 0)) {
+      throw new Error('editSale: a price must be a whole number of pesewas, 0 or more');
+    }
+    changes.set(c.saleLineId, c);
   }
-  const kept = origSaleLines.map((l) => ({ ...l, newQuantity: quantities.get(l.id) ?? l.quantity }));
-  const changedLines = kept.filter((l) => l.newQuantity !== l.quantity);
+  const kept = origSaleLines.map((l) => ({
+    ...l,
+    newQuantity: changes.get(l.id)?.quantity ?? l.quantity,
+    newUnitPricePesewas: changes.get(l.id)?.unitPricePesewas ?? l.unitPricePesewas,
+  }));
+  const changedLines = kept.filter((l) => (
+    l.newQuantity !== l.quantity || (l.newQuantity > 0 && l.newUnitPricePesewas !== l.unitPricePesewas)
+  ));
   if (changedLines.length === 0 && input.addedLines.length === 0) {
     throw new Error('editSale: nothing was changed');
   }
@@ -214,7 +225,7 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
     ...kept.filter((l) => l.newQuantity > 0).map((l) => ({
       productId: l.productId,
       quantity: l.newQuantity,
-      unitPricePesewas: l.unitPricePesewas,
+      unitPricePesewas: l.newUnitPricePesewas,
       unitId: l.unitId ?? undefined,
     })),
     ...input.addedLines,
@@ -222,6 +233,7 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
   if (editedLines.length === 0) {
     throw new Error('editSale: every item was removed; void the sale instead');
   }
+  const repriced = changedLines.filter((l) => l.newQuantity > 0 && l.newUnitPricePesewas !== l.unitPricePesewas).length;
 
   // Line totals before the (unchanged) discount, so the difference is exact.
   const subtotal = (lines: Array<{ quantity: number; unitPricePesewas: number }>) =>
@@ -257,7 +269,11 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
         originalTotalPesewas: orig.totalPesewas,
         editedTotalPesewas: built.totalPesewas,
         deltaPesewas: built.totalPesewas - orig.totalPesewas,
-        changedLines: changedLines.map((l) => ({ productId: l.productId, from: l.quantity, to: l.newQuantity })),
+        changedLines: changedLines.map((l) => ({
+          productId: l.productId,
+          from: l.quantity, to: l.newQuantity,
+          fromUnitPricePesewas: l.unitPricePesewas, toUnitPricePesewas: l.newUnitPricePesewas,
+        })),
         addedLineCount: input.addedLines.length,
         extraPaymentMethod: deltaPesewas > 0 ? input.extraPayment!.method : null,
         cashBackPesewas: cashBack,
@@ -268,7 +284,8 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
       kind: 'SALE_EDIT', entityId: built.saleId, saleId: orig.id,
       workerId: input.workerId, locationId: orig.locationId,
       summary: `Edited sale #${orig.id.slice(-6)}: ${changedLines.length} line(s) changed, ${input.addedLines.length} added`
-        + ` (${orig.totalPesewas} → ${built.totalPesewas} pesewas)`,
+        + (repriced > 0 ? `, ${repriced} price(s) changed` : '')
+        + ` (${formatMoneyWithCurrency(orig.totalPesewas)} → ${formatMoneyWithCurrency(built.totalPesewas)})`,
       amountPesewas: built.totalPesewas - orig.totalPesewas,
       reason, deviceId: input.deviceId,
     }),

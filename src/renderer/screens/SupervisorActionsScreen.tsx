@@ -1,6 +1,6 @@
 // SupervisorActionsScreen — the owner's to-check list.
 //
-// Supervisors void sales, edit sales and receive deliveries without anyone
+// Supervisors void sales, edit sales, change prices and receive deliveries without anyone
 // approving them first. Each one lands here until an owner or founder marks
 // it checked, so it is approved after the fact rather than before. Checking
 // changes nothing in the books; to undo something, use the usual tools
@@ -20,11 +20,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 const KIND_LABEL: Record<DirectActionKind, string> = {
   SALE_VOID: 'Voided a sale',
   SALE_EDIT: 'Edited a sale',
+  SALE_PRICE: 'Changed a price',
   STOCK_RECEIPT: 'Received stock',
 };
 
 function amountLabel(row: DirectActionRow): string {
-  if (row.kind === 'SALE_EDIT') {
+  // Signed: an edit's change in total, or what changed prices made against
+  // the catalog.
+  if (row.kind === 'SALE_EDIT' || row.kind === 'SALE_PRICE') {
     if (row.amountPesewas === 0) return 'Total unchanged';
     return `${row.amountPesewas > 0 ? '+' : '−'}${formatMoneyWithCurrency(Math.abs(row.amountPesewas))}`;
   }
@@ -71,7 +74,7 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
           <div>
             <h2 className="text-lg font-semibold">Supervisor actions to check</h2>
             <p className="text-sm text-text-secondary mt-1">
-              Supervisors void, edit and receive without waiting for approval. Look over each one and mark it checked.
+              Supervisors void, edit, change prices and receive without waiting for approval. Look over each one and mark it checked.
               Checking doesn't change anything in the books.
             </p>
           </div>
@@ -117,7 +120,7 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
               {!loading && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="px-4 py-6 text-text-tertiary text-center">
-                    {tab === 'UNCHECKED' ? 'Nothing to check.' : 'No supervisor has voided, edited or received anything directly yet.'}
+                    {tab === 'UNCHECKED' ? 'Nothing to check.' : 'No supervisor has voided, edited, changed a price or received anything directly yet.'}
                   </TableCell>
                 </TableRow>
               )}

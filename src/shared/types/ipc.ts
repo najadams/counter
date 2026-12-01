@@ -392,7 +392,7 @@ export interface SaleCompleteRequest {
   allowUnrecordedStock?: boolean;
   shiftId: string;
   channel: SaleChannel;
-  lines: Array<{ productId: string; quantity: number; unitPricePesewas: number; unitId?: string | null }>;
+  lines: Array<{ productId: string; quantity: number; unitPricePesewas: number; unitId?: string | null; priceSet?: boolean }>;
   discountPesewas?: number;
   discountReason?: string | null;
   /** Required when discount crosses the threshold. */
@@ -668,7 +668,7 @@ export interface SaleCorrectResponse {
 export interface SaleEditRequest {
   originalSaleId: string;
   /** New quantity per original line (saleLineId from getSaleLines); 0 removes it. */
-  lineQuantities: Array<{ saleLineId: string; quantity: number }>;
+  lineChanges: Array<{ saleLineId: string; quantity?: number; unitPricePesewas?: number }>;
   addedLines: SaleCorrectRequest['addedLines'];
   /** Only when the total goes up: how the extra is paid. */
   extraPayment?: SaleCorrectRequest['extraPayment'] | null;
@@ -684,7 +684,7 @@ export interface SaleEditResponse extends SaleCorrectResponse {
 
 // --- supervisors' direct actions (owner's to-check list) ------------------
 
-export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'STOCK_RECEIPT';
+export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT';
 export interface DirectActionRow {
   id: string; kind: DirectActionKind; entityId: string; saleId: string | null;
   workerId: string; workerName: string; summary: string; amountPesewas: number;
