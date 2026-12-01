@@ -1,5 +1,6 @@
 // StockReceiveScreen: ad-hoc supplier delivery flow.
-// Pick supplier, build line items, then submit an immutable approval request.
+// Pick supplier, build line items, then submit. A cashier's delivery is an
+// approval request; a supervisor, owner or founder's is received at once.
 
 import { useEffect, useState } from 'react';
 import { counter } from '../lib/ipc';
@@ -52,6 +53,13 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
   const [info, setInfo] = useState<string | null>(null);
   const [myRequests, setMyRequests] = useState<StockReceiptRequestSummary[]>([]);
   const canCreateOpeningStock = workerRole === 'OWNER' || workerRole === 'FOUNDER';
+  // A supervisor, owner or founder receives directly; a cashier's delivery
+  // waits for one of them to approve it.
+  const senior = workerRole === 'SUPERVISOR' || canCreateOpeningStock;
+  // A senior's delivery that moves a cost by over 50% stops for a confirm.
+  const [costSwing, setCostSwing] = useState<string | null>(null);
+  const [acceptCostSwing, setAcceptCostSwing] = useState(false);
+  useEffect(() => { setCostSwing(null); setAcceptCostSwing(false); }, [lines]);
 
   useEffect(() => {
     void (async () => {
@@ -183,10 +191,23 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
       loadingCostPesewas: isOpeningStock ? 0 : loadingCostPesewas ?? 0,
       lines: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, unitCostPesewas: l.unitCostPesewas, unitId: l.unitId })),
       notes: notes.trim() || null,
+      allowLargeCostSwing: senior && costSwing !== null && acceptCostSwing,
     });
     setSubmitting(false);
     if (!r.success) {
+      if (senior && r.error.startsWith('COST_SWING')) {
+        setCostSwing(r.error.replace(/^COST_SWING:\s*/, ''));
+        setError(null);
+        return;
+      }
       setError(r.error);
+      return;
+    }
+    setCostSwing(null); setAcceptCostSwing(false);
+    if (r.data.status === 'APPROVED') {
+      setInfo(`Received${r.data.supplierName ? ` from ${r.data.supplierName}` : ''}: ${r.data.lineCount} line(s), ${formatMoneyWithCurrency(r.data.totalPayablePesewas)}. Stock and the supplier's balance are updated.${workerRole === 'SUPERVISOR' ? ' The owner will see this delivery on their list.' : ''}`);
+      setLines([]); setNotes(''); setSupplierInvoiceNumber(''); setPurchaseOrderId(''); setTransportCost('0.00'); setLoadingCost('0.00');
+      await refreshMyRequests();
       return;
     }
     setInfo(`Stock request #${r.data.id.slice(-8)} submitted for approval. No stock, supplier balance, PO, cost, or ledger value changes until it is approved.`);
@@ -302,8 +323,8 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
         {isOpeningStock && (
           <div className="bg-bg-surface border border-warning/40 text-warning text-sm px-4 py-3">
             <strong>Opening stock mode:</strong> use this to seed initial inventory on a fresh install.
-            No supplier is recorded; movements get reason <code>OPENING_STOCK</code>. Requires
-            an OWNER or FOUNDER to submit and approve.
+            No supplier is recorded; movements get reason <code>OPENING_STOCK</code>. Only an
+            OWNER or FOUNDER can enter it, and it is received straight away.
           </div>
         )}
 
@@ -391,14 +412,25 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)}
           placeholder="Notes (optional)" rows={2} />
 
+        {costSwing && (
+          <div className="notice notice-warning">
+            <div className="font-semibold">Large cost change</div>
+            <p className="text-sm mt-1">{costSwing}</p>
+            <label className="flex items-start gap-2 mt-3 text-sm">
+              <input type="checkbox" checked={acceptCostSwing} onChange={(e) => setAcceptCostSwing(e.target.checked)} />
+              <span>I checked the purchase unit and supplier invoice. These costs are correct.</span>
+            </label>
+          </div>
+        )}
+
         {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
         <div className="flex gap-3">
           <Button size="lg" onClick={onExit}>Cancel</Button>
           <Button variant="primary" size="lg"
             onClick={() => void submitRequest()}
-            disabled={submitting || lines.length === 0 || (!isOpeningStock && !supplierId)}>
-            {submitting ? 'Submitting…' : 'Submit for approval'}
+            disabled={submitting || lines.length === 0 || (!isOpeningStock && !supplierId) || (costSwing !== null && !acceptCostSwing)}>
+            {submitting ? (senior ? 'Receiving…' : 'Submitting…') : senior ? 'Receive stock' : 'Submit for approval'}
           </Button>
         </div>
       </main>

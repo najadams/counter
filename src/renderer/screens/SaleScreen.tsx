@@ -24,7 +24,8 @@ import { SplitPaymentModal, type SplitPaymentResult } from '../components/SplitP
 import type { SaleReceipt } from '../../shared/lib/receipt';
 import { counter } from '../lib/ipc';
 import { useSession } from '../store/session';
-import { useCart, type PaymentMethod } from '../store/cart';
+import { useCart, type CartLine, type PaymentMethod } from '../store/cart';
+import { Badge } from '../components/ui/badge';
 import { AppHeader } from '../components/AppHeader';
 import {
   formatMoney, formatMoneyWithCurrency, parseCedisToPesewas,
@@ -106,6 +107,10 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   const words = useVocabulary();
   const categoryLabel = useCategoryLabel();
   const shiftId = useSession((s) => s.shiftId)!;
+  const workerRole = useSession((s) => s.workerRole);
+  // Supervisors, owners and founders can type a line's price (up or down).
+  const canSetPrice = workerRole === 'SUPERVISOR' || workerRole === 'OWNER' || workerRole === 'FOUNDER';
+  const setLinePrice = useCart((s) => s.setLinePrice);
   const channel = useCart((s) => s.channel);
   const lines = useCart((s) => s.lines);
   const paymentMethod = useCart((s) => s.paymentMethod);
@@ -472,7 +477,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       channel,
       lines: lines.map((l) => ({
         productId: l.productId, quantity: l.quantity, unitPricePesewas: l.unitPricePesewas,
-        unitId: l.unitId,
+        unitId: l.unitId, priceSet: l.priceSet === true,
       })),
       allowUnrecordedStock,
       discountPesewas: discount,
@@ -562,7 +567,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       channel,
       lines: lines.map((l) => ({
         productId: l.productId, quantity: l.quantity, unitPricePesewas: l.unitPricePesewas,
-        unitId: l.unitId,
+        unitId: l.unitId, priceSet: l.priceSet === true,
       })),
       allowUnrecordedStock,
       discountPesewas: discount,
@@ -944,7 +949,8 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                     onClick={() => setSwapUnitFor({ productId: l.productId, unitId: l.unitId })}
                    
                     title="Change unit">{l.unitName.toLowerCase()} <ChevronDownIcon aria-hidden="true" className="inline size-4 align-middle" /></Button>
-                  <span className="text-base text-text-secondary">× {formatMoney(l.unitPricePesewas)}</span>
+                  <LinePrice line={l} canSet={canSetPrice} large
+                    onSet={(pesewas) => setLinePrice(l.productId, l.unitId, pesewas)} />
                   {l.appliedTierId && l.appliedTierMinQuantity != null && (
                     <span className="bg-accent-dim text-ink px-2 py-0.5 rounded text-sm">bulk price</span>
                   )}
@@ -978,7 +984,8 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                     onClick={() => setSwapUnitFor({ productId: l.productId, unitId: l.unitId })}
                    
                     title="Swap unit">{l.unitName}</Button>
-                  <span>× {formatMoney(l.unitPricePesewas)}</span>
+                  <LinePrice line={l} canSet={canSetPrice}
+                    onSet={(pesewas) => setLinePrice(l.productId, l.unitId, pesewas)} />
                   {l.appliedTierId && l.appliedTierMinQuantity != null && (
                     <span className="bg-accent-dim text-ink px-1.5 py-0.5 text-[10px] uppercase tracking-wider">
                       ≥ {l.appliedTierMinQuantity} tier
@@ -1658,6 +1665,62 @@ function QuantityInput({
         ? 'font-mono tnum text-text-primary w-16 h-12 text-xl text-center bg-bg-input border-2 border-border-strong rounded-xl focus:border-accent focus:outline-hidden'
         : 'font-mono tnum text-text-primary w-14 text-center bg-bg-input border border-border hover:border-border-strong focus:border-accent focus:outline-hidden px-1 py-0.5'}
     />
+  );
+}
+
+// A cart line's price each. Cashiers just see it; a supervisor, owner or
+// founder clicks it to type another price, up or down. Enter keeps it, Esc
+// cancels, and blank goes back to the catalog price. A changed price is
+// marked so nobody mistakes it for the catalog's.
+function LinePrice({ line, canSet, onSet, large = false }: {
+  line: CartLine; canSet: boolean; onSet: (pesewas: number | null) => void; large?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [raw, setRaw] = useState('');
+  const [bad, setBad] = useState(false);
+  const shown = (
+    <>
+      × {formatMoney(line.unitPricePesewas)}
+      {line.priceSet && (
+        <Badge tone="warning" className={`ml-1.5 ${large ? 'text-sm' : 'text-[10px] uppercase tracking-wider'}`}>price changed</Badge>
+      )}
+    </>
+  );
+  if (!canSet) return <span className={large ? 'text-base text-text-secondary' : undefined}>{shown}</span>;
+  if (!editing) {
+    return (
+      <button type="button"
+        className={`${large ? 'min-h-12 text-base' : ''} text-text-secondary underline decoration-dotted underline-offset-4 hover:text-text-primary`}
+        aria-label={`Change price of ${line.name}, now ${formatMoney(line.unitPricePesewas)} each`}
+        onClick={() => { setRaw(formatMoney(line.unitPricePesewas).replace(/,/g, '')); setBad(false); setEditing(true); }}>
+        {shown}
+      </button>
+    );
+  }
+  function commit() {
+    if (raw.trim() === '') { onSet(null); setEditing(false); return; }
+    const pesewas = parseCedisToPesewas(raw);
+    if (pesewas == null) { setBad(true); return; }
+    onSet(pesewas === line.basePricePesewas && !line.appliedTierId ? null : pesewas);
+    setEditing(false);
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      ×
+      <input autoFocus type="text" inputMode="decimal" value={raw}
+        aria-label={`Price each of ${line.name}`} aria-invalid={bad || undefined}
+        title={`Catalog ${formatMoney(line.basePricePesewas)}. Blank goes back to it.`}
+        onChange={(e) => { setRaw(e.target.value); setBad(false); }}
+        onFocus={(e) => e.target.select()}
+        onBlur={() => { if (parseCedisToPesewas(raw) != null || raw.trim() === '') commit(); else setEditing(false); }}
+        onKeyDown={(e) => {
+          // Kept here: Esc must not clear the cart, Enter must not pay.
+          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditing(false); }
+        }}
+        className={`font-mono tnum text-text-primary text-right bg-bg-input border focus:border-accent focus:outline-hidden ${bad ? 'border-danger' : 'border-border-strong'} ${large ? 'w-24 h-12 text-xl rounded-xl border-2 px-2' : 'w-20 px-1 py-0.5'}`}
+      />
+    </span>
   );
 }
 

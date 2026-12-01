@@ -269,13 +269,17 @@ export function getStockReceiptRequest(db: DB, requestId: string, actorWorkerId:
 export function reviewStockReceiptRequest(db: DB, input: {
   requestId: string; decision: 'APPROVE' | 'DECLINE'; note?: string | null;
   allowLargeCostSwing?: boolean; reviewerWorkerId: string; deviceId: string;
-}): StockReceiptRequestDetail {
+}, opts: {
+  /** A senior receiving directly (directActions.submitStockReceipt): their own
+   *  request, posted in the same step. Never set from a renderer request. */
+  direct?: boolean;
+} = {}): StockReceiptRequestDetail {
   const reviewer = worker(db, input.reviewerWorkerId);
   if (!isSenior(reviewer.role)) throw new Error('Supervisor, owner, or founder approval required');
   const header = db.prepare(`SELECT * FROM stock_receipt_requests WHERE id = ?`).get(input.requestId) as any;
   if (!header) throw new Error('Stock receipt request not found');
   if (header.status !== 'PENDING') throw new Error(`Stock receipt request is already ${header.status.toLowerCase()}`);
-  if (input.decision === 'APPROVE' && header.requested_by === input.reviewerWorkerId && reviewer.role === 'SUPERVISOR') {
+  if (input.decision === 'APPROVE' && header.requested_by === input.reviewerWorkerId && reviewer.role === 'SUPERVISOR' && !opts.direct) {
     throw new Error('A supervisor cannot approve their own stock receipt request');
   }
   if (header.is_opening_stock === 1 && !OWNER_ROLES.has(reviewer.role)) {
@@ -319,7 +323,7 @@ export function reviewStockReceiptRequest(db: DB, input: {
       afterValue: { requesterWorkerId: header.requested_by, movementCount: received.movementIds.length,
         totalValuePesewas: received.totalValuePesewas, totalPayablePesewas: received.totalPayablePesewas,
         supplierInvoiceId: received.supplierInvoiceId, costSwingApproved: !!input.allowLargeCostSwing,
-        selfApproved: header.requested_by === input.reviewerWorkerId }, deviceId: input.deviceId });
+        selfApproved: header.requested_by === input.reviewerWorkerId, direct: opts.direct === true }, deviceId: input.deviceId });
   })();
   return getStockReceiptRequest(db, input.requestId, input.reviewerWorkerId);
 }

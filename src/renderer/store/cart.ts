@@ -28,6 +28,9 @@ export interface CartLine {
   quantity: number;
   /** Stock on hand in canonical units (for soft-warn at add time). */
   unitsOnHand: number;
+  /** A supervisor, owner or founder typed unitPricePesewas. Tiers and channel
+   *  changes leave it alone, and the server charges it as it is. */
+  priceSet?: boolean;
 }
 
 export interface CartCustomer {
@@ -68,6 +71,8 @@ export interface CartState {
   setCashGivenPesewas: (n: number | null) => void;
   setCustomer: (c: CartCustomer | null) => void;
   setDiscount: (pesewas: number, reason: string) => void;
+  /** A senior's typed price for one line; null goes back to the catalog price. */
+  setLinePrice: (productId: string, unitId: string | null, pesewas: number | null) => void;
   applyTier: (productId: string, tier: { id: string; unitPricePesewas: number; minQuantity: number } | null, unitId?: string | null) => void;
   swapUnit: (productId: string, unit: { id: string; unitName: string; conversionFactor: number; pricePesewas: number }, sourceUnitId?: string | null) => void;
   /**
@@ -159,9 +164,19 @@ export const useCart = create<CartState>((set, get) => ({
   setCustomer: (customer) => set({ customer }),
   setDiscount: (discountPesewas, discountReason) => set({ discountPesewas, discountReason }),
 
-  applyTier: (productId, tier, unitId) => set((state) => ({
+  setLinePrice: (productId, unitId, pesewas) => set((state) => ({
     lines: state.lines.map((l) => {
       if (!matchesLine(l, productId, unitId)) return l;
+      if (pesewas == null) {
+        return { ...l, unitPricePesewas: l.basePricePesewas, priceSet: false, appliedTierId: null, appliedTierMinQuantity: null };
+      }
+      return { ...l, unitPricePesewas: pesewas, priceSet: true, appliedTierId: null, appliedTierMinQuantity: null };
+    }),
+  })),
+
+  applyTier: (productId, tier, unitId) => set((state) => ({
+    lines: state.lines.map((l) => {
+      if (!matchesLine(l, productId, unitId) || l.priceSet) return l;
       const tierUnitPrice = tier ? tier.unitPricePesewas * l.factor : null;
       return {
         ...l,
@@ -179,6 +194,8 @@ export const useCart = create<CartState>((set, get) => ({
     lines: state.lines.map((l) => {
       const e = entries.find((x) => x.productId === l.productId && (x.unitId ?? null) === (l.unitId ?? null));
       if (!e) return l;
+      // A typed price stays; only the catalog price behind it moves.
+      if (l.priceSet) return { ...l, basePricePesewas: e.unitPricePesewas };
       return {
         ...l,
         basePricePesewas: e.unitPricePesewas,
@@ -196,7 +213,7 @@ export const useCart = create<CartState>((set, get) => ({
     const changed: CartLine = {
       ...source, unitId: unit.id, unitName: unit.unitName, factor: unit.conversionFactor,
       basePricePesewas: unit.pricePesewas, unitPricePesewas: unit.pricePesewas,
-      appliedTierId: null, appliedTierMinQuantity: null,
+      appliedTierId: null, appliedTierMinQuantity: null, priceSet: false,
       // Switching units starts at one of the chosen unit. Merge if it is already in the cart.
       quantity: (existing?.quantity ?? 0) + 1,
     };

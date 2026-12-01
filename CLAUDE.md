@@ -911,6 +911,32 @@ Three ways to fix a sale that's already been rung, all append-only:
 | Wrong sale, customer changed mind | **Void request** → supervisor approves | The requester says whether the sale's cash goes back. If it does, the refund comes out of the requester's own drawer (or the sale's, for a supervisor with no shift) when approved, and that drawer can't close until then. "No cash changes hands" is for a sale rung by mistake. |
 | Some items come back | **Customer return** (supervisor PIN) | Cash refunds come out of the current drawer. |
 
+**Supervisors, owners and founders act directly** (`src/main/services/directActions.ts`).
+For them, **Void** and **Receive stock** take effect at once: no request waits, no
+second person. Each is still recorded as its usual request, approved in the same
+step by the person who entered it (audit `direct: true`). Instead of Correct they
+get **Edit** (`editSale` in `correctSale.ts`): change quantities or prices, remove
+lines, add items, with a reason. Like Correct, it voids the original and rings the edited
+sale in its place. When the total goes down, the difference comes off what the
+customer owes on account first, then as cash from the sale's drawer. MoMo and bank
+money isn't refunded here; void those instead. A cost change over 50% on a direct
+delivery still asks for a confirm, and opening stock stays owner-only. A
+**supervisor's** direct void, edit or delivery goes on the owner's list, Home →
+**Supervisor actions** (`senior_direct_actions`, migration 0058), until an owner or
+founder marks it checked (audited `DIRECT_ACTION_CHECKED`; checking changes nothing
+in the books). An owner's own actions aren't listed. Cashiers keep the request flow.
+
+**Setting a price.** On the sale screen a supervisor, owner or founder clicks a
+cart line's price and types another, up or down, with no reason asked (Enter
+keeps it, Esc cancels, blank goes back to the catalog price). The line is marked
+*price changed*; tiers and channel changes leave it alone. It reaches
+`completeSaleCore` as `priceSet`, which charges it as typed, skipping tiers,
+customer prices and the catalog floor, and refuses it from anyone else. The
+catalog price is still snapshotted (`list_price_pesewas`). A price that differs
+is audited as `SALE_PRICE_SET`, and a supervisor's goes on the owner's list
+(`SALE_PRICE`, signed difference against the catalog). Cashiers still lower a
+price only through the discount.
+
 Every cash refund is a `cash_refunds` row (migration 0056) naming the drawer it
 left. A sale's cash stays counted in the drawer that took it; the refund is
 subtracted from the drawer that paid it (`src/main/services/drawerCash.ts`,
@@ -932,7 +958,7 @@ than was sold or refund more than is left on the sale; a receipt-less return is
 an explicit, audited exception. Migration 0055 lets valuation go negative until
 the late delivery is entered.
 
-Verify with `npx vitest --run tests/correctSale.test.ts tests/cash-refunds.test.ts tests/queuedVoids.test.ts tests/deferred-restock.test.ts`.
+Verify with `npx vitest --run tests/correctSale.test.ts tests/cash-refunds.test.ts tests/queuedVoids.test.ts tests/deferred-restock.test.ts tests/directActions.test.ts tests/direct-actions-ui.test.tsx tests/sale-price-ui.test.tsx`.
 
 ## 16. Version and updates
 

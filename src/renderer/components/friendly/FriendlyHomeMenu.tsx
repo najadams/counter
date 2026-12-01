@@ -16,7 +16,7 @@ import { useVocabulary } from '../../store/business';
 export type FriendlyDestination =
   | 'sale' | 'customers' | 'moneyOut' | 'stock' | 'void' | 'summary'
   | 'stocktake' | 'breakage' | 'consumption' | 'stockApprovals'
-  | 'pendingOrders' | 'paperReceipts' | 'voidApprovals'
+  | 'pendingOrders' | 'paperReceipts' | 'voidApprovals' | 'supervisorActions'
   | 'reports' | 'varianceCases' | 'settings';
 
 export interface FriendlyHomeCounts {
@@ -28,6 +28,8 @@ export interface FriendlyHomeCounts {
   openVarianceCases: number;
   overdueVarianceCases: number;
   unresolvedVariancePesewas: number;
+  /** Supervisors' direct voids, edits and deliveries an owner hasn't checked. */
+  uncheckedSupervisorActions?: number;
 }
 
 type GroupId = 'stock' | 'orders' | 'manage';
@@ -44,9 +46,11 @@ function readOpenGroups(): Record<GroupId, boolean> {
 }
 
 export function FriendlyHomeMenu({
-  isSenior, cartItemCount, counts, onNavigate, onCloseShift,
+  isSenior, isOwner = false, cartItemCount, counts, onNavigate, onCloseShift,
 }: {
   isSenior: boolean;
+  /** Owner or founder: sees the supervisors' to-check list. */
+  isOwner?: boolean;
   /** Units in the unfinished cart; > 0 turns "Sell items" into "Continue sale". */
   cartItemCount: number;
   counts: FriendlyHomeCounts;
@@ -66,7 +70,8 @@ export function FriendlyHomeMenu({
   const continuing = cartItemCount > 0;
   const stockBadge = isSenior ? counts.reviewableStockRequests : 0;
   const ordersBadge = counts.pendingOrders + (isSenior ? counts.reviewableVoidRequests : 0);
-  const manageBadge = isSenior ? counts.openVarianceCases : 0;
+  const unchecked = isOwner ? counts.uncheckedSupervisorActions ?? 0 : 0;
+  const manageBadge = (isSenior ? counts.openVarianceCases : 0) + unchecked;
 
   return (
     <div className="flex flex-col gap-6">
@@ -161,6 +166,15 @@ export function FriendlyHomeMenu({
               kind={counts.overdueVarianceCases > 0 ? 'warn' : 'default'}
               badge={counts.openVarianceCases}
               onClick={() => onNavigate('varianceCases')}
+            />
+          )}
+          {isOwner && (
+            <ActionTile
+              size="compact" illustration="approvals" label="Check supervisors"
+              caption={unchecked > 0 ? `${unchecked} to check` : 'Voids, edits and deliveries'}
+              kind={unchecked > 0 ? 'warn' : 'default'}
+              badge={unchecked}
+              onClick={() => onNavigate('supervisorActions')}
             />
           )}
           <ActionTile size="compact" illustration="settings" label="Settings" caption="Workers, products, printer, change PIN" hot="F12" onClick={() => onNavigate('settings')} />

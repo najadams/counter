@@ -56,6 +56,10 @@ export const IPC_CHANNELS = {
   SALE_VOID_REQUEST_WITHDRAW: 'sale:void-request-withdraw',
   SALE_VOID_REQUEST_PENDING_COUNT: 'sale:void-request-pending-count',
   SALE_CORRECT: 'sale:correct',
+  SALE_EDIT: 'sale:edit',
+  DIRECT_ACTION_LIST: 'direct-action:list',
+  DIRECT_ACTION_CHECK: 'direct-action:check',
+  DIRECT_ACTION_UNCHECKED_COUNT: 'direct-action:unchecked-count',
 
   // Variance investigations
   VARIANCE_CASE_CREATE: 'variance-case:create',
@@ -388,7 +392,7 @@ export interface SaleCompleteRequest {
   allowUnrecordedStock?: boolean;
   shiftId: string;
   channel: SaleChannel;
-  lines: Array<{ productId: string; quantity: number; unitPricePesewas: number; unitId?: string | null }>;
+  lines: Array<{ productId: string; quantity: number; unitPricePesewas: number; unitId?: string | null; priceSet?: boolean }>;
   discountPesewas?: number;
   discountReason?: string | null;
   /** Required when discount crosses the threshold. */
@@ -659,6 +663,39 @@ export interface SaleCorrectResponse {
   station: 'counter' | 'door';
 }
 
+/** A supervisor, owner or founder changes a sale outright (no approval):
+ *  remove items, change quantities, add items. */
+export interface SaleEditRequest {
+  originalSaleId: string;
+  /** New quantity per original line (saleLineId from getSaleLines); 0 removes it. */
+  lineChanges: Array<{ saleLineId: string; quantity?: number; unitPricePesewas?: number }>;
+  addedLines: SaleCorrectRequest['addedLines'];
+  /** Only when the total goes up: how the extra is paid. */
+  extraPayment?: SaleCorrectRequest['extraPayment'] | null;
+  reason: string;
+  allowUnrecordedStock?: boolean;
+}
+export interface SaleEditResponse extends SaleCorrectResponse {
+  /** Cash to hand back from the sale's drawer. */
+  cashBackPesewas: number;
+  /** Taken off what the customer owes. */
+  creditReducedPesewas: number;
+}
+
+// --- supervisors' direct actions (owner's to-check list) ------------------
+
+export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT';
+export interface DirectActionRow {
+  id: string; kind: DirectActionKind; entityId: string; saleId: string | null;
+  workerId: string; workerName: string; summary: string; amountPesewas: number;
+  reason: string | null; createdAt: string;
+  checkedBy: string | null; checkedByName: string | null; checkedAt: string | null;
+}
+export interface DirectActionListRequest { status: 'UNCHECKED' | 'ALL'; limit?: number; }
+export interface DirectActionListResponse { actions: DirectActionRow[]; }
+export interface DirectActionCheckRequest { id: string; }
+export interface DirectActionUncheckedCountResponse { count: number; }
+
 // --- breakage --------------------------------------------------------------
 
 export interface BreakageReportRequest {
@@ -719,6 +756,9 @@ export interface StockReceiptRequestCreateRequest {
   loadingCostPesewas?: number;
   lines: Array<{ productId: string; quantity: number; unitCostPesewas: number; unitId?: string | null }>;
   notes?: string | null;
+  /** A supervisor/owner/founder's delivery posts at once; this confirms a
+   *  cost change over 50% (ignored for a cashier's request). */
+  allowLargeCostSwing?: boolean;
 }
 export interface StockReceiptRequestSummary {
   id: string; status: StockReceiptRequestStatus; isOpeningStock: boolean;
@@ -1109,6 +1149,8 @@ export interface SaleGetLinesResponse {
   customerId: string | null;
   customerName: string | null;
   lines: Array<{
+    /** The sale_lines row, for a senior's edit of this sale. */
+    saleLineId: string;
     productId: string; productSku: string; productName: string;
     quantity: number; unitPricePesewas: number; unitsOnHand: number;
     // Unit info needed when re-loading into the cart on duplicate. unitId is
