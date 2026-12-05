@@ -112,6 +112,16 @@ describe('voiding a sale', () => {
     expect(listDirectActions(db, { actorWorkerId: OWNER, status: 'ALL' })).toEqual([]);
   });
 
+  it('an owner voids without a reason; a supervisor and a cashier still give one', async () => {
+    const saleId = await sale();
+    expect(submitSaleVoid(db, { saleId, reason: '', requesterWorkerId: OWNER, deviceId: D }).status).toBe('APPROVED');
+    expect(voided(saleId)).toBe(1);
+    expect(db.prepare('SELECT reason FROM sale_void_requests WHERE sale_id = ?').get(saleId)).toEqual({ reason: 'Voided by owner' });
+    const other = await sale();
+    expect(() => submitSaleVoid(db, { saleId: other, reason: '', requesterWorkerId: SUP, deviceId: D })).toThrow(/reason/);
+    expect(() => submitSaleVoid(db, { saleId: other, reason: '', requesterWorkerId: W, deviceId: D })).toThrow(/reason/);
+  });
+
   it('a refused direct void leaves no request behind', async () => {
     const saleId = await sale();
     // The supervisor's own drawer pays, and it is empty.
@@ -197,6 +207,12 @@ describe('editing a sale', () => {
     ]);
   });
 
+  it('an owner edits without a reason', async () => {
+    const saleId = await sale(3);
+    const r = await edit(saleId, OWNER, { lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 2 }], reason: '' });
+    expect(r.deltaPesewas).toBe(-800);
+  });
+
   it('a lower pay-later sale lowers what the customer owes', async () => {
     const saleId = await sale(3, 'CREDIT');
     const r = await edit(saleId, OWNER, { lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 2 }] });
@@ -214,6 +230,7 @@ describe('editing a sale', () => {
     await expect(edit(saleId, OWNER)).rejects.toThrow(/nothing was changed/);
     await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 0 }] })).rejects.toThrow(/void the sale/);
     await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 1 }], reason: 'x' })).rejects.toThrow(/say why/);
+    await expect(edit(saleId, SUP, { lineChanges: [{ saleLineId: line!, quantity: 1 }], reason: '' })).rejects.toThrow(/say why/);
     await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 5 }] })).rejects.toThrow(/pays the extra/);
     expect(voided(saleId)).toBe(0);
 

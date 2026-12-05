@@ -92,8 +92,14 @@ export function submitSaleVoid(db: DB, input: {
   refundCash?: boolean;
 }): SaleVoidRequestDetail {
   if (!isSeniorWorker(db, input.requesterWorkerId)) return createSaleVoidRequest(db, input);
+  // Owners and founders void without giving a reason; the record still says
+  // who voided it and when. A supervisor's reason goes on the owner's list.
+  const role = roleOf(db, input.requesterWorkerId);
+  const reason = input.reason.trim() === '' && (role === 'OWNER' || role === 'FOUNDER')
+    ? `Voided by ${role === 'OWNER' ? 'owner' : 'founder'}`
+    : input.reason;
   return db.transaction(() => {
-    const created = createSaleVoidRequest(db, input);
+    const created = createSaleVoidRequest(db, { ...input, reason });
     const voided = reviewSaleVoidRequest(db, {
       requestId: created.id,
       decision: 'APPROVE',

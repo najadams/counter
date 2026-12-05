@@ -82,7 +82,7 @@ body{padding:6px ${gutter}px 10px;font-family:Verdana,"DejaVu Sans",Tahoma,Arial
 .total{font-size:${narrow ? 27 : 31}px;font-weight:700}
 .item{display:flex;gap:8px;align-items:flex-start}
 .qty{flex:0 0 ${narrow ? 30 : 38}px}
-.name{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.name{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-weight:400}
 .unit{font-size:${body - 3}px}
 .blank{height:1em}
 </style></head><body>${receiptBlocks(receipt).map(blockHtml).join('')}</body></html>`;
