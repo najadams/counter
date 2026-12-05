@@ -1,5 +1,6 @@
-// ReceiptPrintModal — on-screen receipt preview with a Print button that
-// opens the OS print dialog via window.print().
+// ReceiptPrintModal — on-screen receipt preview with a Print button. With a
+// receipt printer set in Settings (and a senior signed in) Print sends the
+// receipt to it; otherwise it opens the OS print dialog via window.print().
 //
 // The shape is configurable via ReceiptConfig (paper width, side margin,
 // density, font weight, header/footer text, visibility toggles). The print
@@ -14,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { type SaleReceipt } from '../../shared/lib/receipt';
 import { formatMoneyWithCurrency } from '../../shared/lib/money';
 import { counter } from '../lib/ipc';
+import { useSession } from '../store/session';
 import type { ReceiptConfigResponse } from '../../shared/types/ipc';
 import { Button } from './ui/button';
 import { Dialog, DialogContent } from './ui/dialog';
@@ -176,7 +178,7 @@ export function ReceiptBody({
                 {line.quantity}
               </td>
               <td style={{ padding: `${tokens.itemRow} 4px` }}>
-                <div>{line.name}</div>
+                <div style={{ fontWeight: 400 }}>{line.name}</div>
                 {line.quantity > 1 && (
                   <div style={{ fontSize: '10pt', fontWeight: 500 }}>
                     @ {formatMoneyWithCurrency(line.unitPricePesewas)}
@@ -312,8 +314,33 @@ export function ReceiptPrintModal({ receipt, onClose, amountPaidPesewas, amountO
     return () => { cancelled = true; };
   }, [configProp]);
 
-  function doPrint(): void {
-    window.print();
+  // With a receipt printer set up in Settings, Print sends the receipt
+  // straight to it (the same picture a sale prints, audited as an on-demand
+  // reprint). Main allows that for supervisors, owners and founders; anyone
+  // else, or a till with no printer set, gets the OS print dialog.
+  const role = useSession((s) => s.workerRole);
+  const senior = role === 'SUPERVISOR' || role === 'OWNER' || role === 'FOUNDER';
+  const printerSet = Boolean(config.counterPrinterInterface || config.doorPrinterInterface);
+  const direct = senior && printerSet;
+  const [printing, setPrinting] = useState(false);
+  const [printStatus, setPrintStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function doPrint(): Promise<void> {
+    if (!direct) {
+      window.print();
+      return;
+    }
+    if (printing) return;
+    setPrinting(true);
+    setPrintStatus(null);
+    try {
+      const r = await counter.reprintSaleReceipt(receipt.receiptId);
+      if (!r.success) setPrintStatus({ ok: false, text: r.error });
+      else if (r.data.ok) setPrintStatus({ ok: true, text: 'Sent to the receipt printer.' });
+      else setPrintStatus({ ok: false, text: `Did not print: ${r.data.error ?? 'printer error'}` });
+    } finally {
+      setPrinting(false);
+    }
   }
 
   // Print CSS — continuous-roll page sized to the paper width, zero
@@ -365,7 +392,7 @@ export function ReceiptPrintModal({ receipt, onClose, amountPaidPesewas, amountO
   // Nested inside the app tree there is no selector that removes the
   // ancestors' layout without also removing the receipt.
   return (
-    <Dialog onClose={onClose} onShortcut={(key) => { if (key === 'F8') doPrint(); }}>
+    <Dialog onClose={onClose} onShortcut={(key) => { if (key === 'F8') void doPrint(); }}>
       <DialogContent
         aria-label="Receipt preview"
         showCloseButton={false}
@@ -381,12 +408,23 @@ export function ReceiptPrintModal({ receipt, onClose, amountPaidPesewas, amountO
             Receipt #{receipt.receiptId.slice(-8)}
           </span>
           <div className="flex gap-2">
-            <Button variant="primary" size="sm" onClick={doPrint} disabled={!configLoaded}>
-              <PrinterIcon aria-hidden="true" />Print
+            <Button variant="primary" size="sm" onClick={() => void doPrint()} disabled={!configLoaded || printing}>
+              <PrinterIcon aria-hidden="true" />{printing ? 'Printing…' : 'Print'}
             </Button>
+            {direct && (
+              <Button size="sm" onClick={() => window.print()} title="Print through the computer's print dialog instead">
+                Other printer…
+              </Button>
+            )}
             <Button size="sm" onClick={onClose}>Close</Button>
           </div>
         </div>
+
+        {printStatus && (
+          <div role="status" className={`receipt-print-controls px-4 py-2 text-xs border-b border-border ${printStatus.ok ? 'bg-bg-surface text-success' : 'bg-bg-surface text-danger'}`}>
+            {printStatus.text}
+          </div>
+        )}
 
         {/* Receipt body — width capped to the paper roll so the preview
             matches what prints. */}

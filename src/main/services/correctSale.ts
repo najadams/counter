@@ -189,7 +189,11 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
   if (!editor || !SENIOR_ROLES.has(editor.role)) {
     throw new Error('editSale: only a supervisor, owner or founder can edit a sale');
   }
-  const reason = input.reason?.trim() ?? '';
+  // Owners and founders edit without giving a reason; a supervisor's reason
+  // goes on the owner's list.
+  const typed = input.reason?.trim() ?? '';
+  const ownerLevel = editor.role === 'OWNER' || editor.role === 'FOUNDER';
+  const reason = typed === '' && ownerLevel ? `Edited by ${editor.role === 'OWNER' ? 'owner' : 'founder'}` : typed;
   if (reason.length < 3 || reason.length > 200) {
     throw new Error('editSale: say why the sale is being edited (3 to 200 characters)');
   }

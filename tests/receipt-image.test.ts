@@ -72,6 +72,20 @@ describe('printing with and without a picture', () => {
     expect(calls).toEqual([`picture:${picture!.length}`, 'cut']);
   });
 
+  it('prints product names in regular weight, even on a bold receipt', async () => {
+    expect(receiptHtml(receipt, layout)).toMatch(/\.name\{[^}]*font-weight:400/);
+    const calls: string[] = [];
+    writeReceipt({
+      setTypeFontA: () => {}, bold: (on: boolean) => calls.push(on ? 'bold' : 'regular'), setLineSpacing: () => {},
+      setTextDoubleHeight: () => {}, setTextNormal: () => {},
+      println: (t: string) => calls.push(t.trim()), add: () => {}, cut: () => {},
+    }, receipt, null);
+    const at = calls.findIndex((c) => c.includes('Club Beer'));
+    expect(calls[at - 1]).toBe('regular');
+    expect(calls[at + 1]).toBe('bold');
+    expect(calls[0]).toBe('bold');
+  });
+
   it("falls back to the printer's own font when drawing fails or isn't available", async () => {
     expect(await receiptRaster(receipt, layout)).toBeNull();
     setReceiptRasterizer(async () => { throw new Error('no GPU'); });

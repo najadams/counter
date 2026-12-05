@@ -116,7 +116,7 @@ export function writeReceipt(printer: ReceiptWriter, receipt: SaleReceipt, pictu
     printer.cut({ verticalTabAmount: 1 });
     return;
   }
-  const { lines, emphasis } = formatReceiptRows(receipt, { columns: layout.columns });
+  const { lines, emphasis, plain } = formatReceiptRows(receipt, { columns: layout.columns });
   const pad = ' '.repeat(layout.indent);
   printer.setTypeFontA();
   printer.setLineSpacing(layout.lineSpacingDots);
@@ -126,6 +126,10 @@ export function writeReceipt(printer: ReceiptWriter, receipt: SaleReceipt, pictu
       printer.setTextDoubleHeight();
       printer.println(pad + line);
       printer.setTextNormal();
+    } else if (layout.bold && plain.has(i)) {
+      printer.bold(false);
+      printer.println(pad + line);
+      printer.bold(true);
     } else {
       printer.println(pad + line);
     }

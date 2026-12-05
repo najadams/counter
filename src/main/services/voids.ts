@@ -199,7 +199,7 @@ export function createSaleVoidRequest(db: DB, input: {
     ).get(sale.shiftId)) as { id: string } | undefined;
     if (!drawer) {
       throw new Error(
-        'sale void request: no open drawer to give the cash back from; open a shift, or say no cash changes hands',
+        'sale void request: no open drawer to give the cash back from; open a shift first, then void it',
       );
     }
     cashRefund = saleCash;

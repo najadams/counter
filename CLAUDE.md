@@ -220,6 +220,14 @@ Windows print queue.
 
 Verify with `npx vitest --run tests/printer-spooler.test.ts tests/printer-network.test.ts tests/receipt-image.test.ts tests/printer-picker-ui.test.tsx`.
 
+**Printing on command.** The receipt preview's **Print** (F8, from Recent sales,
+the sale screen or a customer) sends the receipt to the receipt printer set
+here when a supervisor, owner or founder is signed in, audited as
+`RECEIPT_REPRINTED_ON_DEMAND`; **Other printer…** still opens the OS dialog.
+Cashiers, and tills with no printer set, get the OS dialog. Product names
+print in regular weight even when the receipt is set to Bold, so they stay
+sharp on thermal paper.
+
 If the printer is offline at sale time the receipt is queued in the
 `pending_receipt_reprints` table — see Settings → Reprint queue.
 
@@ -903,20 +911,24 @@ doc; `tests/motion.test.tsx`).
 
 ## 15. Correcting a sale, and where refunds go
 
-Three ways to fix a sale that's already been rung, all append-only:
+Ways to fix a sale that's already been rung, all append-only:
 
 | Situation | Path | Money |
 |---|---|---|
-| Missed items, same shift | **Correct** (cashier) | What was paid stays as it was (cash, MoMo with its reference, pay-later on the same customer and due date); the cashier says how the extra is paid. Only for today's sales in a shift that is still open, at that till. After the shift closes, ring the missed items as a new sale. |
-| Wrong sale, customer changed mind | **Void request** → supervisor approves | The requester says whether the sale's cash goes back. If it does, the refund comes out of the requester's own drawer (or the sale's, for a supervisor with no shift) when approved, and that drawer can't close until then. "No cash changes hands" is for a sale rung by mistake. |
+| Missed items | Ring them as a **new sale** (cashier) | Paid like any sale. (The cashier's old **Correct** button is gone; `correctSale` stays in main, unused by the UI.) |
+| Wrong sale, customer changed mind | **Void** — a cashier's is a request a supervisor approves | A void always gives the sale's cash back: from the requester's own drawer (or the sale's, for a senior with no shift) when it takes effect, and that drawer can't close until then. Pay-later comes off the customer's account; nothing is asked. |
 | Some items come back | **Customer return** (supervisor PIN) | Cash refunds come out of the current drawer. |
 
 **Supervisors, owners and founders act directly** (`src/main/services/directActions.ts`).
 For them, **Void** and **Receive stock** take effect at once: no request waits, no
 second person. Each is still recorded as its usual request, approved in the same
-step by the person who entered it (audit `direct: true`). Instead of Correct they
-get **Edit** (`editSale` in `correctSale.ts`): change quantities or prices, remove
-lines, add items, with a reason. Like Correct, it voids the original and rings the edited
+step by the person who entered it (audit `direct: true`). An owner or founder voids
+without typing a reason (recorded as "Voided by owner"); supervisors and cashiers
+still give one. Instead of Correct they
+get **Edit** (`EditSaleModal`, `editSale` in `correctSale.ts`): the sale opens as a
+cart — every item with − / +, price each and remove (Put back undoes it), and a
+search that adds items (an item already there just goes up by one). A supervisor
+gives a reason; an owner or founder doesn't. Like Correct, it voids the original and rings the edited
 sale in its place. When the total goes down, the difference comes off what the
 customer owes on account first, then as cash from the sale's drawer. MoMo and bank
 money isn't refunded here; void those instead. A cost change over 50% on a direct

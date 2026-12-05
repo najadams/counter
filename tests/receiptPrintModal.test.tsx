@@ -12,14 +12,16 @@
 // Both halves matter and neither works without the other, so both are asserted.
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReceiptPrintModal } from '../src/renderer/components/ReceiptPrintModal';
 import type { SaleReceipt } from '../src/shared/lib/receipt';
 import type { ReceiptConfigResponse } from '../src/shared/types/ipc';
+import { counter } from '../src/renderer/lib/ipc';
+import { useSession } from '../src/renderer/store/session';
 
 vi.mock('../src/renderer/lib/ipc', () => ({
-  counter: { receiptGetConfig: vi.fn() },
+  counter: { receiptGetConfig: vi.fn(), reprintSaleReceipt: vi.fn() },
 }));
 
 const CONFIG: ReceiptConfigResponse = {
@@ -84,5 +86,37 @@ describe('ReceiptPrintModal print layout', () => {
 
     // Continuous roll, no page margins — otherwise the driver reintroduces a gap.
     expect(css).toMatch(/@page\s*\{\s*size:\s*80mm\s+auto;\s*margin:\s*0/);
+  });
+});
+
+describe('ReceiptPrintModal Print button', () => {
+  afterEach(() => { useSession.setState({ workerRole: null }); vi.mocked(counter.reprintSaleReceipt).mockReset(); });
+
+  it('sends the receipt to the printer set in Settings when an owner presses Print', async () => {
+    useSession.setState({ workerRole: 'OWNER' });
+    vi.mocked(counter.reprintSaleReceipt).mockResolvedValue({ success: true, data: { ok: true, printed: true } } as never);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    render(<ReceiptPrintModal receipt={RECEIPT} onClose={() => {}}
+      config={{ ...CONFIG, counterPrinterInterface: 'tcp://192.168.1.250:9100' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Print$/ }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sent to the receipt printer'));
+    expect(counter.reprintSaleReceipt).toHaveBeenCalledWith('sale-abcdef12');
+    expect(print).not.toHaveBeenCalled();
+    print.mockRestore();
+  });
+
+  it('opens the print dialog with no printer set, or for a cashier', () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    useSession.setState({ workerRole: 'OWNER' });
+    render(<ReceiptPrintModal receipt={RECEIPT} onClose={() => {}} config={CONFIG} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Print$/ }));
+    cleanup();
+    useSession.setState({ workerRole: 'CASHIER' });
+    render(<ReceiptPrintModal receipt={RECEIPT} onClose={() => {}}
+      config={{ ...CONFIG, counterPrinterInterface: 'printer:auto' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Print$/ }));
+    expect(print).toHaveBeenCalledTimes(2);
+    expect(counter.reprintSaleReceipt).not.toHaveBeenCalled();
+    print.mockRestore();
   });
 });

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useCart } from '../store/cart';
 import { counter } from '../lib/ipc';
 import { AppHeader } from '../components/AppHeader';
-import { CorrectSaleModal } from '../components/CorrectSaleModal';
+import { EditSaleModal } from '../components/EditSaleModal';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
 import type { SaleReceipt } from '../../shared/lib/receipt';
 import { formatMoney, formatMoneyWithCurrency } from '../../shared/lib/money';
@@ -16,7 +16,6 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { reviewStatusTone } from '../lib/tones';
 import { Input } from '../components/ui/input';
-import { Segmented } from '../components/ui/segmented';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 
 interface RecentSale {
@@ -36,19 +35,18 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
   const role = useSession((s) => s.workerRole);
   // Seniors act directly: no request, no approval.
   const senior = role === 'SUPERVISOR' || role === 'OWNER' || role === 'FOUNDER';
+  // Owners and founders void without a reason; everyone else gives one.
+  const reasonOptional = role === 'OWNER' || role === 'FOUNDER';
   const [sales, setSales] = useState<RecentSale[]>([]);
   const [selected, setSelected] = useState<RecentSale | null>(null);
   const [reason, setReason] = useState('');
-  // Whether the customer gets the sale's cash back (asked only when it had
-  // cash). Unanswered until the cashier picks one.
-  const [cashBack, setCashBack] = useState<'refund' | 'none' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [receiptDetail, setReceiptDetail] = useState<{
     receipt: SaleReceipt; amountPaidPesewas: number; amountOutstandingPesewas: number | null;
   } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
-  const [correcting, setCorrecting] = useState<{ sale: RecentSale; mode: 'correct' | 'edit' } | null>(null);
+  const [editing, setEditing] = useState<RecentSale | null>(null);
 
   async function refresh() {
     const r = await counter.listRecentSales(50);
@@ -67,10 +65,8 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
   }, [selected, onExit]);
 
   async function reprint(saleId: string) {
-    // Open the on-screen receipt preview; the user prints via the OS dialog
-    // (or saves as PDF). Works on any printer the OS sees — no dependency on
-    // a thermal-printer interface being configured. In production with a
-    // thermal printer set as the OS default, the print dialog still picks it.
+    // Open the on-screen receipt preview. Print sends it to the receipt
+    // printer set in Settings (seniors), or opens the OS print dialog.
     setError(null);
     setInfo(null);
     setLoadingReceiptId(saleId);
@@ -122,8 +118,7 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
     if (!selected) return;
     setError(null);
     const res = await counter.saleVoidRequestCreate({
-      saleId: selected.id, reason: reason.trim(),
-      refundCash: selected.cashPesewas > 0 ? cashBack === 'refund' : undefined,
+      saleId: selected.id, reason: reasonOptional ? '' : reason.trim(),
     });
     if (!res.success) { setError(res.error); return; }
     if (res.data.status === 'APPROVED') {
@@ -133,7 +128,6 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
       setInfo(`Voided receipt #${selected.id.slice(-8)}.${back}${role === 'SUPERVISOR' ? ' The owner will see this void on their list.' : ''}`);
       setSelected(null);
       setReason('');
-      setCashBack(null);
       await refresh();
       return;
     }
@@ -143,7 +137,6 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
     setInfo(`Void request submitted for receipt #${selected.id.slice(-8)}. The sale remains valid until a senior worker approves it.${refund}`);
     setSelected(null);
     setReason('');
-    setCashBack(null);
     await refresh();
   }
 
@@ -207,12 +200,14 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
                             )}
                           </>
                         : <>
-                            <Button size="sm" className="text-text-tertiary"
-                              onClick={() => { setCorrecting({ sale: s, mode: senior ? 'edit' : 'correct' }); setError(null); setInfo(null); }}>
-                              {senior ? 'Edit' : 'Correct'}
-                            </Button>
+                            {senior && (
+                              <Button size="sm"
+                                onClick={() => { setEditing(s); setError(null); setInfo(null); }}>
+                                Edit
+                              </Button>
+                            )}
                             <Button variant="danger" size="sm"
-                              onClick={() => { setSelected(s); setReason(''); setCashBack(null); setError(null); setInfo(null); }}>
+                              onClick={() => { setSelected(s); setReason(''); setError(null); setInfo(null); }}>
                               {senior ? 'Void' : 'Submit void request'}
                             </Button>
                           </>}
@@ -242,35 +237,26 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
               {selected.workerName} · {selected.channel} · {selected.paymentMethod} ·
               <span className="ml-2 font-mono tnum text-text-primary">{formatMoneyWithCurrency(selected.totalPesewas)}</span>
             </div>
-            <label className="text-text-secondary text-xs uppercase tracking-wider">Reason (required)</label>
-            <Input className="h-12 px-4"
-              autoFocus value={reason} onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. customer changed mind, wrong product, accidental double-scan" />
+            {!reasonOptional && (<>
+              <label className="text-text-secondary text-xs uppercase tracking-wider">Reason (required)</label>
+              <Input className="h-12 px-4"
+                autoFocus value={reason} onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. customer changed mind, wrong product, accidental double-scan" />
+            </>)}
             {selected.cashPesewas > 0 && (
-              <div className="flex flex-col gap-2">
-                <label className="text-text-secondary text-xs uppercase tracking-wider">
-                  The {formatMoneyWithCurrency(selected.cashPesewas)} paid in cash (required)
-                </label>
-                <Segmented
-                  label="Cash back to the customer"
-                  value={cashBack}
-                  onChange={setCashBack}
-                  options={[
-                    { value: 'refund', label: 'Give the cash back' },
-                    { value: 'none', label: 'No cash changes hands' },
-                  ]}
-                />
-                <p className="text-xs text-text-tertiary">
-                  Choose “No cash changes hands” when the sale was rung by mistake and the money never came in.
-                </p>
-              </div>
+              <p className="text-sm text-text-secondary">
+                {senior
+                  ? <>Give the customer <span className="font-mono tnum text-text-primary">{formatMoneyWithCurrency(selected.cashPesewas)}</span> cash back from the drawer.</>
+                  : <>Once approved, the customer gets <span className="font-mono tnum text-text-primary">{formatMoneyWithCurrency(selected.cashPesewas)}</span> cash back from your drawer.</>}
+                {selected.cashPesewas < selected.totalPesewas && ' Anything on account comes off what the customer owes.'}
+              </p>
             )}
             {error && <FeedbackBanner>{error}</FeedbackBanner>}
             <div className="flex gap-3">
               <Button size="lg" onClick={() => setSelected(null)}>Cancel</Button>
               <Button variant="primary"
                 onClick={() => void submitRequest()}
-                disabled={reason.trim().length < 3 || reason.trim().length > 200 || (selected.cashPesewas > 0 && cashBack === null)}
+                disabled={(!reasonOptional && (reason.trim().length < 3 || reason.trim().length > 200))}
                 className="disabled:opacity-40">
                 {senior ? 'Void sale' : 'Submit void request'}
               </Button>
@@ -282,12 +268,11 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
         )}
       </main>
 
-      {correcting && (
-        <CorrectSaleModal
-          sale={correcting.sale}
-          mode={correcting.mode}
-          onCancel={() => setCorrecting(null)}
-          onDone={(msg) => { setCorrecting(null); setInfo(msg); void refresh(); }}
+      {editing && (
+        <EditSaleModal
+          sale={editing}
+          onCancel={() => setEditing(null)}
+          onDone={(msg) => { setEditing(null); setInfo(msg); void refresh(); }}
         />
       )}
 

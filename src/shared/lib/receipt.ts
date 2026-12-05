@@ -109,6 +109,9 @@ export interface ReceiptFormatOptions {
 export interface FormattedReceipt {
   lines: string[];
   emphasis: Set<number>;
+  /** Item lines (product names), always printed in regular weight so the
+   *  names stay sharp even when Settings asks for a bold receipt. */
+  plain: Set<number>;
 }
 
 function center(s: string): string {
@@ -316,6 +319,7 @@ export function formatReceiptRows(r: SaleReceipt, opts: ReceiptFormatOptions = {
   try {
     const lines: string[] = [];
     const emphasis = new Set<number>();
+    const plain = new Set<number>();
     for (const b of receiptBlocks(r)) {
       switch (b.kind) {
         case 'title':
@@ -338,14 +342,14 @@ export function formatReceiptRows(r: SaleReceipt, opts: ReceiptFormatOptions = {
           lines.push(leftRight(b.left, b.right));
           break;
         case 'item':
-          for (const row of formatItem(b)) lines.push(row);
+          for (const row of formatItem(b)) { plain.add(lines.length); lines.push(row); }
           break;
         case 'blank':
           lines.push('');
           break;
       }
     }
-    return { lines, emphasis };
+    return { lines, emphasis, plain };
   } finally {
     W = previous;
   }
