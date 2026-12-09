@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import { counter } from '../../lib/ipc';
-import type { AppAboutResponse, AppAutoUpdateState, AppUpdateInfo } from '../../../shared/types/ipc';
+import type { AppAboutResponse, AppAutoUpdateState, AppCloudBackupStatus, AppUpdateInfo } from '../../../shared/types/ipc';
 import { useSession } from '../../store/session';
 import { Checkbox } from '../../components/ui/checkbox';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
@@ -160,8 +160,58 @@ export function AboutTab() {
           {error && <FeedbackBanner>{error}</FeedbackBanner>}
         </CardContent>
       </Card>
+
+      {about.cloudBackup && <OnlineBackupCard backup={about.cloudBackup} />}
     </div>
   );
+}
+
+/** The automatic online copy of the database (src/main/services/cloudBackup.ts). */
+function OnlineBackupCard({ backup }: { backup: AppCloudBackupStatus }) {
+  const stale = backup.enabled && !!backup.lastSuccessAt
+    && Date.now() - new Date(backup.lastSuccessAt).getTime() > 3 * 24 * 60 * 60 * 1000;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          Online backup{' '}
+          {!backup.enabled ? <Badge>Off</Badge>
+            : !backup.lastSuccessAt ? <Badge>Not saved yet</Badge>
+            : stale ? <Badge tone="warning">Out of date</Badge>
+            : <Badge tone="success">Saved</Badge>}
+        </CardTitle>
+        <CardDescription>
+          Counter saves a copy of this shop’s records online about once a day when the computer
+          is on the internet. Nothing needs setting up. Keep the USB backup too.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2 text-sm">
+        {!backup.enabled ? (
+          <p className="text-text-secondary">{backup.disabledReason}</p>
+        ) : (
+          <>
+            <p>
+              {backup.lastSuccessAt
+                ? <>Last saved {formatWhen(backup.lastSuccessAt)}
+                    {backup.lastSizeBytes != null && <> ({formatSize(backup.lastSizeBytes)})</>}.</>
+                : 'No copy has been saved online yet. Counter tries a few minutes after it starts.'}
+            </p>
+            {backup.running && <p className="text-text-secondary">Saving a copy now…</p>}
+            {backup.lastError && (
+              <p className="text-xs text-text-tertiary">
+                Last attempt {formatWhen(backup.lastAttemptAt)} didn’t go through: {backup.lastError}.
+                Counter tries again within the hour.
+              </p>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function formatSize(bytes: number): string {
+  return bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 function AutoUpdatePanel({ auto, isOwner, onShopPc, onToggle, onInstallNow }: {

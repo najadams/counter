@@ -293,6 +293,20 @@ app.whenReady().then(async () => {
     openExternal: (url) => shell.openExternal(url),
     autoUpdater,
   });
+  // Automatic online backup (cloudBackup.ts): a daily snapshot of the whole
+  // database to the baked-in central store. Packaged, activated installs only.
+  const cloudBackup = await import('./services/cloudBackup.js');
+  const cloudForced = process.env['COUNTER_CLOUD_BACKUP'] === '1';
+  const cloudOffReason = cloudBackup.cloudBackupSwitchedOff() ? 'Switched off for this computer (COUNTER_CLOUD_BACKUP=0).'
+    : !app.isPackaged && !cloudForced ? 'Not in a development run.'
+    : null;
+  cloudBackup.configureCloudBackup({
+    db, userDataDir: userData, deviceId, edition, appVersion: appInfo.version,
+    enabled: !cloudOffReason, disabledReason: cloudOffReason,
+    url: process.env['COUNTER_CLOUD_BACKUP_URL'] || undefined,
+    log: (m) => log.info(m),
+  });
+  cloudBackup.startCloudBackups();
   updateCheck.startUpdateChecks((u) => log.info(
     `[update] ${u.status}: running ${u.currentVersion}, latest ${u.latestVersion ?? 'unknown'}${u.error ? ` (${u.error})` : ''}`,
   ));
