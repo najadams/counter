@@ -260,8 +260,9 @@ reappears the next morning.
 Every activated, packaged Counter also saves a copy of its whole database
 online by itself (`src/main/services/cloudBackup.ts`). There is nothing to set
 up at the shop: the address is baked into the app
-(`CLOUD_BACKUP_URL`, the `backup` function of the central Supabase project,
-§10), and the install proves itself with its activation key (§12), which the
+(`CLOUD_BACKUP_URL`, the `backup` function of the Supabase project
+`tlphcclhhwgwhwbeabqh`, "counter" in the vendor's second Supabase account; not
+the §10 sync project), and the install proves itself with its activation key (§12), which the
 function checks against the vendor public key. A copy of the app without a
 signed key can store nothing.
 
@@ -290,10 +291,13 @@ install's folder (find it by licensee in `backup_installs`), download the
 snapshot, gunzip it, and put it in place as `counter.db` the same way as a
 local backup (close Counter, move `counter.db`, `-wal` and `-shm` aside first).
 
-Deploy the central side with `supabase db push --linked` and
-`supabase functions deploy backup --no-verify-jwt --project-ref pakfonjgxcnxdkgpuafg`.
+Deploy the central side, with the CLI logged in to the account that owns
+`tlphcclhhwgwhwbeabqh`: `supabase link --project-ref tlphcclhhwgwhwbeabqh`,
+`supabase db push --linked` (no database password needed) and
+`supabase functions deploy backup --no-verify-jwt --project-ref tlphcclhhwgwhwbeabqh`.
 A Supabase project on the free plan pauses after a week with no requests and
-then accepts nothing; check it is active.
+then accepts nothing; check it is active. v0.4.10 shipped pointing at the old
+project (`pakfonjgxcnxdkgpuafg`); v0.4.11 moved it.
 
 Verify with `npx vitest --run tests/cloudBackup.test.ts tests/about-update-ui.test.tsx`.
 

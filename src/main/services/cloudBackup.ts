@@ -26,7 +26,7 @@ import zlib from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 
 /** The one address every Counter backs up to. */
-export const CLOUD_BACKUP_URL = 'https://pakfonjgxcnxdkgpuafg.supabase.co/functions/v1/backup';
+export const CLOUD_BACKUP_URL = 'https://tlphcclhhwgwhwbeabqh.supabase.co/functions/v1/backup';
 
 const STATE_FILE = 'last_cloud_backup.json';
 const WORK_DIR = 'cloud-backup-tmp';
