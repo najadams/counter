@@ -261,8 +261,8 @@ Every activated, packaged Counter also saves a copy of its whole database
 online by itself (`src/main/services/cloudBackup.ts`). There is nothing to set
 up at the shop: the address is baked into the app
 (`CLOUD_BACKUP_URL`, the `backup` function of the Supabase project
-`tlphcclhhwgwhwbeabqh`, "counter" in the vendor's second Supabase account; not
-the §10 sync project), and the install proves itself with its activation key (§12), which the
+`tlphcclhhwgwhwbeabqh`, "counter" in the vendor's second Supabase account,
+which is also the §10 sync store), and the install proves itself with its activation key (§12), which the
 function checks against the vendor public key. A copy of the app without a
 signed key can store nothing.
 
@@ -502,11 +502,24 @@ receipt printing. Phones can ring up sales; the receipt prints on the host.
 > **Status: built and running**, not just designed. The shop-side push/pull
 > workers (`src/main/sync/*`) start automatically at boot once a shop is
 > provisioned; the central store is a live, multi-tenant Supabase project
-> (`pakfonjgxcnxdkgpuafg`) with a real client company walled off from every
+> (`tlphcclhhwgwhwbeabqh`) with a real client company walled off from every
 > other by `company_id` + RLS — see `supabase/migrations/` and
 > `supabase/functions/{ingest,catalog,add-shop,bootstrap-company}`. The fuller
 > design narrative (including open questions) is still in
 > `docs/phase3-network-and-sync.md`.
+
+**The move (v0.4.12).** Until December 2026 the central store was project
+`pakfonjgxcnxdkgpuafg` in the vendor's first Supabase account; it was paused
+and replaced by `tlphcclhhwgwhwbeabqh` (the second account, which also holds
+the online backup, §4). At boot, a shop whose Central URL is on the old host
+is rewritten to the new one, keeping its shop id, role and token
+(`moveToCurrentCentral`, `src/main/sync/config.ts`). Any change of central
+host, by that or in Settings → Sync, clears the shop's acks and cursors
+(`resetSyncProgress`) so it sends its whole outbox again and pulls from the
+start; `ingest` upserts by row id, so nothing doubles. A moved shop's token
+only works once its `companies`/`shops` rows exist in the new project, copied
+from the old one or re-provisioned (then the branch types its new token into
+Settings → Sync).
 
 ### The model
 
@@ -561,7 +574,9 @@ PROVISION_ADMIN_SECRET=<secret> npm run provision:company -- ACME "Acme Drinks L
 
 This hits `supabase/functions/bootstrap-company`, gated by an admin secret set
 once via `supabase secrets set PROVISION_ADMIN_SECRET=<random> --project-ref
-pakfonjgxcnxdkgpuafg` (never committed). It prints the new company's first
+tlphcclhhwgwhwbeabqh` (never committed; the vendor's copy is in
+`~/.counter/provision-admin-secret`, mode 0600, so
+`PROVISION_ADMIN_SECRET=$(cat ~/.counter/provision-admin-secret)`). It prints the new company's first
 shop's onboarding details the same way — paste them into that first branch's
 Settings → Sync, same as step 4 above. Every subsequent branch for that company
 goes through the self-service path.
@@ -605,7 +620,7 @@ Whether customers and the worker roster are owned per-shop or centrally (this
 affects credit and logins across shops), and how inter-shop stock transfers are
 recorded. These are open questions in `docs/phase3-network-and-sync.md`, not
 settled plans. (Central hosting itself is decided: Supabase, project
-`pakfonjgxcnxdkgpuafg`.)
+`tlphcclhhwgwhwbeabqh`.)
 
 ## 11. VAT — the two build variants
 

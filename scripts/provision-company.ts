@@ -32,7 +32,7 @@ if (!adminSecret) {
 }
 
 const centralUrl = process.env['PROVISION_CENTRAL_URL']
-  ?? 'https://pakfonjgxcnxdkgpuafg.supabase.co/functions/v1/';
+  ?? 'https://tlphcclhhwgwhwbeabqh.supabase.co/functions/v1/';
 const base = centralUrl.endsWith('/') ? centralUrl : `${centralUrl}/`;
 const role = roleArg === 'SHOP' ? 'SHOP' : 'HQ';
 
