@@ -28,6 +28,7 @@ const base: AppAboutResponse = {
   version: '0.4.1', edition: 'FRIENDLY', editionName: 'Counter Friendly', platform: 'win32', arch: 'x64',
   canOpenDownloadPage: true,
   autoUpdate: null,
+  cloudBackup: null,
   update: {
     status: 'AVAILABLE', currentVersion: '0.4.1', latestVersion: '0.4.2', releasedAt: '2026-09-25T09:00:00Z',
     releaseUrl: 'https://github.com/najadams/counter/releases/tag/v0.4.2',
@@ -169,5 +170,38 @@ describe('Home update notice', () => {
     const { container } = render(<UpdateBanner />);
     await new Promise((r) => setTimeout(r, 0));
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('online backup in Settings → About', () => {
+  const cloud = (over: Partial<NonNullable<AppAboutResponse['cloudBackup']>> = {}): NonNullable<AppAboutResponse['cloudBackup']> => ({
+    enabled: true, disabledReason: null, lastSuccessAt: new Date().toISOString(), lastSizeBytes: 3_400_000,
+    lastAttemptAt: new Date().toISOString(), lastError: null, running: false, ...over,
+  });
+
+  it('shows when the shop’s records were last saved online', async () => {
+    counterMock.appAbout.mockResolvedValue({ success: true, data: { ...base, cloudBackup: cloud() } });
+    render(<AboutTab />);
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText(/Last saved .*3\.2 MB/)).toBeInTheDocument();
+  });
+
+  it('says so when no copy has been saved, and why the last try failed', async () => {
+    counterMock.appAbout.mockResolvedValue({
+      success: true,
+      data: { ...base, cloudBackup: cloud({ lastSuccessAt: null, lastSizeBytes: null, lastError: 'getaddrinfo ENOTFOUND' }) },
+    });
+    render(<AboutTab />);
+    expect(await screen.findByText('Not saved yet')).toBeInTheDocument();
+    expect(screen.getByText(/didn’t go through: getaddrinfo ENOTFOUND/)).toBeInTheDocument();
+  });
+
+  it('says why it is off', async () => {
+    counterMock.appAbout.mockResolvedValue({
+      success: true,
+      data: { ...base, cloudBackup: cloud({ enabled: false, disabledReason: 'Not in a development run.' }) },
+    });
+    render(<AboutTab />);
+    expect(await screen.findByText('Not in a development run.')).toBeInTheDocument();
   });
 });

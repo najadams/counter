@@ -3866,6 +3866,19 @@ export interface AppAboutResponse {
   canOpenDownloadPage: boolean;
   /** Background download and install-when-no-shift-is-open (Windows, Linux). */
   autoUpdate: AppAutoUpdateState | null;
+  /** The automatic online copy of this till's database. */
+  cloudBackup: AppCloudBackupStatus | null;
+}
+
+/** Mirrors CloudBackupStatus in src/main/services/cloudBackup.ts. */
+export interface AppCloudBackupStatus {
+  enabled: boolean;
+  disabledReason: string | null;
+  lastSuccessAt: string | null;
+  lastSizeBytes: number | null;
+  lastAttemptAt: string | null;
+  lastError: string | null;
+  running: boolean;
 }
 export type AppUpdateCheckResponse = AppUpdateInfo | null;
 export interface AppOpenDownloadPageResponse { opened: true }

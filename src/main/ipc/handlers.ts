@@ -66,6 +66,7 @@ import {
   type IntelligenceRefreshResponse, type IntelligenceTransitionRequest,
 } from '../../shared/types/ipc.js';
 import { maybeRunShiftCloseBackup, findBackupRunner } from '../lib/shiftCloseBackup.js';
+import { backUpIfDue, currentCloudBackupStatus, DUE_AFTER_SHIFT_CLOSE_MS } from '../services/cloudBackup.js';
 import { listLoginCandidates, verifyPin } from '../services/workers.js';
 import {
   computeAndCloseShift, getOpenShift, listOpenShiftsOnOrBefore, openShift,
@@ -332,6 +333,9 @@ export function registerIpcHandlers(
           error: err instanceof Error ? err.message : String(err),
         } as const;
       }
+      // The online copy too, in the background: it must never hold up or
+      // fail a shift close (cloudBackup.ts).
+      void backUpIfDue(DUE_AFTER_SHIFT_CLOSE_MS);
       return { ...closed, backup };
     },
     IPC_CHANNELS.SHIFT_CLOSE,
@@ -4258,6 +4262,7 @@ export function registerAppInfoHandlers(
         update: info.updates.current(),
         canOpenDownloadPage: onShopPc(),
         autoUpdate: info.autoUpdater?.state() ?? null,
+        cloudBackup: currentCloudBackupStatus(),
       };
     },
     IPC_CHANNELS_APP.APP_ABOUT,

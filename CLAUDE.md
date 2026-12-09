@@ -255,6 +255,48 @@ or has never been written at all. The banner is dismissible with
 "Remind tomorrow" so it doesn't pester the cashier mid-shift, but it
 reappears the next morning.
 
+### Automatic online backup
+
+Every activated, packaged Counter also saves a copy of its whole database
+online by itself (`src/main/services/cloudBackup.ts`). There is nothing to set
+up at the shop: the address is baked into the app
+(`CLOUD_BACKUP_URL`, the `backup` function of the central Supabase project,
+§10), and the install proves itself with its activation key (§12), which the
+function checks against the vendor public key. A copy of the app without a
+signed key can store nothing.
+
+- **When:** three minutes after start and then hourly, Counter uploads if the
+  last good upload is over 20 hours old; a shift close uploads if it is over an
+  hour old. Offline, it fails quietly and tries again within the hour.
+- **What:** a consistent snapshot of `counter.db` (SQLite online backup, so
+  the till keeps selling), gzipped, sent straight to the private
+  `install-backups` bucket. Photos are not included. Over 50 MB compressed is
+  refused with a message.
+- **Where:** `install-backups/<machine code>.<edition>.<device id>/counter-<time>.db.gz`,
+  listed in `backup_installs` and `install_backups`
+  (`supabase/migrations/20261207000000_install_backups.sql`). The newest 7 per
+  install are kept.
+- **Status:** Settings → About → **Online backup**; the last result is in
+  `<userData>/last_cloud_backup.json`. It does not touch the local backup
+  heartbeat, so the USB reminder still appears.
+- **Off switch:** `COUNTER_CLOUD_BACKUP=0`. Dev runs don't upload unless
+  `COUNTER_CLOUD_BACKUP=1`; `COUNTER_CLOUD_BACKUP_URL` points it at a stub.
+
+The snapshot is the whole database: sales, customers, workers and PIN hashes.
+It goes to the vendor's Supabase project, so tell each shop it happens.
+
+To restore one: Supabase dashboard → Storage → `install-backups` → the
+install's folder (find it by licensee in `backup_installs`), download the
+snapshot, gunzip it, and put it in place as `counter.db` the same way as a
+local backup (close Counter, move `counter.db`, `-wal` and `-shm` aside first).
+
+Deploy the central side with `supabase db push --linked` and
+`supabase functions deploy backup --no-verify-jwt --project-ref pakfonjgxcnxdkgpuafg`.
+A Supabase project on the free plan pauses after a week with no requests and
+then accepts nothing; check it is active.
+
+Verify with `npx vitest --run tests/cloudBackup.test.ts tests/about-update-ui.test.tsx`.
+
 ### Automatic snapshot before upgrades
 
 When a new version starts with migrations to apply to an existing database, it
