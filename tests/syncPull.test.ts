@@ -116,14 +116,13 @@ describe('worker roster sync (migration 0034) unblocks catalog FK', () => {
     const hqOwner = { ...sys, id: 'hq-owner-1', full_name: 'HQ Owner', phone: '+233200000099', role: 'OWNER', created_by: 'sys-system', updated_by: 'sys-system' };
     const sup = { ...(db.prepare('SELECT * FROM suppliers LIMIT 1').get() as Record<string, unknown>), id: 'sup-hq', created_by: 'hq-owner-1', updated_by: 'hq-owner-1' };
 
-    // Supplier alone fails — its author does not exist on the shop yet.
-    expect(() => applyCatalog(db, [{ cursor: 1, table: 'suppliers', data: sup }])).toThrow();
-
-    // Worker + supplier in one batch applies (deferred FK).
-    applyCatalog(db, [
-      { cursor: 2, table: 'workers', data: hqOwner },
+    // Supplier first, worker after it in the page: applied parents-first, so
+    // the author is there and keeps the row's authorship.
+    expect(applyCatalog(db, [
       { cursor: 3, table: 'suppliers', data: sup },
-    ]);
+      { cursor: 2, table: 'workers', data: hqOwner },
+    ])).toBe(0);
+    expect(db.prepare("SELECT created_by FROM suppliers WHERE id='sup-hq'").get()).toEqual({ created_by: 'hq-owner-1' });
     expect(db.prepare("SELECT COUNT(*) AS c FROM workers WHERE id='hq-owner-1'").get()).toEqual({ c: 1 });
     expect(db.prepare("SELECT COUNT(*) AS c FROM suppliers WHERE id='sup-hq'").get()).toEqual({ c: 1 });
   });

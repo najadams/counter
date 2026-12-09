@@ -8,7 +8,6 @@ import { useSession } from '../../store/session';
 import type { SyncStatus, AddShopResult } from '../../../shared/types/ipc';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
-import { Segmented } from '../../components/ui/segmented';
 import { Input } from '../../components/ui/input';
 
 export function SyncTab(): JSX.Element {
@@ -19,6 +18,7 @@ export function SyncTab(): JSX.Element {
   const [shopId, setShopId] = useState('');
   const [centralUrl, setCentralUrl] = useState('');
   const [token, setToken] = useState('');
+  // Kept as stored: the central store decides HQ ("Make this branch HQ" below).
   const [role, setRole] = useState<'HQ' | 'SHOP'>('SHOP');
   const [hasToken, setHasToken] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -73,11 +73,6 @@ export function SyncTab(): JSX.Element {
           label={hasToken ? 'Sync token (leave blank to keep current)' : 'Sync token'}
           value={token} onChange={setToken} placeholder={hasToken ? '•••••••• stored' : 'paste the per-shop token'} type="password"
         />
-        <div>
-          <label className="block text-xs uppercase tracking-wider text-text-secondary mb-1">Role</label>
-          <Segmented label="Role" fill value={role} onChange={setRole}
-            options={[{ value: 'SHOP', label: 'Shop (sells; pulls catalog)' }, { value: 'HQ', label: 'HQ (owns the catalog)' }]} />
-        </div>
       </fieldset>
 
       {err && <FeedbackBanner>{err}</FeedbackBanner>}
@@ -88,7 +83,70 @@ export function SyncTab(): JSX.Element {
         {saving ? 'Saving…' : 'Save sync settings'}
       </Button>
 
+      {status?.configured && isOwner && <HqSection isHq={status.role === 'HQ'} onChanged={refresh} />}
       {status?.configured && isOwner && <AddBranchSection />}
+    </div>
+  );
+}
+
+/** Settings -> Sync -> "Make this branch HQ". HQ's products, prices and
+ *  suppliers flow down to every branch of the business. One HQ per business:
+ *  the one before becomes a branch. */
+function HqSection({ isHq, onChanged }: { isHq: boolean; onChanged: () => Promise<void> }): JSX.Element {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  async function makeHq(): Promise<void> {
+    setBusy(true); setErr(null);
+    const r = await counter.syncMakeHq();
+    setBusy(false);
+    setConfirming(false);
+    if (!r.success) { setErr(r.error); return; }
+    setDone(true);
+    await onChanged();
+  }
+
+  if (isHq) {
+    return (
+      <div className="border border-border rounded p-4 space-y-1">
+        <h3 className="font-semibold">This till is HQ</h3>
+        <p className="text-text-tertiary text-sm">
+          Its products, prices and suppliers go to every branch of the business.
+          {done && ' Its whole list is being sent now; branches get it within a few minutes once they are online.'}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="border border-border rounded p-4 space-y-3">
+      <div>
+        <h3 className="font-semibold">Make this branch HQ</h3>
+        <p className="text-text-tertiary text-sm mt-1">
+          HQ keeps the master list of products, prices and suppliers, and every
+          other branch receives it. Choose the till where you add and price
+          products. If another branch is HQ now, it becomes an ordinary branch.
+        </p>
+      </div>
+      {err && <FeedbackBanner>{err}</FeedbackBanner>}
+      {confirming ? (
+        <div className="space-y-3">
+          <div className="bg-warning/10 border border-warning/40 rounded p-3 text-warning text-sm">
+            Branches will get this till&apos;s products and prices. A branch keeps its own
+            products; one with the same code as an HQ product isn&apos;t replaced.
+          </div>
+          <div className="flex gap-2">
+            <Button variant="primary" onClick={() => void makeHq()} disabled={busy}>
+              {busy ? 'Making HQ…' : 'Yes, make this branch HQ'}
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirming(false)} disabled={busy}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="secondary" onClick={() => setConfirming(true)}>Make this branch HQ</Button>
+      )}
     </div>
   );
 }

@@ -110,6 +110,9 @@ export interface PullResponse {
   rows: PullRow[];
   /** Highest cursor in this page; the shop persists it and asks for more. */
   cursor: number;
+  /** The HQ shop whose outbox seq the cursor counts (null: the company has no
+   *  HQ). Absent from older central stores. */
+  hq?: string | null;
 }
 
 /** Pull side of sync: fetch catalog rows newer than `since`. Separate from
