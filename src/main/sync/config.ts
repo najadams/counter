@@ -74,20 +74,7 @@ export function resetSyncProgress(db: DB): void {
   })();
 }
 
-/** The central store moved to a new Supabase project in v0.4.12. */
+/** The central store moved to a new Supabase project in v0.4.12; a shop still
+ *  on the old one signs up again on the new one (enroll.ts). */
 export const OLD_CENTRAL_HOST = 'pakfonjgxcnxdkgpuafg.supabase.co';
 export const CENTRAL_HOST = 'tlphcclhhwgwhwbeabqh.supabase.co';
-
-/** At boot: a shop still pointed at the old central store is pointed at the
- *  new one, keeping its shop id, role and token, and sends its history again.
- *  Returns true when it moved. */
-export function moveToCurrentCentral(db: DB): boolean {
-  const view = readSyncConfigView(db);
-  if (!view.centralUrl || !view.shopId) return false;
-  let url: URL;
-  try { url = new URL(view.centralUrl); } catch { return false; }
-  if (url.host.toLowerCase() !== OLD_CENTRAL_HOST) return false;
-  url.host = CENTRAL_HOST;
-  writeSyncConfig(db, { shopId: view.shopId, centralUrl: url.toString(), role: view.role });
-  return true;
-}

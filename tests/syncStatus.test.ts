@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { runMigrations } from '../src/main/db/migrations';
 import { runSeed } from '../src/main/db/seed';
 import { getSyncStatus } from '../src/main/sync/status';
-import { moveToCurrentCentral, readSyncConfig, writeSyncConfig } from '../src/main/sync/config';
+import { writeSyncConfig } from '../src/main/sync/config';
 import { setState } from '../src/main/sync/state';
 
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
@@ -69,23 +69,6 @@ describe('getSyncStatus', () => {
     expect(s.pendingCount).toBeGreaterThan(0);
     expect(s.lastPushAt).toBeNull();
     expect(db.prepare("SELECT COUNT(*) AS n FROM sync_state").get()).toEqual({ n: 0 });
-  });
-
-  it('a shop on the old central project is moved to the new one at boot, keeping its token', () => {
-    writeSyncConfig(db, { shopId: 'osu', centralUrl: 'https://pakfonjgxcnxdkgpuafg.supabase.co/functions/v1/', token: 'cnt_x', role: 'HQ' });
-    setState(db, 'pull_cursor', '42');
-    expect(moveToCurrentCentral(db)).toBe(true);
-    expect(readSyncConfig(db)).toEqual({
-      shopId: 'osu', centralUrl: 'https://tlphcclhhwgwhwbeabqh.supabase.co/functions/v1/', token: 'cnt_x', role: 'HQ',
-    });
-    expect(db.prepare("SELECT COUNT(*) AS n FROM sync_state").get()).toEqual({ n: 0 });
-    expect(moveToCurrentCentral(db)).toBe(false); // only once
-  });
-
-  it('leaves a shop on any other central store alone', () => {
-    writeSyncConfig(db, { shopId: 'osu', centralUrl: 'https://example.com/functions/v1/', token: 't', role: 'SHOP' });
-    expect(moveToCurrentCentral(db)).toBe(false);
-    expect(readSyncConfig(db)?.centralUrl).toBe('https://example.com/functions/v1/');
   });
 
   it('writeSyncConfig keeps the existing token when a blank one is given', () => {

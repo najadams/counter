@@ -499,9 +499,10 @@ receipt printing. Phones can ring up sales; the receipt prints on the host.
 
 ## 10. Multiple shops — sync (LIVE — central store deployed, multi-tenant)
 
-> **Status: built and running**, not just designed. The shop-side push/pull
-> workers (`src/main/sync/*`) start automatically at boot once a shop is
-> provisioned; the central store is a live, multi-tenant Supabase project
+> **Status: built and running, and automatic since v0.4.13.** Every activated,
+> packaged till signs itself up and syncs (see "Automatic sign-up" below); the
+> shop-side push/pull workers (`src/main/sync/*`) start once it has a login.
+> The central store is a live, multi-tenant Supabase project
 > (`tlphcclhhwgwhwbeabqh`) with a real client company walled off from every
 > other by `company_id` + RLS — see `supabase/migrations/` and
 > `supabase/functions/{ingest,catalog,add-shop,bootstrap-company}`. The fuller
@@ -511,15 +512,46 @@ receipt printing. Phones can ring up sales; the receipt prints on the host.
 **The move (v0.4.12).** Until December 2026 the central store was project
 `pakfonjgxcnxdkgpuafg` in the vendor's first Supabase account; it was paused
 and replaced by `tlphcclhhwgwhwbeabqh` (the second account, which also holds
-the online backup, §4). At boot, a shop whose Central URL is on the old host
-is rewritten to the new one, keeping its shop id, role and token
-(`moveToCurrentCentral`, `src/main/sync/config.ts`). Any change of central
-host, by that or in Settings → Sync, clears the shop's acks and cursors
-(`resetSyncProgress`) so it sends its whole outbox again and pulls from the
-start; `ingest` upserts by row id, so nothing doubles. A moved shop's token
-only works once its `companies`/`shops` rows exist in the new project, copied
-from the old one or re-provisioned (then the branch types its new token into
-Settings → Sync).
+the online backup, §4). The old project's companies and shops were not copied:
+every till signs up afresh (below). Any change of central host clears the
+shop's acks and cursors (`resetSyncProgress`, `src/main/sync/config.ts`) so it
+sends its whole outbox again and pulls from the start; `ingest` upserts by row
+id, so nothing doubles.
+
+### Automatic sign-up (v0.4.13)
+
+Nobody provisions a shop any more. At boot (`src/main/sync/enroll.ts`), a till
+with no working login posts its **activation key** (§12), device id and edition
+to `supabase/functions/enroll`, which checks the vendor signature as the
+backup does and returns a shop id, role and token. Those go into
+`device_config` exactly as Settings → Sync would write them, and the workers
+start. Offline or refused, it retries hourly; before activation it waits.
+
+- **Company = licensee.** Installs whose keys name the same licensee (the
+  `--licensee` given to `license:mint`) are branches of one company
+  (`companies.licensee`). Mint every branch of a business with the identical
+  licensee name, and different businesses with different names.
+- **Shop id.** A till that was already set up keeps its old shop id if no other
+  install holds it; otherwise it gets one from its machine code, edition and
+  device id (`QV075AEV-F1A2B3C`). `shops.install_id` binds each shop to one
+  install, so no till can take over another's shop. Enrolling again rotates the
+  token.
+- **HQ.** Everyone joins as `SHOP`. A till that was HQ before keeps HQ if its
+  company has none yet. Otherwise a company has no HQ and its catalog pull is
+  empty; to make a till HQ, set it in Settings → Sync.
+- **When it runs:** no sync settings, settings on the old project, or on the
+  new project without having signed up (v0.4.12 kept tokens the new store never
+  issued; flag `device_config.sync_enrolled_at`). A shop set up by hand on any
+  other central store is left alone.
+- **Off switch:** `COUNTER_SYNC_AUTO=0`. Dev runs don't sign up unless
+  `COUNTER_SYNC_AUTO=1`.
+
+Sync sends sales, customers and the rest to the vendor's Supabase project, as
+the online backup does; tell each shop.
+
+Verify with `npx vitest --run tests/syncEnroll.test.ts tests/syncStatus.test.ts`.
+Deploy with `supabase db push --linked` and
+`supabase functions deploy enroll --no-verify-jwt --project-ref tlphcclhhwgwhwbeabqh`.
 
 ### The model
 
@@ -544,7 +576,11 @@ What we will **not** do: make the central database the live system of record
 price and try to merge, or wire shops directly to each other. Everything is
 hub-and-spoke through the central store.
 
-### Onboarding — two paths, deliberately different trust levels
+### Onboarding by hand (still works, rarely needed)
+
+Automatic sign-up covers every licensed install. The two manual paths below
+remain for a shop that must sit in a particular company or on another central
+store.
 
 **Adding a branch to a company that already has Counter** is self-service, no
 SQL, no operator involved:

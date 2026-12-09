@@ -359,15 +359,10 @@ app.whenReady().then(async () => {
   }, db);
   httpManager.autostartHttp();
 
-  // Background push sync to the central store (Phase 3b). Opt-in: only runs
-  // once the shop is provisioned (shop_id + central_url + central_token in
-  // device_config, set via Settings -> Sync). Off by default, so a
-  // single-shop install opens no outbound connection.
-  if (syncConfig.moveToCurrentCentral(db)) {
-    log.info('[sync] central store moved to the new project; sending history again');
-  }
-  const syncCfg = syncConfig.readSyncConfig(db);
-  if (syncCfg) {
+  // Background sync to the central store (Phase 3b). Every activated, packaged
+  // till signs itself up (sync/enroll.ts) and then syncs; a shop set up by
+  // hand in Settings -> Sync keeps its own settings.
+  const startSyncWorkers = (syncCfg: import('./sync/config.js').SyncConfig): void => {
     const transport = syncTransport.createHttpTransport(syncCfg.centralUrl, syncCfg.token);
     syncPush.startSyncWorker(db, syncCfg.shopId, transport);
     if (syncCfg.role !== 'HQ') syncPull.startPullWorker(db, transport); // shops pull catalog; HQ is the source
@@ -378,6 +373,18 @@ app.whenReady().then(async () => {
       syncPullIntelligence.startCompanyIntelligencePullWorker(db, transport, deviceId);
     }
     log.info(`[sync] workers started for ${syncCfg.role} ${syncCfg.shopId} -> ${syncCfg.centralUrl}`);
+  };
+  const syncEnroll = await import('./sync/enroll.js');
+  const syncAutoOff = process.env['COUNTER_SYNC_AUTO'] === '0'
+    || (!app.isPackaged && process.env['COUNTER_SYNC_AUTO'] !== '1');
+  if (!syncAutoOff && syncEnroll.needsEnrolment(db)) {
+    syncEnroll.startEnrolment(
+      { db, deviceId, edition, enabled: true, log: (m) => log.info(m) },
+      startSyncWorkers,
+    );
+  } else {
+    const syncCfg = syncConfig.readSyncConfig(db);
+    if (syncCfg) startSyncWorkers(syncCfg);
   }
 
   createMainWindow();
