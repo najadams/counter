@@ -47,7 +47,7 @@ const activate = () => db.prepare("INSERT INTO device_config VALUES ('activation
 function central(over: { uploadUrl?: string; failCommit?: boolean; putStatus?: number } = {}) {
   const calls: Array<{ url: string; method: string; body: any }> = [];
   let uploaded: Buffer | null = null;
-  const uploadUrl = over.uploadUrl ?? 'https://pakfonjgxcnxdkgpuafg.supabase.co/storage/v1/object/upload/sign/install-backups/x?token=t';
+  const uploadUrl = over.uploadUrl ?? 'https://tlphcclhhwgwhwbeabqh.supabase.co/storage/v1/object/upload/sign/install-backups/x?token=t';
   const fetchImpl = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'PUT') {
