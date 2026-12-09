@@ -32,7 +32,7 @@ command -v jq >/dev/null 2>&1 || { echo "jq is required (brew install jq / apt i
 : "${PROVISION_ADMIN_SECRET:?Set PROVISION_ADMIN_SECRET}"
 : "${COMPANY_CODE:?Set COMPANY_CODE (e.g. ACME)}"
 : "${SHOP_ID:?Set SHOP_ID (e.g. OSU) — must already be provisioned under COMPANY_CODE}"
-CENTRAL_URL="${CENTRAL_URL:-https://pakfonjgxcnxdkgpuafg.supabase.co/functions/v1/}"
+CENTRAL_URL="${CENTRAL_URL:-https://tlphcclhhwgwhwbeabqh.supabase.co/functions/v1/}"
 CENTRAL_URL="${CENTRAL_URL%/}/"
 AGENT_ID="${AGENT_ID:-demo-agent-$(date +%s)}"
 CUSTOMER_PHONE="${CUSTOMER_PHONE:-+233555000999}"

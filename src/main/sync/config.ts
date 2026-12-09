@@ -50,8 +50,44 @@ export function writeSyncConfig(
          set_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
     ).run(k, v);
   };
+  const before = readSyncConfigView(db);
+  if (before.centralUrl && hostOf(before.centralUrl) !== hostOf(cfg.centralUrl)) {
+    resetSyncProgress(db);
+  }
   set('shop_id', cfg.shopId);
   set('central_url', cfg.centralUrl);
   set('sync_role', cfg.role);
   if (cfg.token) set('central_token', cfg.token);
+}
+
+function hostOf(url: string): string {
+  try { return new URL(url).host.toLowerCase(); } catch { return url.trim().toLowerCase(); }
+}
+
+/** A new central store knows nothing this shop sent the old one. Send
+ *  everything again (ingest merges rows by id, so nothing doubles) and pull
+ *  the catalog, orders and feeds from the start. */
+export function resetSyncProgress(db: DB): void {
+  db.transaction(() => {
+    db.prepare('UPDATE sync_outbox SET acked_at = NULL WHERE acked_at IS NOT NULL').run();
+    db.prepare('DELETE FROM sync_state').run();
+  })();
+}
+
+/** The central store moved to a new Supabase project in v0.4.12. */
+export const OLD_CENTRAL_HOST = 'pakfonjgxcnxdkgpuafg.supabase.co';
+export const CENTRAL_HOST = 'tlphcclhhwgwhwbeabqh.supabase.co';
+
+/** At boot: a shop still pointed at the old central store is pointed at the
+ *  new one, keeping its shop id, role and token, and sends its history again.
+ *  Returns true when it moved. */
+export function moveToCurrentCentral(db: DB): boolean {
+  const view = readSyncConfigView(db);
+  if (!view.centralUrl || !view.shopId) return false;
+  let url: URL;
+  try { url = new URL(view.centralUrl); } catch { return false; }
+  if (url.host.toLowerCase() !== OLD_CENTRAL_HOST) return false;
+  url.host = CENTRAL_HOST;
+  writeSyncConfig(db, { shopId: view.shopId, centralUrl: url.toString(), role: view.role });
+  return true;
 }

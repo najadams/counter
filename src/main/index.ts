@@ -363,6 +363,9 @@ app.whenReady().then(async () => {
   // once the shop is provisioned (shop_id + central_url + central_token in
   // device_config, set via Settings -> Sync). Off by default, so a
   // single-shop install opens no outbound connection.
+  if (syncConfig.moveToCurrentCentral(db)) {
+    log.info('[sync] central store moved to the new project; sending history again');
+  }
   const syncCfg = syncConfig.readSyncConfig(db);
   if (syncCfg) {
     const transport = syncTransport.createHttpTransport(syncCfg.centralUrl, syncCfg.token);
