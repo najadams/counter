@@ -10,6 +10,8 @@ import { useSession } from '../../store/session';
 import { useBusiness, useCategoryLabel } from '../../store/business';
 import { formatMoney, parseCedisToPesewas } from '../../../shared/lib/money';
 import { formatStockCompact } from '../../../shared/lib/units';
+import { packFromPerPiece, perPieceFromPack, suggestUnitPrice } from '../../../shared/lib/packPricing';
+import { Segmented } from '../../components/ui/segmented';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog';
@@ -236,6 +238,14 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
   const [wholesale, setWholesale] = useState(existing ? formatMoney(existing.wholesalePricePesewas) : '');
   const [route, setRoute] = useState(existing ? formatMoney(existing.routePricePesewas) : '');
   const [priceReason, setPriceReason] = useState('');
+  // Prices are stored per piece, but shops know what a whole pack costs.
+  // PACK: the four price fields hold the price of a pack of `packOf` pieces,
+  // divided down to per-piece on save.
+  const [priceBasis, setPriceBasis] = useState<'PIECE' | 'PACK'>('PIECE');
+  const [packOf, setPackOf] = useState(
+    existing && existing.packSizeUnits > 1 ? String(existing.packSizeUnits) : '',
+  );
+  const packFactor = priceBasis === 'PACK' ? positiveInt(packOf) : null;
   const [reorderThreshold, setReorderThreshold] = useState(String(existing?.reorderThreshold ?? 0));
   const [reorderQty, setReorderQty] = useState(String(existing?.reorderQuantity ?? 0));
   const [countClass, setCountClass] = useState<'A' | 'B' | 'C' | ''>(existing?.countClass ?? '');
@@ -259,6 +269,8 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
   const [du_name, setDuName] = useState('');
   const [du_factor, setDuFactor] = useState('');
   const [du_price, setDuPrice] = useState('');
+  // Until the price is typed by hand, it follows the factor.
+  const [du_priceTyped, setDuPriceTyped] = useState(false);
   const [du_sale, setDuSale] = useState(true);
   const [du_purchase, setDuPurchase] = useState(true);
   // Which draft unit (by name) should be the default at the till. '' = let the
@@ -285,7 +297,50 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
       isSaleUnit: du_sale, isPurchaseUnit: du_purchase,
     }]);
     setModalError(null);
-    setDuName(''); setDuFactor(''); setDuPrice('');
+    setDuName(''); setDuFactor(''); setDuPrice(''); setDuPriceTyped(false);
+  }
+
+  /** A price field as a per-piece amount, or null when it doesn't parse. */
+  function eachPesewas(s: string): number | null {
+    const p = parseCedisToPesewas(s);
+    if (p == null) return null;
+    return priceBasis === 'PACK' && packFactor ? perPieceFromPack(p, packFactor) : p;
+  }
+  /** What a unit of `factor` pieces should sell for, from the walk-in price. */
+  function suggestedUnitPrice(factor: number | null): string | null {
+    const each = eachPesewas(walkIn);
+    if (!factor || each == null || walkIn.trim() === '') return null;
+    return formatMoney(suggestUnitPrice({
+      factor, eachPesewas: each,
+      packFactor, packPesewas: packFactor ? parseCedisToPesewas(walkIn) : null,
+    }));
+  }
+  function changeDraftFactor(v: string) {
+    const digits = v.replace(/\D/g, '');
+    setDuFactor(digits);
+    if (!du_priceTyped) setDuPrice(suggestedUnitPrice(positiveInt(digits)) ?? '');
+  }
+
+  // Switching basis converts what's already typed, so the meaning of the
+  // numbers never changes under the user. With no pack size yet there is
+  // nothing to convert by; the fields are relabelled only.
+  function switchBasis(next: 'PIECE' | 'PACK') {
+    if (next === priceBasis) return;
+    const n = positiveInt(packOf);
+    if (n) {
+      const conv = (s: string) => {
+        const p = parseCedisToPesewas(s);
+        if (p == null || s.trim() === '') return s;
+        return formatMoney(next === 'PACK' ? packFromPerPiece(p, n) : perPieceFromPack(p, n));
+      };
+      setCost(conv(cost)); setWalkIn(conv(walkIn)); setWholesale(conv(wholesale)); setRoute(conv(route));
+    }
+    setPriceBasis(next);
+  }
+  function perPieceHint(s: string): string | undefined {
+    if (priceBasis !== 'PACK' || !packFactor || s.trim() === '') return undefined;
+    const each = eachPesewas(s);
+    return each == null ? undefined : `= ${formatMoney(each)} each`;
   }
   function removeDraftUnit(idx: number) {
     const removed = draftUnits[idx];
@@ -302,10 +357,15 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
   async function submit() {
     setSubmitting(true);
     setModalError(null);
-    const costP = parseCedisToPesewas(cost);
-    const walkInP = parseCedisToPesewas(walkIn);
-    const wholesaleP = parseCedisToPesewas(wholesale);
-    const routeP = parseCedisToPesewas(route);
+    if (priceBasis === 'PACK' && !packFactor) {
+      showModalError('Type how many pieces are in the pack, or switch prices to one piece.');
+      setSubmitting(false);
+      return;
+    }
+    const costP = eachPesewas(cost);
+    const walkInP = eachPesewas(walkIn);
+    const wholesaleP = eachPesewas(wholesale);
+    const routeP = eachPesewas(route);
     const depositP = parseCedisToPesewas(deposit);
     if (
       costP == null || walkInP == null || wholesaleP == null || routeP == null ||
@@ -466,18 +526,40 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
             <Input value={deposit} onChange={(e) => setDeposit(e.target.value)} disabled={!isReturnable} className="font-mono tnum" />
           </Field>
         </div>}
-        <h4 className="eyebrow mt-2">Pricing (cedis)</h4>
+        <div className="flex flex-wrap items-end justify-between gap-3 mt-2">
+          <h4 className="eyebrow">Pricing (cedis)</h4>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-text-secondary">Prices are for</span>
+            <Segmented label="Prices are for" value={priceBasis} onChange={switchBasis}
+              options={[{ value: 'PIECE', label: 'One piece' }, { value: 'PACK', label: 'A whole pack' }]} />
+            {priceBasis === 'PACK' && (
+              <label className="flex items-center gap-2">
+                <span className="text-text-secondary">of</span>
+                <Input aria-label="Pieces in the pack" value={packOf} placeholder="24"
+                  onChange={(e) => setPackOf(e.target.value.replace(/\D/g, ''))}
+                  className="font-mono tnum text-right w-20" />
+                <span className="text-text-secondary">pieces</span>
+              </label>
+            )}
+          </div>
+        </div>
+        {priceBasis === 'PACK' && (
+          <div className="text-text-tertiary text-xs -mt-2">
+            Type what the whole pack costs and sells for. Counter works out the
+            price of one piece, rounded to the nearest pesewa.
+          </div>
+        )}
         <div className="grid grid-cols-4 gap-3">
-          <Field label="Cost">
+          <Field label={priceBasis === 'PACK' ? 'Cost (pack)' : 'Cost'} hint={perPieceHint(cost)}>
             <Input value={cost} onChange={(e) => setCost(e.target.value)} className="font-mono tnum" />
           </Field>
-          <Field label="Walk-in">
+          <Field label={priceBasis === 'PACK' ? 'Walk-in (pack)' : 'Walk-in'} hint={perPieceHint(walkIn)}>
             <Input value={walkIn} onChange={(e) => setWalkIn(e.target.value)} className="font-mono tnum" />
           </Field>
-          <Field label="Wholesale">
+          <Field label={priceBasis === 'PACK' ? 'Wholesale (pack)' : 'Wholesale'} hint={perPieceHint(wholesale)}>
             <Input value={wholesale} onChange={(e) => setWholesale(e.target.value)} className="font-mono tnum" />
           </Field>
-          <Field label="Route">
+          <Field label={priceBasis === 'PACK' ? 'Route (pack)' : 'Route'} hint={perPieceHint(route)}>
             <Input value={route} onChange={(e) => setRoute(e.target.value)} className="font-mono tnum" />
           </Field>
         </div>
@@ -563,11 +645,11 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
                     placeholder="BOX, PACK, BAG_50KG…" className="font-mono" />
                 </Field>
                 <Field label="Factor">
-                  <Input value={du_factor} onChange={(e) => setDuFactor(e.target.value.replace(/\D/g, ''))}
+                  <Input value={du_factor} onChange={(e) => changeDraftFactor(e.target.value)}
                     placeholder="12" className="font-mono tnum text-right" />
                 </Field>
-                <Field label="Price (cedis)">
-                  <Input value={du_price} onChange={(e) => setDuPrice(e.target.value)}
+                <Field label="Price (cedis)" hint={!du_priceTyped && du_price ? 'From the walk-in price' : undefined}>
+                  <Input value={du_price} onChange={(e) => { setDuPrice(e.target.value); setDuPriceTyped(e.target.value.trim() !== ''); }}
                     placeholder="180.00" className="font-mono tnum text-right" />
                 </Field>
               </div>
@@ -609,6 +691,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
         {mode === 'edit' && existing && (
           <ProductUnitsEditor
             productId={existing.id}
+            suggestPrice={suggestedUnitPrice}
             initialPrimaryPurchaseUnitId={existing.primaryPurchaseUnitId}
             initialPrimarySaleUnitId={existing.primarySaleUnitId}
             onError={showModalError}
@@ -776,9 +859,11 @@ interface UnitRow {
 }
 
 function ProductUnitsEditor({
-  productId, initialPrimaryPurchaseUnitId, initialPrimarySaleUnitId, onError,
+  productId, suggestPrice, initialPrimaryPurchaseUnitId, initialPrimarySaleUnitId, onError,
 }: {
   productId: string;
+  /** Price for a new unit of this many pieces, from the form's walk-in price. */
+  suggestPrice?: (factor: number | null) => string | null;
   initialPrimaryPurchaseUnitId: string | null;
   initialPrimarySaleUnitId: string | null;
   onError: (e: string) => void;
@@ -788,6 +873,7 @@ function ProductUnitsEditor({
   const [draftName, setDraftName] = useState('');
   const [draftFactor, setDraftFactor] = useState('');
   const [draftPrice, setDraftPrice] = useState('');
+  const [draftPriceTyped, setDraftPriceTyped] = useState(false);
   const [draftIsSale, setDraftIsSale] = useState(true);
   const [draftIsPurchase, setDraftIsPurchase] = useState(true);
   const [primaryPurchaseUnitId, setPrimaryPurchaseUnitId] = useState<string>(initialPrimaryPurchaseUnitId ?? '');
@@ -875,7 +961,7 @@ function ProductUnitsEditor({
       isSaleUnit: draftIsSale, isPurchaseUnit: draftIsPurchase,
     });
     if (!r.success) { onError(r.error); return; }
-    setDraftName(''); setDraftFactor(''); setDraftPrice('');
+    setDraftName(''); setDraftFactor(''); setDraftPrice(''); setDraftPriceTyped(false);
     await refresh();
   }
   async function deactivate(u: UnitRow) {
@@ -972,12 +1058,16 @@ function ProductUnitsEditor({
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-text-secondary text-xs uppercase tracking-wider">Factor</span>
-            <Input className="font-mono tnum text-right" value={draftFactor} onChange={(e) => setDraftFactor(e.target.value.replace(/\D/g, ''))}
+            <Input className="font-mono tnum text-right" value={draftFactor} onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '');
+                setDraftFactor(digits);
+                if (!draftPriceTyped && suggestPrice) setDraftPrice(suggestPrice(positiveInt(digits)) ?? '');
+              }}
               placeholder="24" />
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-text-secondary text-xs uppercase tracking-wider">Price (cedis)</span>
-            <Input className="font-mono tnum text-right" value={draftPrice} onChange={(e) => setDraftPrice(e.target.value)}
+            <Input className="font-mono tnum text-right" value={draftPrice} onChange={(e) => { setDraftPrice(e.target.value); setDraftPriceTyped(e.target.value.trim() !== ''); }}
               placeholder="180.00" />
           </div>
         </div>
@@ -1041,4 +1131,10 @@ function ProductUnitsEditor({
       )}
     </div>
   );
+}
+
+/** A whole number above zero typed into a field, or null. */
+function positiveInt(s: string): number | null {
+  const n = Number(s);
+  return s.trim() !== '' && Number.isInteger(n) && n > 0 ? n : null;
 }

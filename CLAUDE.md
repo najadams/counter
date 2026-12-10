@@ -327,6 +327,13 @@ migrations. Anything recorded after the upgrade is not in the snapshot.
 - Stock is stored in **canonical units** (the smallest sellable unit per
   product). The `product_units` table maps display units (CRATE, PACK,
   BAG_50KG) to canonical via integer factors.
+- Product prices are stored per canonical unit, but the product form lets the
+  owner type them for **a whole pack** (*Prices are for: A whole pack of N
+  pieces*); it divides to per-piece on save, rounded to the nearest pesewa
+  (`src/shared/lib/packPricing.ts`). A new unit's price fills in from the
+  walk-in price × its factor until typed by hand; the pack the prices were
+  typed for keeps the exact pack price. Verify with
+  `npx vitest --run tests/pack-pricing-ui.test.tsx src/shared/lib/packPricing.test.ts`.
 - The `SYSTEM` worker is the actor for migration-time inserts and
   reconciliation jobs. It cannot log in; the first-run wizard creates the
   first human OWNER.
