@@ -1927,6 +1927,7 @@ export const IPC_CHANNELS_SYNC = {
   SYNC_GET_CONFIG: 'sync:get-config',
   SYNC_SET_CONFIG: 'sync:set-config',
   SYNC_ADD_SHOP: 'sync:add-shop',
+  SYNC_MAKE_HQ: 'sync:make-hq',
 } as const;
 
 export interface SyncStatus {
@@ -1962,6 +1963,13 @@ export interface AddShopResult {
    *  can copy it into that branch's own Settings -> Sync. Never stored here. */
   token: string;
   centralUrl: string;
+}
+
+/** Settings -> Sync -> "Make this branch HQ". */
+export interface SyncMakeHqResult {
+  role: 'HQ';
+  /** This till's shop id, as the central store now has it for HQ. */
+  hqShopId: string | null;
 }
 
 export type BackupLocationClass = 'usb' | 'cloud' | 'local';

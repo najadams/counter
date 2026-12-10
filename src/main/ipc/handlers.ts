@@ -10,6 +10,7 @@ import { getSyncStatus } from '../sync/status.js';
 import { readSyncConfig, readSyncConfigView, writeSyncConfig } from '../sync/config.js';
 import { getState } from '../sync/state.js';
 import { addShopToCentral } from '../sync/httpTransport.js';
+import { makeThisTillHq } from '../sync/hq.js';
 import {
   IPC_CHANNELS,
   type BreakageListRecentResponse, type BreakageReportRequest, type BreakageReportResponse,
@@ -2288,7 +2289,7 @@ import {
   IPC_CHANNELS_BACKUP,
   type BackupHeartbeat,
   IPC_CHANNELS_SYNC, type SyncStatus, type SyncConfigView, type SyncSetConfigRequest,
-  type AddShopRequest, type AddShopResult,
+  type AddShopRequest, type AddShopResult, type SyncMakeHqResult,
   type BackupConfigResponse,
   type BackupSetConfigRequest,
   type BackupRunNowResponse,
@@ -4064,6 +4065,33 @@ export function registerSyncHandlers(ipcMain: IpcRegistrar, db: DB, deviceId: st
       return { ...result, centralUrl: cfg.centralUrl };
     },
     IPC_CHANNELS_SYNC.SYNC_ADD_SHOP,
+  ));
+
+  // OWNER/FOUNDER only. Makes this till its company's
+  // HQ on the central store (the previous HQ becomes a branch), then queues
+  // this till's whole catalog to send so branches can pull it (sync/hq.ts).
+  ipcMain.handle(IPC_CHANNELS_SYNC.SYNC_MAKE_HQ, wrap<void, SyncMakeHqResult>(
+    async () => {
+      const w = requireWorker();
+      if (w.role !== 'OWNER' && w.role !== 'FOUNDER') {
+        throw new Error('Only OWNER or FOUNDER can choose the HQ.');
+      }
+      const cfg = readSyncConfig(db);
+      if (!cfg) throw new Error('This till isn\'t connected to the central store yet.');
+      const before = cfg.role;
+      const r = await makeThisTillHq(db, cfg);
+      logAudit(db, {
+        workerId: w.workerId,
+        action: 'SYNC_MADE_HQ',
+        entityType: 'device_config',
+        entityId: 'sync',
+        deviceId,
+        beforeValue: { role: before },
+        afterValue: { role: 'HQ', shopId: cfg.shopId },
+      });
+      return { role: 'HQ', hqShopId: r.hqShopId };
+    },
+    IPC_CHANNELS_SYNC.SYNC_MAKE_HQ,
   ));
 }
 

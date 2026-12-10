@@ -365,7 +365,9 @@ app.whenReady().then(async () => {
   const startSyncWorkers = (syncCfg: import('./sync/config.js').SyncConfig): void => {
     const transport = syncTransport.createHttpTransport(syncCfg.centralUrl, syncCfg.token);
     syncPush.startSyncWorker(db, syncCfg.shopId, transport);
-    if (syncCfg.role !== 'HQ') syncPull.startPullWorker(db, transport); // shops pull catalog; HQ is the source
+    // Shops pull the catalog; the worker idles while this till is HQ (the source),
+    // so making a branch HQ from Settings -> Sync needs no restart.
+    syncPull.startPullWorker(db, transport);
     // Orders pull runs on EVERY shop (including HQ) — unlike catalog, HQ has
     // no special role here; any branch can fulfil a WhatsApp order.
     syncPullOrders.startOrdersPullWorker(db, transport);
@@ -384,7 +386,16 @@ app.whenReady().then(async () => {
     );
   } else {
     const syncCfg = syncConfig.readSyncConfig(db);
-    if (syncCfg) startSyncWorkers(syncCfg);
+    if (syncCfg) {
+      // The central store says which till is HQ; a till that lost HQ while it
+      // was off goes back to pulling the catalog. Offline: the role it had.
+      const syncHq = await import('./sync/hq.js');
+      void syncHq.refreshRoleFromCentral(db, syncCfg).then((r) => {
+        if (r.changed) log.info(`[sync] central store has this till as ${r.config.role}`);
+        if (r.error) log.warn(`[sync] role check failed, keeping ${syncCfg.role}: ${r.error}`);
+        startSyncWorkers(r.config);
+      });
+    }
   }
 
   createMainWindow();

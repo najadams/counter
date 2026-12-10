@@ -45,7 +45,7 @@ Deno.serve(async (req: Request) => {
     .eq("company_id", shop.company_id)
     .eq("role", "HQ").limit(1).maybeSingle();
   if (hqErr) return jsonResponse({ error: hqErr.message }, 500);
-  if (!hq) return jsonResponse({ rows: [], cursor: since });
+  if (!hq) return jsonResponse({ rows: [], cursor: since, hq: null });
 
   const { data: rows, error } = await supabase
     .from("shop_events")
@@ -60,5 +60,7 @@ Deno.serve(async (req: Request) => {
 
   const out = (rows ?? []).map((r) => ({ cursor: r.seq, table: r.table_name, data: r.data }));
   const cursor = out.length > 0 ? out[out.length - 1].cursor : since;
-  return jsonResponse({ rows: out, cursor });
+  // `hq` names whose seq the cursor counts: a shop that sees it change (the
+  // company moved HQ) starts its cursor again from 0 (src/main/sync/pull.ts).
+  return jsonResponse({ rows: out, cursor, hq: hq.shop_id });
 });

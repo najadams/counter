@@ -39,6 +39,7 @@ export function createCounterApi(invoke: Invoke) {
     syncGetConfig: () => invoke<ipc.SyncConfigView>(ipc.IPC_CHANNELS_SYNC.SYNC_GET_CONFIG, {}),
     syncSetConfig: (req: ipc.SyncSetConfigRequest) => invoke<ipc.SyncConfigView>(ipc.IPC_CHANNELS_SYNC.SYNC_SET_CONFIG, req),
     syncAddShop: (req: ipc.AddShopRequest) => invoke<ipc.AddShopResult>(ipc.IPC_CHANNELS_SYNC.SYNC_ADD_SHOP, req),
+    syncMakeHq: () => invoke<ipc.SyncMakeHqResult>(ipc.IPC_CHANNELS_SYNC.SYNC_MAKE_HQ),
 
     // explainable decision intelligence
     intelligenceGetBrief: () => invoke<ipc.IntelligenceBrief>(ipc.IPC_CHANNELS.INTELLIGENCE_GET_BRIEF, {}),

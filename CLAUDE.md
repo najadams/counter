@@ -327,6 +327,13 @@ migrations. Anything recorded after the upgrade is not in the snapshot.
 - Stock is stored in **canonical units** (the smallest sellable unit per
   product). The `product_units` table maps display units (CRATE, PACK,
   BAG_50KG) to canonical via integer factors.
+- Product prices are stored per canonical unit, but the product form lets the
+  owner type them for **a whole pack** (*Prices are for: A whole pack of N
+  pieces*); it divides to per-piece on save, rounded to the nearest pesewa
+  (`src/shared/lib/packPricing.ts`). A new unit's price fills in from the
+  walk-in price × its factor until typed by hand; the pack the prices were
+  typed for keeps the exact pack price. Verify with
+  `npx vitest --run tests/pack-pricing-ui.test.tsx src/shared/lib/packPricing.test.ts`.
 - The `SYSTEM` worker is the actor for migration-time inserts and
   reconciliation jobs. It cannot log in; the first-run wizard creates the
   first human OWNER.
@@ -537,8 +544,8 @@ start. Offline or refused, it retries hourly; before activation it waits.
   install, so no till can take over another's shop. Enrolling again rotates the
   token.
 - **HQ.** Everyone joins as `SHOP`. A till that was HQ before keeps HQ if its
-  company has none yet. Otherwise a company has no HQ and its catalog pull is
-  empty; to make a till HQ, set it in Settings → Sync.
+  company has none yet. Otherwise the company has no HQ and branches pull no
+  catalog until the owner picks one (below).
 - **When it runs:** no sync settings, settings on the old project, or on the
   new project without having signed up (v0.4.12 kept tokens the new store never
   issued; flag `device_config.sync_enrolled_at`). A shop set up by hand on any
@@ -552,6 +559,36 @@ the online backup does; tell each shop.
 Verify with `npx vitest --run tests/syncEnroll.test.ts tests/syncStatus.test.ts`.
 Deploy with `supabase db push --linked` and
 `supabase functions deploy enroll --no-verify-jwt --project-ref tlphcclhhwgwhwbeabqh`.
+
+### Choosing the HQ (v0.4.14)
+
+The central store decides which till is a company's HQ, the one whose products,
+prices and suppliers flow down. An OWNER/FOUNDER presses **Settings → Sync →
+Make this branch HQ** on the till where they keep the catalog
+(`supabase/functions/hq`, `src/main/sync/hq.ts`; audited `SYNC_MADE_HQ`). The
+company's previous HQ becomes a branch. There is no longer a role choice in the
+Sync form: a role typed there was only ever local and the central store ignored it.
+
+- **The new HQ sends its whole catalog.** A branch's catalog edits aren't
+  captured (migration 0033 gates them on `sync_role = 'HQ'`), so on becoming HQ
+  the till queues every supplier, product, unit, tier and promotion. Workers
+  aren't queued; only worker edits from then on flow down.
+- **Branches start their pull again.** `/catalog` names the HQ it serves
+  (`hq`); a branch that sees it change resets its cursor to 0
+  (`sync_state.pull_hq`), since the cursor counts the HQ's own outbox seq.
+- **Every till checks its role at start-up** (`GET hq`) before the workers
+  start, so the old HQ goes back to pulling. Offline, it keeps the role it had.
+  The pull worker idles while the till is HQ, so the button needs no restart.
+- **A branch's own products stay.** An HQ product with the same SKU or barcode
+  as the branch's own (under another id) can't apply; it is skipped and counted
+  in `sync_state.pull_skipped`, and the pull carries on. An HQ row whose author
+  isn't on the branch applies as the SYSTEM worker's. Products are not merged by
+  code; a branch that should sell HQ's list exactly needs its clashing products
+  removed by hand.
+
+Verify with `npx vitest --run tests/syncHq.test.ts tests/syncPull.test.ts tests/sync-hq-ui.test.tsx`.
+Deploy with `supabase functions deploy hq --no-verify-jwt --project-ref tlphcclhhwgwhwbeabqh`
+and the same for `catalog`.
 
 ### The model
 
