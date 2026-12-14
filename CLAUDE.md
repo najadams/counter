@@ -1104,6 +1104,19 @@ than was sold or refund more than is left on the sale; a receipt-less return is
 an explicit, audited exception. Migration 0055 lets valuation go negative until
 the late delivery is entered.
 
+**Finding an old sale.** Recent sales (Home → Recent sales) searches every sale
+in the shop, not just the newest. The search box takes a receipt number (with or
+without `#`), a customer's name or phone (`024…` finds `+23324…`), or a product's
+name, SKU or barcode. Filters: from/to dates (local days, both included, with
+Today / Yesterday / Last 7 days / All dates), worker, payment (MoMo covers every
+network; a split sale matches on any tender), status (not voided / void pending /
+voided) and exact total. It shows 50 at a time with **Load more**, up to 1,000.
+The filtering runs in main (`searchSales` in `src/main/services/voids.ts`, over
+`sale:list-recent`), so LAN phones get the same search. Migration 0059 indexes
+`sales(created_at)` for it. Void, Edit, Print and Duplicate work on any sale
+found, under the same role rules. Verify with
+`npx vitest --run tests/saleSearch.test.ts tests/recent-sales-search-ui.test.tsx`.
+
 Verify with `npx vitest --run tests/correctSale.test.ts tests/cash-refunds.test.ts tests/queuedVoids.test.ts tests/deferred-restock.test.ts tests/directActions.test.ts tests/direct-actions-ui.test.tsx tests/sale-price-ui.test.tsx`.
 
 ## 16. Version and updates

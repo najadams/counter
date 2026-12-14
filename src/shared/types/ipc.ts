@@ -541,8 +541,31 @@ export interface PaperReceiptDiscardRequest { draftId: string; reason: string }
 
 // --- voids -----------------------------------------------------------------
 
-export interface SaleListRecentRequest { limit?: number }
+export type SaleSearchPayment = 'CASH' | 'MOMO' | 'CREDIT' | 'BANK_TRANSFER';
+export type SaleSearchStatus = 'ALL' | 'ACTIVE' | 'VOIDED' | 'PENDING_VOID';
+/** Every filter is optional; none gives the newest sales. */
+export interface SaleListRecentRequest {
+  limit?: number;
+  /** Rows to skip, for "Load more". */
+  offset?: number;
+  /** ISO instant, inclusive. */
+  from?: string | null;
+  /** ISO instant, exclusive. */
+  to?: string | null;
+  /** Receipt number, customer name or phone, or product name/SKU/barcode. */
+  query?: string | null;
+  workerId?: string | null;
+  payment?: SaleSearchPayment | null;
+  status?: SaleSearchStatus | null;
+  /** The sale's exact total. */
+  totalPesewas?: number | null;
+  /** Also return everyone who has rung a sale, for the worker filter. */
+  includeWorkers?: boolean;
+}
 export interface SaleListRecentResponse {
+  /** More sales match beyond this page. */
+  hasMore?: boolean;
+  workers?: Array<{ id: string; name: string }>;
   sales: Array<{
     id: string; createdAt: string; channel: string; totalPesewas: number;
     paymentMethod: string; workerName: string; customerName: string | null;

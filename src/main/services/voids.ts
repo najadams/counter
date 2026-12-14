@@ -752,8 +752,104 @@ export interface RecentSale {
   } | null;
 }
 
-/** Most recent N sales, with light join to workers/customers for display. */
-export function listRecentSales(db: DB, limit = 25): RecentSale[] {
+/** Payment groups the Recent sales filter offers. MoMo covers every network. */
+export type SaleSearchPayment = 'CASH' | 'MOMO' | 'CREDIT' | 'BANK_TRANSFER';
+export type SaleSearchStatus = 'ALL' | 'ACTIVE' | 'VOIDED' | 'PENDING_VOID';
+
+const PAYMENT_CODES: Record<SaleSearchPayment, string[]> = {
+  CASH: ['CASH'],
+  MOMO: ['MOMO_MTN', 'MOMO_VODAFONE', 'MOMO_AIRTELTIGO'],
+  CREDIT: ['CREDIT'],
+  BANK_TRANSFER: ['BANK_TRANSFER'],
+};
+
+export interface SaleSearchFilter {
+  /** Most rows to return (1–1000). */
+  limit?: number;
+  /** Rows to skip, for "Load more". */
+  offset?: number;
+  /** ISO instant, inclusive. */
+  from?: string | null;
+  /** ISO instant, exclusive. */
+  to?: string | null;
+  /**
+   * Free text: a receipt number (with or without #), a customer's name or
+   * phone, or a product's name, SKU or barcode.
+   */
+  query?: string | null;
+  workerId?: string | null;
+  payment?: SaleSearchPayment | null;
+  status?: SaleSearchStatus | null;
+  /** The sale's exact total. */
+  totalPesewas?: number | null;
+}
+
+export interface SaleSearchResult {
+  sales: RecentSale[];
+  /** More rows match beyond this page. */
+  hasMore: boolean;
+}
+
+const MAX_SEARCH_LIMIT = 1000;
+
+/** Escape LIKE wildcards so a typed % or _ matches itself. */
+function likeContains(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/**
+ * Sales matching every filter given, newest first, with a light join to
+ * workers/customers for display. Every filter is optional; none returns the
+ * newest sales, as the screen always showed.
+ */
+export function searchSales(db: DB, filter: SaleSearchFilter = {}): SaleSearchResult {
+  const limit = Math.min(Math.max(Math.trunc(filter.limit ?? 50), 1), MAX_SEARCH_LIMIT);
+  const offset = Math.max(Math.trunc(filter.offset ?? 0), 0);
+  const where: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (filter.from) { where.push('s.created_at >= ?'); params.push(filter.from); }
+  if (filter.to) { where.push('s.created_at < ?'); params.push(filter.to); }
+  if (filter.workerId) { where.push('s.worker_id = ?'); params.push(filter.workerId); }
+  if (filter.totalPesewas != null && Number.isFinite(filter.totalPesewas)) {
+    where.push('s.total_pesewas = ?');
+    params.push(Math.round(filter.totalPesewas));
+  }
+  if (filter.payment && PAYMENT_CODES[filter.payment]) {
+    // A split sale matches on any of its tenders, not only its headline method.
+    const codes = PAYMENT_CODES[filter.payment];
+    const marks = codes.map(() => '?').join(', ');
+    where.push(`(s.payment_method IN (${marks})
+      OR EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id AND sp.payment_method IN (${marks})))`);
+    params.push(...codes, ...codes);
+  }
+  switch (filter.status) {
+    case 'ACTIVE': where.push('s.voided = 0'); break;
+    case 'VOIDED': where.push('s.voided = 1'); break;
+    case 'PENDING_VOID':
+      where.push(`s.voided = 0 AND EXISTS (SELECT 1 FROM sale_void_requests pv
+        WHERE pv.sale_id = s.id AND pv.status = 'PENDING')`);
+      break;
+    default: break;
+  }
+  const query = (filter.query ?? '').trim().replace(/^#/, '').trim();
+  if (query) {
+    const like = likeContains(query.toLowerCase());
+    // Phones are stored as +233…; a cashier types 024…
+    const digits = query.replace(/[\s-]/g, '');
+    const phoneLike = /^0\d{2,}$/.test(digits) ? likeContains(`+233${digits.slice(1)}`) : likeContains(digits);
+    where.push(`(lower(s.id) LIKE ? ESCAPE '\\'
+      OR lower(COALESCE(c.display_name, '')) LIKE ? ESCAPE '\\'
+      OR COALESCE(c.phone, '') LIKE ? ESCAPE '\\'
+      OR COALESCE(c.alternate_phone, '') LIKE ? ESCAPE '\\'
+      OR EXISTS (SELECT 1 FROM sale_lines ql JOIN products qp ON qp.id = ql.product_id
+                  WHERE ql.sale_id = s.id
+                    AND (lower(qp.name) LIKE ? ESCAPE '\\'
+                      OR lower(qp.sku) LIKE ? ESCAPE '\\'
+                      OR COALESCE(qp.barcode, '') LIKE ? ESCAPE '\\')))`);
+    params.push(like, like, phoneLike, phoneLike, like, like, like);
+  }
+
   const rows = db
     .prepare(
       `SELECT s.id, s.created_at AS createdAt, s.channel, s.total_pesewas AS totalPesewas,
@@ -779,10 +875,11 @@ export function listRecentSales(db: DB, limit = 25): RecentSale[] {
          )
          LEFT JOIN workers requester ON requester.id = vr.requested_by
          LEFT JOIN workers reviewer ON reviewer.id = vr.reviewed_by
-         ORDER BY s.created_at DESC
-         LIMIT ?`,
+         ${where.length ? `WHERE ${where.join('\n           AND ')}` : ''}
+         ORDER BY s.created_at DESC, s.id DESC
+         LIMIT ? OFFSET ?`,
     )
-    .all(limit) as Array<{
+    .all(...params, limit + 1, offset) as Array<{
       id: string;
       createdAt: string;
       channel: string;
@@ -804,7 +901,8 @@ export function listRecentSales(db: DB, limit = 25): RecentSale[] {
       voidReviewerName: string | null;
       voidReviewNote: string | null;
     }>;
-  return rows.map((r) => ({
+  const hasMore = rows.length > limit;
+  const sales = rows.slice(0, limit).map((r) => ({
     id: r.id,
     createdAt: r.createdAt,
     channel: r.channel,
@@ -830,4 +928,21 @@ export function listRecentSales(db: DB, limit = 25): RecentSale[] {
         }
       : null,
   }));
+  return { sales, hasMore };
+}
+
+/** Most recent N sales. */
+export function listRecentSales(db: DB, limit = 25): RecentSale[] {
+  return searchSales(db, { limit }).sales;
+}
+
+/** Everyone who has rung a sale here, for the Recent sales worker filter. */
+export function listSaleWorkers(db: DB): Array<{ id: string; name: string }> {
+  return db
+    .prepare(
+      `SELECT w.id, w.full_name AS name FROM workers w
+        WHERE EXISTS (SELECT 1 FROM sales s WHERE s.worker_id = w.id)
+        ORDER BY w.full_name COLLATE NOCASE`,
+    )
+    .all() as Array<{ id: string; name: string }>;
 }

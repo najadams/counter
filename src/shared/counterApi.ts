@@ -106,6 +106,8 @@ export function createCounterApi(invoke: Invoke) {
     // voids
     listRecentSales: (limit?: number) =>
       invoke<ipc.SaleListRecentResponse>(ipc.IPC_CHANNELS.SALE_LIST_RECENT, { limit }),
+    searchSales: (req: ipc.SaleListRecentRequest) =>
+      invoke<ipc.SaleListRecentResponse>(ipc.IPC_CHANNELS.SALE_LIST_RECENT, req),
     saleVoidRequestCreate: (req: ipc.SaleVoidRequestCreateRequest) =>
       invoke<ipc.SaleVoidRequestDetail>(ipc.IPC_CHANNELS.SALE_VOID_REQUEST_CREATE, req),
     saleVoidRequestList: (req: ipc.SaleVoidRequestListRequest) =>

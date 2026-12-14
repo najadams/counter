@@ -90,7 +90,8 @@ import { searchCustomers } from '../services/customers.js';
 import { unitsOnHand } from '../services/stockMovements.js';
 import {
   getSaleVoidRequest,
-  listRecentSales,
+  searchSales,
+  listSaleWorkers,
   listSaleVoidRequests,
   pendingSaleVoidRequestCount,
   reviewSaleVoidRequest,
@@ -516,7 +517,13 @@ export function registerIpcHandlers(
 
   // --- voids -------------------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.SALE_LIST_RECENT, wrap<SaleListRecentRequest, SaleListRecentResponse>(
-    (req) => { requireWorker(); return { sales: listRecentSales(db, req?.limit ?? 25) }; },
+    (req) => {
+      requireWorker();
+      const { sales, hasMore } = searchSales(db, { ...(req ?? {}), limit: req?.limit ?? 25 });
+      return req?.includeWorkers
+        ? { sales, hasMore, workers: listSaleWorkers(db) }
+        : { sales, hasMore };
+    },
     IPC_CHANNELS.SALE_LIST_RECENT,
   ));
   ipcMain.handle(IPC_CHANNELS.SALE_VOID_REQUEST_CREATE, wrap<SaleVoidRequestCreateRequest, SaleVoidRequestDetail>(
