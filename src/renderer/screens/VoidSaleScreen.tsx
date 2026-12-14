@@ -2,20 +2,23 @@
 // a senior approves; a supervisor, owner or founder voids and edits directly
 // (a supervisor's shows on the owner's to-check list).
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCart } from '../store/cart';
 import { counter } from '../lib/ipc';
 import { AppHeader } from '../components/AppHeader';
 import { EditSaleModal } from '../components/EditSaleModal';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
 import type { SaleReceipt } from '../../shared/lib/receipt';
-import { formatMoney, formatMoneyWithCurrency } from '../../shared/lib/money';
+import { formatMoney, formatMoneyWithCurrency, parseCedisToPesewas } from '../../shared/lib/money';
+import type { SaleListRecentRequest, SaleSearchPayment, SaleSearchStatus } from '../../shared/types/ipc';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { useSession } from '../store/session';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { reviewStatusTone } from '../lib/tones';
 import { Input } from '../components/ui/input';
+import { Field } from '../components/ui/field';
+import { NativeSelect } from '../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 
 interface RecentSale {
@@ -27,6 +30,64 @@ interface RecentSale {
     reason: string; requestedAt: string; requesterId: string; requesterName: string;
     reviewedAt: string | null; reviewerName: string | null; reviewNote: string | null;
   } | null;
+}
+
+const PAGE_SIZE = 50;
+/** The most rows the main process returns at once (MAX_SEARCH_LIMIT). */
+const MAX_ROWS = 1000;
+
+interface SaleFilters {
+  /** YYYY-MM-DD, local; '' for no bound. */
+  from: string;
+  to: string;
+  query: string;
+  workerId: string;
+  payment: '' | SaleSearchPayment;
+  status: SaleSearchStatus;
+  /** Cedis as typed. */
+  total: string;
+}
+
+const NO_FILTERS: SaleFilters = { from: '', to: '', query: '', workerId: '', payment: '', status: 'ALL', total: '' };
+
+function localDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Midnight at the start of a local YYYY-MM-DD, as an ISO instant. */
+function dayStartIso(day: string, addDays = 0): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + addDays).toISOString();
+}
+
+function toRequest(f: SaleFilters): SaleListRecentRequest {
+  const total = f.total.trim() ? parseCedisToPesewas(f.total) : null;
+  return {
+    from: f.from ? dayStartIso(f.from) : null,
+    // The "to" day is included: stop at the next midnight.
+    to: f.to ? dayStartIso(f.to, 1) : null,
+    query: f.query.trim() || null,
+    workerId: f.workerId || null,
+    payment: f.payment || null,
+    status: f.status,
+    totalPesewas: total,
+  };
+}
+
+function hasFilters(f: SaleFilters): boolean {
+  return f.from !== '' || f.to !== '' || f.query.trim() !== '' || f.workerId !== ''
+    || f.payment !== '' || f.status !== 'ALL' || f.total.trim() !== '';
+}
+
+/** Time alone for today's sales; date and time for older ones. */
+function saleWhen(iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (localDate(d) === localDate(new Date())) return time;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const date = d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  return `${date} ${time}`;
 }
 
 export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => void; onDuplicate?: () => void }) {
@@ -47,22 +108,88 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
   } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
   const [editing, setEditing] = useState<RecentSale | null>(null);
+  const [filters, setFilters] = useState<SaleFilters>(NO_FILTERS);
+  // The search box is debounced; the other filters apply at once.
+  const [query, setQuery] = useState('');
+  const [pages, setPages] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [workers, setWorkers] = useState<Array<{ id: string; name: string }>>([]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // Answers can arrive out of order while someone types; keep the newest.
+  const requestSeq = useRef(0);
+  const workersLoaded = useRef(false);
 
-  async function refresh() {
-    const r = await counter.listRecentSales(50);
-    if (r.success) setSales(r.data.sales);
+  const totalInvalid = filters.total.trim() !== '' && parseCedisToPesewas(filters.total) === null;
+  const datesInvalid = filters.from !== '' && filters.to !== '' && filters.to < filters.from;
+
+  const refresh = useCallback(async () => {
+    if (totalInvalid || datesInvalid) return;
+    const seq = ++requestSeq.current;
+    const r = await counter.searchSales({ ...toRequest(filters), limit: Math.min(PAGE_SIZE * pages, MAX_ROWS), includeWorkers: !workersLoaded.current });
+    if (seq !== requestSeq.current) return;
+    setLoading(false);
+    if (!r.success) { setError(r.error); return; }
+    setSales(r.data.sales);
+    setHasMore(r.data.hasMore ?? false);
+    if (r.data.workers) { workersLoaded.current = true; setWorkers(r.data.workers); }
+  }, [filters, pages, totalInvalid, datesInvalid]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setFilters((f) => (f.query === query ? f : { ...f, query }));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  // A new search starts again from the first page.
+  function setFilter<K extends keyof SaleFilters>(key: K, value: SaleFilters[K]) {
+    setFilters((f) => ({ ...f, [key]: value }));
+    setPages(1);
   }
+  useEffect(() => { setPages(1); }, [filters.query]);
+
+  function setRange(from: string, to: string) {
+    setFilters((f) => ({ ...f, from, to }));
+    setPages(1);
+  }
+
+  function clearFilters() {
+    setQuery('');
+    setFilters(NO_FILTERS);
+    setPages(1);
+  }
+
   useEffect(() => {
     void refresh();
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'F9' || e.key === 'Escape') { e.preventDefault(); if (selected) setSelected(null); else onExit(); }
-    }
-    window.addEventListener('keydown', onKey);
     const poll = window.setInterval(() => void refresh(), 10_000);
     const onFocus = () => void refresh();
     window.addEventListener('focus', onFocus);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('focus', onFocus); window.clearInterval(poll); };
+    return () => { window.removeEventListener('focus', onFocus); window.clearInterval(poll); };
+  }, [refresh]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'F9' || e.key === 'Escape') {
+        // Esc in the search box with text in it clears the text first.
+        if (e.key === 'Escape' && e.target === searchRef.current && searchRef.current?.value) {
+          e.preventDefault();
+          setQuery('');
+          setFilter('query', '');
+          return;
+        }
+        e.preventDefault();
+        if (selected) setSelected(null); else onExit();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [selected, onExit]);
+
+  const today = localDate(new Date());
+  const yesterday = localDate(new Date(Date.now() - 86_400_000));
+  const weekAgo = localDate(new Date(Date.now() - 6 * 86_400_000));
+  const filtered = hasFilters({ ...filters, query });
 
   async function reprint(saleId: string) {
     // Open the on-screen receipt preview. Print sends it to the receipt
@@ -157,6 +284,69 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
           <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
         </div>
         {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+        <div className="panel p-4 flex flex-col gap-3" role="search" aria-label="Find a sale">
+          <Field label="Search">
+            <Input ref={searchRef} autoFocus type="search" value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Receipt number, customer name or phone, or product" />
+          </Field>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+            <Field label="From">
+              <Input type="date" className="font-mono tnum" value={filters.from} max={filters.to || undefined}
+                onChange={(e) => setFilter('from', e.target.value)} />
+            </Field>
+            <Field label="To">
+              <Input type="date" className="font-mono tnum" value={filters.to} min={filters.from || undefined}
+                onChange={(e) => setFilter('to', e.target.value)} />
+            </Field>
+            <Field label="Worker">
+              <NativeSelect value={filters.workerId} onChange={(e) => setFilter('workerId', e.target.value)}>
+                <option value="">Everyone</option>
+                {workers.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label="Payment">
+              <NativeSelect value={filters.payment} onChange={(e) => setFilter('payment', e.target.value as SaleFilters['payment'])}>
+                <option value="">Any</option>
+                <option value="CASH">Cash</option>
+                <option value="MOMO">MoMo</option>
+                <option value="CREDIT">Pay later</option>
+                <option value="BANK_TRANSFER">Bank transfer</option>
+              </NativeSelect>
+            </Field>
+            <Field label="Status">
+              <NativeSelect value={filters.status} onChange={(e) => setFilter('status', e.target.value as SaleSearchStatus)}>
+                <option value="ALL">All sales</option>
+                <option value="ACTIVE">Not voided</option>
+                <option value="PENDING_VOID">Void pending</option>
+                <option value="VOIDED">Voided</option>
+              </NativeSelect>
+            </Field>
+            <Field label="Total (GHS)">
+              <Input inputMode="decimal" className="font-mono tnum" value={filters.total}
+                aria-invalid={totalInvalid || undefined}
+                onChange={(e) => setFilter('total', e.target.value)} placeholder="e.g. 24.00" />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <Button size="sm" aria-pressed={filters.from === today && filters.to === today} variant={filters.from === today && filters.to === today ? 'primary' : 'secondary'}
+              onClick={() => setRange(today, today)}>Today</Button>
+            <Button size="sm" aria-pressed={filters.from === yesterday && filters.to === yesterday} variant={filters.from === yesterday && filters.to === yesterday ? 'primary' : 'secondary'}
+              onClick={() => setRange(yesterday, yesterday)}>Yesterday</Button>
+            <Button size="sm" aria-pressed={filters.from === weekAgo && filters.to === today} variant={filters.from === weekAgo && filters.to === today ? 'primary' : 'secondary'}
+              onClick={() => setRange(weekAgo, today)}>Last 7 days</Button>
+            <Button size="sm" aria-pressed={filters.from === '' && filters.to === ''} variant={filters.from === '' && filters.to === '' ? 'primary' : 'secondary'}
+              onClick={() => setRange('', '')}>All dates</Button>
+            {filtered && <Button size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
+            <span className="ml-auto text-xs text-text-tertiary" aria-live="polite">
+              {totalInvalid ? 'Type the total as an amount, e.g. 24 or 24.50.'
+                : datesInvalid ? 'The "To" date is before the "From" date.'
+                : loading ? 'Searching…'
+                : `${sales.length}${hasMore ? '+' : ''} ${sales.length === 1 && !hasMore ? 'sale' : 'sales'}`}
+            </span>
+          </div>
+        </div>
+        {error && !selected && <FeedbackBanner>{error}</FeedbackBanner>}
         <div className="panel overflow-y-auto" style={{ maxHeight: '60vh' }}>
           <Table>
             <TableHeader>
@@ -172,8 +362,8 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
               {sales.map((s) => (
                 <TableRow key={s.id} className={`border-t border-border ${s.voided ? 'text-text-tertiary' : ''} ${s.voidRequest?.status === 'PENDING' ? 'bg-warning/10' : ''}`}>
                   <TableCell className="px-4 py-3 font-mono tnum">
-                    {new Date(s.createdAt).toLocaleTimeString()}
-                    <span className="text-text-tertiary ml-2">#{s.id.slice(-6)}</span>
+                    <span className="whitespace-nowrap">{saleWhen(s.createdAt)}</span>
+                    <span className="text-text-tertiary ml-2 whitespace-nowrap">#{s.id.slice(-6)}</span>
                     {s.voidRequest && <div className="mt-1"><Badge tone={reviewStatusTone(s.voidRequest.status)}>{s.voidRequest.status.toLowerCase()}</Badge></div>}
                   </TableCell>
                   <TableCell className="px-4 py-3">{s.workerName}</TableCell>
@@ -221,7 +411,16 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
                   : [row];
               })}
               {sales.length === 0 && (
-                <TableRow><TableCell colSpan={5} className="px-4 py-6 text-text-tertiary text-center">No sales yet.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={5} className="px-4 py-6 text-text-tertiary text-center">
+                  {loading ? 'Searching…' : filtered ? 'No sales match these filters.' : 'No sales yet.'}
+                </TableCell></TableRow>
+              )}
+              {hasMore && (
+                <TableRow><TableCell colSpan={5} className="px-4 py-3 text-center">
+                  {sales.length < MAX_ROWS
+                    ? <Button size="sm" variant="secondary" onClick={() => setPages((p) => p + 1)}>Load {PAGE_SIZE} more</Button>
+                    : <span className="text-xs text-text-tertiary">Showing the newest {MAX_ROWS}. Narrow the dates or search to find older sales.</span>}
+                </TableCell></TableRow>
               )}
             </TableBody>
           </Table>
