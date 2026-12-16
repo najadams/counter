@@ -33,3 +33,26 @@ export function suggestUnitPrice(opts: {
   if (packFactor != null && packPesewas != null && factor === packFactor) return packPesewas;
   return packFromPerPiece(eachPesewas, factor);
 }
+
+/** One selling price to check against cost: `factor` pieces for `pricePesewas`. */
+export interface SellingPrice {
+  label: string;
+  factor: number;
+  pricePesewas: number;
+}
+
+/**
+ * The selling prices that are below what their pieces cost at
+ * `costEachPesewas` a piece. A cost per piece is rounded, so a pack priced at
+ * exactly its cost (GH¢100 for 24 at 4.17) is not reported: up to half a
+ * pesewa a piece is allowed. A price of 0 means "not set" and is skipped.
+ *
+ * Mainly catches a whole pack's cost saved as the cost of one piece: a coke
+ * at 125.00 a piece that sells for 22.00 loses on every sale.
+ */
+export function pricesBelowCost(costEachPesewas: number, prices: SellingPrice[]): SellingPrice[] {
+  if (!(costEachPesewas > 0)) return [];
+  return prices.filter((p) =>
+    p.pricePesewas > 0 && p.factor > 0 &&
+    costEachPesewas * p.factor - p.pricePesewas > p.factor / 2);
+}

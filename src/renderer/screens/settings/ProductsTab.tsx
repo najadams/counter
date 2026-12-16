@@ -10,7 +10,7 @@ import { useSession } from '../../store/session';
 import { useBusiness, useCategoryLabel } from '../../store/business';
 import { formatMoney, parseCedisToPesewas } from '../../../shared/lib/money';
 import { formatStockCompact } from '../../../shared/lib/units';
-import { packFromPerPiece, perPieceFromPack, suggestUnitPrice } from '../../../shared/lib/packPricing';
+import { packFromPerPiece, perPieceFromPack, pricesBelowCost, suggestUnitPrice, type SellingPrice } from '../../../shared/lib/packPricing';
 import { Segmented } from '../../components/ui/segmented';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
@@ -253,6 +253,12 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
   const [shelfLife, setShelfLife] = useState(existing?.shelfLifeDays != null ? String(existing.shelfLifeDays) : '');
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+  // The product's saved units (edit mode), kept current by ProductUnitsEditor,
+  // so the below-cost check sees what each unit sells for.
+  const [savedUnits, setSavedUnits] = useState<UnitRow[]>([]);
+  // A below-cost warning the owner has already been shown on Save; the next
+  // Save with the same warning goes ahead.
+  const [belowCostSeen, setBelowCostSeen] = useState<string | null>(null);
 
   // Draft units for ADD mode — created in the same transaction as the
   // product so we don't end up with a product that has no sellable units.
@@ -342,6 +348,37 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
     const each = eachPesewas(s);
     return each == null ? undefined : `= ${formatMoney(each)} each`;
   }
+  // Selling below cost, checked per piece. The cost is read through the
+  // "Prices are for" switch, so a pack's cost typed under "A whole pack" is
+  // divided first and never flagged. Each sellable unit is compared against
+  // what its pieces cost.
+  function belowCostWarning(): string | null {
+    if (cost.trim() === '' || (priceBasis === 'PACK' && !packFactor)) return null;
+    const costEach = eachPesewas(cost);
+    if (costEach == null) return null;
+    const prices: SellingPrice[] = [];
+    for (const [label, s] of [['Walk-in', walkIn], ['Wholesale', wholesale], ['Route', route]] as const) {
+      const each = s.trim() === '' ? null : eachPesewas(s);
+      if (each != null) prices.push({ label, factor: 1, pricePesewas: each });
+    }
+    const units = mode === 'add' ? draftUnits : savedUnits.filter((u) => u.active);
+    for (const u of units) {
+      if (u.isSaleUnit) prices.push({ label: u.unitName, factor: u.conversionFactor, pricePesewas: u.pricePesewas });
+    }
+    const below = pricesBelowCost(costEach, prices);
+    if (below.length === 0) return null;
+    const list = below.map((p) => p.factor > 1
+      ? `${p.label} sells ${p.factor} for ${formatMoney(p.pricePesewas)} (they cost ${formatMoney(costEach * p.factor)})`
+      : `${p.label} sells one for ${formatMoney(p.pricePesewas)}`).join('; ');
+    if (priceBasis === 'PACK') {
+      return `A pack of ${packFactor} at ${cost.trim()} is ${formatMoney(costEach)} a piece, which is more than it sells for: ${list}. `
+        + 'Check the pack\'s cost and how many pieces are in it.';
+    }
+    return `Cost is ${formatMoney(costEach)} a piece, which is more than it sells for: ${list}. `
+      + 'If that is what a whole pack costs, set Prices are for to A whole pack and type the pack\'s prices.';
+  }
+  const belowCost = belowCostWarning();
+
   function removeDraftUnit(idx: number) {
     const removed = draftUnits[idx];
     setDraftUnits(draftUnits.filter((_, i) => i !== idx));
@@ -372,6 +409,12 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
       depositP == null
     ) {
       showModalError('Prices must be valid numbers (e.g. 5.50).');
+      setSubmitting(false);
+      return;
+    }
+    if (belowCost && belowCostSeen !== belowCost) {
+      setBelowCostSeen(belowCost);
+      showModalError('This product would sell below cost (see Pricing). Press Save again to save it anyway.');
       setSubmitting(false);
       return;
     }
@@ -563,6 +606,11 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
             <Input value={route} onChange={(e) => setRoute(e.target.value)} className="font-mono tnum" />
           </Field>
         </div>
+        {belowCost && (
+          <FeedbackBanner tone="warning" className="-mt-2">
+            <strong>Below cost.</strong> {belowCost}
+          </FeedbackBanner>
+        )}
         {mode === 'edit' && (
           <Field label="Change reason">
             <Input value={priceReason} onChange={(e) => setPriceReason(e.target.value)} />
@@ -695,6 +743,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
             initialPrimaryPurchaseUnitId={existing.primaryPurchaseUnitId}
             initialPrimarySaleUnitId={existing.primarySaleUnitId}
             onError={showModalError}
+            onUnitsChange={setSavedUnits}
           />
         )}
         {mode === 'edit' && existing && (
@@ -706,7 +755,9 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
           <Button onClick={onCancel} disabled={submitting}>Cancel</Button>
           <Button variant="primary" onClick={() => void submit()}
             disabled={submitting || !sku.trim() || !name.trim()}>
-            {submitting ? 'Saving…' : (mode === 'add' ? 'Add product' : 'Save changes')}
+            {submitting ? 'Saving…'
+              : belowCost && belowCostSeen === belowCost ? (mode === 'add' ? 'Add anyway' : 'Save anyway')
+              : (mode === 'add' ? 'Add product' : 'Save changes')}
           </Button>
         </footer>
       </DialogContent>
@@ -859,7 +910,7 @@ interface UnitRow {
 }
 
 function ProductUnitsEditor({
-  productId, suggestPrice, initialPrimaryPurchaseUnitId, initialPrimarySaleUnitId, onError,
+  productId, suggestPrice, initialPrimaryPurchaseUnitId, initialPrimarySaleUnitId, onError, onUnitsChange,
 }: {
   productId: string;
   /** Price for a new unit of this many pieces, from the form's walk-in price. */
@@ -867,6 +918,8 @@ function ProductUnitsEditor({
   initialPrimaryPurchaseUnitId: string | null;
   initialPrimarySaleUnitId: string | null;
   onError: (e: string) => void;
+  /** Called with the units each time they are loaded or changed. */
+  onUnitsChange?: (units: UnitRow[]) => void;
 }) {
   const [primarySaved, setPrimarySaved] = useState(false);
   const [units, setUnits] = useState<UnitRow[]>([]);
@@ -925,7 +978,10 @@ function ProductUnitsEditor({
 
   async function refresh() {
     const r = await counter.listProductUnits(productId, false);
-    if (r.success) setUnits(r.data.units as UnitRow[]);
+    if (r.success) {
+      setUnits(r.data.units as UnitRow[]);
+      onUnitsChange?.(r.data.units as UnitRow[]);
+    }
   }
   useEffect(() => { void refresh(); }, [productId]);
 
