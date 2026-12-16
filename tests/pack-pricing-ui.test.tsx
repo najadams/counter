@@ -13,6 +13,8 @@ const counterMock = vi.hoisted(() => ({
   categoryList: vi.fn(),
   addProduct: vi.fn(),
   updateProduct: vi.fn(),
+  listProductUnits: vi.fn(),
+  listPricingTiersForProduct: vi.fn(),
 }));
 vi.mock('../src/renderer/lib/ipc', () => ({ counter: counterMock, isDesktopHost: true }));
 vi.mock('../src/renderer/store/session', () => ({
@@ -121,5 +123,86 @@ describe('Pricing for a whole pack', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add product' }));
     expect(await screen.findByText(/how many pieces are in the pack/)).toBeInTheDocument();
     expect(counterMock.addProduct).not.toHaveBeenCalled();
+  });
+});
+
+// zayn sarakin's coke 1.5Ltr: GH¢125 for a pack of 6 was saved as the cost of
+// one bottle, and every sale showed a loss.
+describe('Selling below cost', () => {
+  async function addPcsUnit(price: string) {
+    type(field('Unit name'), 'PCS');
+    type(field('Factor'), '1');
+    type(field('Price (cedis)'), price);
+    fireEvent.click(screen.getByRole('button', { name: 'Add unit' }));
+  }
+
+  it('warns when a pack cost is typed as one piece, and saves only on a second press', async () => {
+    await openAddForm();
+    type(field('Cost'), '125');
+    type(field('Walk-in'), '128');
+    type(field('Wholesale'), '128');
+    type(field('Route'), '128');
+    expect(screen.queryByText(/Below cost/)).not.toBeInTheDocument();
+    await addPcsUnit('22');
+    expect(screen.getByText(/Cost is 125\.00 a piece/)).toBeInTheDocument();
+    expect(screen.getByText(/set Prices are for to A whole pack/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add product' }));
+    expect(await screen.findByText(/Press Save again/)).toBeInTheDocument();
+    expect(counterMock.addProduct).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add anyway' }));
+    await vi.waitFor(() => expect(counterMock.addProduct).toHaveBeenCalledTimes(1));
+  });
+
+  it('reads the cost through "A whole pack", so the same numbers there are fine', async () => {
+    await openAddForm();
+    fireEvent.click(screen.getByRole('button', { name: 'A whole pack' }));
+    type(field('Pieces in the pack'), '6');
+    type(field('Cost (pack)'), '125');   // 20.83 a bottle
+    type(field('Walk-in (pack)'), '128');
+    type(field('Wholesale (pack)'), '128');
+    type(field('Route (pack)'), '128');
+    await addPcsUnit('22');
+    expect(screen.queryByText(/Below cost/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add product' }));
+    await vi.waitFor(() => expect(counterMock.addProduct).toHaveBeenCalledTimes(1));
+    expect(counterMock.addProduct.mock.calls[0][0]).toMatchObject({ costPricePesewas: 2083 });
+  });
+
+  it('asks to check the pack when the per-piece cost is still above a price', async () => {
+    await openAddForm();
+    fireEvent.click(screen.getByRole('button', { name: 'A whole pack' }));
+    type(field('Pieces in the pack'), '2');
+    type(field('Cost (pack)'), '125');   // 62.50 a bottle
+    type(field('Walk-in (pack)'), '150');
+    await addPcsUnit('22');
+    expect(screen.getByText(/A pack of 2 at 125 is 62\.50 a piece/)).toBeInTheDocument();
+    expect(screen.getByText(/Check the pack's cost/)).toBeInTheDocument();
+  });
+
+  it('checks the units already saved on a product being edited', async () => {
+    counterMock.adminListProducts.mockResolvedValue({ success: true, data: { products: [{
+      id: 'prod-coke', sku: 'COKE-15', barcode: null, name: 'coke 1.5Ltr', category: 'SOFT_DRINK', brand: null,
+      packSizeUnits: 6, unitVolumeMl: 1500, isReturnable: false, bottleDepositPesewas: 0,
+      costPricePesewas: 12500, walkInPricePesewas: 12800, wholesalePricePesewas: 12800, routePricePesewas: 12800,
+      minimumPricePesewas: 0, competitorPricePesewas: null, competitorName: null, competitorCheckedAt: null,
+      reorderThreshold: 0, reorderQuantity: 0, primarySupplierId: null, defaultLeadTimeDays: 7, shelfLifeDays: null,
+      countClass: null, primaryPurchaseUnitId: null, primarySaleUnitId: null, active: true, unitsOnHand: 0,
+      units: [],
+    }] } });
+    counterMock.listPricingTiersForProduct.mockResolvedValue({ success: true, data: { tiers: [] } });
+    counterMock.listProductUnits.mockResolvedValue({ success: true, data: { units: [
+      { id: 'u-pack', unitName: 'PACK', conversionFactor: 6, pricePesewas: 12800, isSaleUnit: true, isPurchaseUnit: true, active: true, notes: null },
+      { id: 'u-pcs', unitName: 'PCS', conversionFactor: 1, pricePesewas: 2200, isSaleUnit: true, isPurchaseUnit: false, active: true, notes: null },
+    ] } });
+    render(<ProductsTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'edit' }));
+    expect(await screen.findByText(/PCS sells one for 22\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/PACK sells 6 for 128\.00 \(they cost 750\.00\)/)).toBeInTheDocument();
+
+    type(field('Cost'), '20.83');
+    expect(screen.queryByText(/Below cost/)).not.toBeInTheDocument();
   });
 });

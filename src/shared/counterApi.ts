@@ -273,6 +273,10 @@ export function createCounterApi(invoke: Invoke) {
       invoke<ipc.DebtSimpleResponse>(ipc.IPC_CHANNELS_S8.DEBT_STATUS_SET, { saleId, status }),
     paymentPromiseUpdate: (promiseId: string, status: ipc.PaymentPromiseStatus, fulfilledPaymentId?: string | null) =>
       invoke<ipc.DebtSimpleResponse>(ipc.IPC_CHANNELS_S8.PAYMENT_PROMISE_UPDATE, { promiseId, status, fulfilledPaymentId }),
+    customerActivityList: () =>
+      invoke<ipc.CustomerActivityList>(ipc.IPC_CHANNELS_S8.CUSTOMER_ACTIVITY_LIST, {}),
+    customerProductInsights: (customerId: string, days: number | null) =>
+      invoke<ipc.CustomerProductInsights>(ipc.IPC_CHANNELS_S8.CUSTOMER_PRODUCT_INSIGHTS, { customerId, days }),
 
     // --- Session 9b: product units UI surface ---
     listProductUnits: (productId: string, activeOnly?: boolean) =>

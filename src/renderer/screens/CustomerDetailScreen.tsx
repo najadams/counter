@@ -14,6 +14,7 @@ import { CustomerEditModal } from '../components/CustomerEditModal';
 import { useSession } from '../store/session';
 import { Button } from '../components/ui/button';
 import { NavTab } from '../components/ui/nav-tab';
+import { CustomerBuysPanel } from '../components/CustomerBuysPanel';
 import { Textarea } from '../components/ui/textarea';
 import { NativeSelect } from '../components/ui/native-select';
 import { Input } from '../components/ui/input';
@@ -57,14 +58,18 @@ interface DebtCollection {
   promises: Array<{ id: string; saleId: string | null; promisedAmountPesewas: number; promiseDueDate: string; status: 'OPEN' | 'KEPT' | 'BROKEN' | 'CANCELLED'; notes: string | null; createdAt: string; updatedAt: string }>;
 }
 
+export type CustomerDetailTab = 'open' | 'history' | 'buys' | 'collection';
+
 export default function CustomerDetailScreen({
-  customerId, onExit, onRecordPayment,
+  customerId, onExit, onRecordPayment, initialTab = 'open',
 }: {
   customerId: string;
+  /** Tab to open on; the Activity view opens on What they buy. */
+  initialTab?: CustomerDetailTab;
   onExit: () => void;
   onRecordPayment: (c: { customerId: string; displayName: string }) => void;
 }) {
-  const [tab, setTab] = useState<'open' | 'history' | 'collection'>('open');
+  const [tab, setTab] = useState<CustomerDetailTab>(initialTab);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [openSales, setOpenSales] = useState<OpenSale[]>([]);
   const [debt, setDebt] = useState<DebtCollection | null>(null);
@@ -217,9 +222,10 @@ export default function CustomerDetailScreen({
           </div>
         </div>
 
-        <div className="flex overflow-x-auto border-b border-border">
+        <div className="flex overflow-x-auto overflow-y-hidden border-b border-border">
           <TabBtn active={tab === 'open'} onClick={() => setTab('open')}>Open sales ({openSales.length})</TabBtn>
           <TabBtn active={tab === 'history'} onClick={() => setTab('history')}>Recent activity</TabBtn>
+          <TabBtn active={tab === 'buys'} onClick={() => setTab('buys')}>What they buy</TabBtn>
           <TabBtn active={tab === 'collection'} onClick={() => setTab('collection')}>Collection</TabBtn>
         </div>
 
@@ -311,6 +317,8 @@ export default function CustomerDetailScreen({
             </div>
           </div>
         )}
+
+        {tab === 'buys' && <CustomerBuysPanel customerId={customerId} />}
 
         {tab === 'collection' && debt && (
           <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-4">

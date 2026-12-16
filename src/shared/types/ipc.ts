@@ -1206,7 +1206,78 @@ export const IPC_CHANNELS_S8 = {
   DEBT_FOLLOWUP_RECORD: 'debt-collection:followup-record',
   DEBT_STATUS_SET: 'debt-collection:status-set',
   PAYMENT_PROMISE_UPDATE: 'debt-collection:promise-update',
+  CUSTOMER_ACTIVITY_LIST: 'customer:activity-list',
+  CUSTOMER_PRODUCT_INSIGHTS: 'customer:product-insights',
 } as const;
+
+// --- Customer insights (customerActivity.ts) ---
+export type ActivityStatus = 'NEW' | 'ACTIVE' | 'SLOWING' | 'GONE_QUIET' | 'LOST' | 'NEVER';
+export type CustomerClass = 'A' | 'B' | 'C';
+
+export interface CustomerActivityRow {
+  id: string;
+  displayName: string;
+  businessName: string | null;
+  phone: string;
+  customerType: string;
+  visits: number;
+  firstPurchaseAt: string | null;
+  lastPurchaseAt: string | null;
+  daysSinceLast: number | null;
+  usualGapDays: number | null;
+  spend30Pesewas: number;
+  spendPrev30Pesewas: number;
+  lifetimeSpendPesewas: number;
+  customerClass: CustomerClass;
+  status: ActivityStatus;
+}
+
+export interface CustomerActivityList {
+  rows: CustomerActivityRow[];
+  counts: Record<ActivityStatus, number>;
+}
+
+export interface CustomerProductRow {
+  productId: string;
+  name: string;
+  sku: string;
+  /** Net canonical units (bottles, pieces). */
+  quantityCanonical: number;
+  /** The same quantity in the product's own units, e.g. "12 CRATE + 4 BOTTLE". */
+  quantityDisplay: string;
+  spendPesewas: number;
+  timesBought: number;
+  lastBoughtAt: string;
+  /** Spend in the period before, of the same length; null for "All". */
+  previousSpendPesewas: number | null;
+}
+
+export interface StoppedProductRow {
+  productId: string;
+  name: string;
+  timesBought: number;
+  lastBoughtAt: string;
+  daysSince: number;
+  lifetimeSpendPesewas: number;
+}
+
+export interface CustomerProductInsights {
+  customerId: string;
+  /** null = all time. */
+  days: number | null;
+  status: ActivityStatus;
+  usualGapDays: number | null;
+  lastPurchaseAt: string | null;
+  visits: number;
+  spendPesewas: number;
+  averagePerVisitPesewas: number;
+  products: CustomerProductRow[];
+  stoppedBuying: StoppedProductRow[];
+  /** The last 12 calendar months, oldest first, YYYY-MM. */
+  monthly: Array<{ month: string; spendPesewas: number }>;
+}
+
+export interface CustomerProductInsightsRequest { customerId: string; /** null or omitted = all time. */ days?: number | null }
 
 export type DebtStatus = 'CURRENT' | 'OVERDUE' | 'PROMISED' | 'RECOVERABLE' | 'DOUBTFUL' | 'DEAD';
 export type DebtContactMethod = 'CALL' | 'WHATSAPP' | 'VISIT' | 'IN_PERSON' | 'SMS' | 'OTHER';
