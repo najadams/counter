@@ -12,6 +12,7 @@ import type { CompanyIntelligenceFeedResponse } from '../../shared/sync.js';
 import { logAudit } from '../db/audit.js';
 import { isLedgerActive, listFinancialAccounts } from './ledger.js';
 import { getConcentrationReport, getDebtMaturity, runDownsideScenario } from './managementReports.js';
+import { classifyActivity, MIN_VISITS_FOR_GAP } from './customerActivity.js';
 
 const SYSTEM_ID = 'sys-system';
 const MODEL_VERSION = '1.0.0';
@@ -229,6 +230,13 @@ const PRIORITY_ORDER = `ORDER BY i.control_override DESC,
   COALESCE(i.due_at, '9999-12-31T23:59:59.999Z') ASC,
   i.confidence_bps DESC, i.detected_at DESC`;
 
+/**
+ * The brief is shown on Home. Customer items (who's gone quiet) stay off it:
+ * customer analytics belong on the Customers page. They remain in the full
+ * Intelligence list.
+ */
+const BRIEF_EXCLUDES = `AND i.category <> 'CUSTOMER'`;
+
 export function getIntelligenceBrief(
   db: DB, actor: IntelligenceActor, deviceId: string, locationId = DEFAULT_LOCATION_ID,
   scope?: IntelligenceScope,
@@ -241,7 +249,7 @@ export function getIntelligenceBrief(
   const scopeClause = scope ? ' AND i.scope = ?' : '';
   const scopeParams: unknown[] = scope ? [scope] : [];
   const rows = db.prepare(`${ITEM_SELECT} WHERE i.location_id = ?
-    AND i.status IN ('OPEN','ACKNOWLEDGED','ASSIGNED') ${clause} ${scopeClause}
+    AND i.status IN ('OPEN','ACKNOWLEDGED','ASSIGNED') ${clause} ${scopeClause} ${BRIEF_EXCLUDES}
     ${PRIORITY_ORDER} LIMIT 3`).all(locationId, ...scopeParams, now) as IntelligenceRow[];
   const summary = db.prepare(`SELECT
       COUNT(*) AS openCount,
@@ -250,7 +258,7 @@ export function getIntelligenceBrief(
       COALESCE(SUM(cedi_impact_pesewas), 0) AS totalExposurePesewas,
       MAX(source_data_through) AS sourceDataThrough
     FROM intelligence_items i WHERE location_id = ?
-      AND status IN ('OPEN','ACKNOWLEDGED','ASSIGNED') ${clause} ${scopeClause}`)
+      AND status IN ('OPEN','ACKNOWLEDGED','ASSIGNED') ${clause} ${scopeClause} ${BRIEF_EXCLUDES}`)
     .get(locationId, ...scopeParams) as { openCount: number; criticalCount: number; highCount: number; totalExposurePesewas: number; sourceDataThrough: string | null };
   const run = db.prepare(`SELECT completed_at AS completedAt FROM intelligence_runs
     WHERE location_id = ? AND status = 'SUCCESS' ORDER BY completed_at DESC LIMIT 1`)
@@ -729,12 +737,13 @@ function creditCandidates(db: DB, locationId: string, now: string): Intelligence
       (SELECT COUNT(*) FROM customer_payment_promises cpp WHERE cpp.customer_id = c.id AND cpp.status = 'BROKEN') AS brokenPromises,
       (SELECT MAX(created_at) FROM customer_debt_followups f WHERE f.customer_id = c.id) AS lastFollowup,
       COUNT(DISTINCT CASE WHEN s.voided = 0 THEN s.id END) AS purchaseCount,
+      COUNT(DISTINCT CASE WHEN s.voided = 0 THEN substr(s.created_at, 1, 10) END) AS visitDays,
       MIN(CASE WHEN s.voided = 0 THEN s.created_at END) AS firstPurchase,
       MAX(CASE WHEN s.voided = 0 THEN s.created_at END) AS lastPurchase,
       COALESCE(SUM(CASE WHEN s.voided = 0 THEN s.total_pesewas ELSE 0 END), 0) AS lifetimeValue
     FROM customers c LEFT JOIN sales s ON s.customer_id = c.id
     WHERE c.deleted_at IS NULL GROUP BY c.id`)
-    .all() as Array<{ id: string; name: string; balance: number; creditLimit: number; oldestDue: string | null; brokenPromises: number; lastFollowup: string | null; purchaseCount: number; firstPurchase: string | null; lastPurchase: string | null; lifetimeValue: number }>;
+    .all() as Array<{ id: string; name: string; balance: number; creditLimit: number; oldestDue: string | null; brokenPromises: number; lastFollowup: string | null; purchaseCount: number; visitDays: number; firstPurchase: string | null; lastPurchase: string | null; lifetimeValue: number }>;
   const grandValue = rows.reduce((sum, row) => sum + row.lifetimeValue, 0);
   let cumulative = 0;
   const ranked = [...rows].sort((a, b) => b.lifetimeValue - a.lifetimeValue);
@@ -773,10 +782,15 @@ function creditCandidates(db: DB, locationId: string, now: string): Intelligence
   for (const row of ranked) {
     const prior = cumulative; cumulative += row.lifetimeValue;
     const abc = grandValue <= 0 ? 'C' : prior < grandValue * 0.8 ? 'A' : prior < grandValue * 0.95 ? 'B' : 'C';
-    if (abc === 'C' || row.purchaseCount < 3 || !row.firstPurchase || !row.lastPurchase) continue;
-    const interval = Math.max(1, daysBetween(row.firstPurchase, row.lastPurchase) / (row.purchaseCount - 1));
-    const inactive = daysBetween(row.lastPurchase, now);
-    if (inactive < 14 || inactive <= interval * 1.5) continue;
+    if (abc === 'C' || row.visitDays < MIN_VISITS_FOR_GAP || !row.firstPurchase || !row.lastPurchase) continue;
+    // Same judgment as the Customers page's Activity view (customerActivity.ts).
+    const verdict = classifyActivity({
+      visits: row.visitDays, firstPurchase: row.firstPurchase, lastPurchase: row.lastPurchase,
+      spend30: 0, spendPrev30: 0,
+    }, new Date(now));
+    if (verdict.status !== 'GONE_QUIET' && verdict.status !== 'LOST') continue;
+    const interval = verdict.usualGapDays ?? 1;
+    const inactive = verdict.daysSinceLast ?? 0;
     out.push({
       fingerprint: `customer-winback:${row.id}`, family: 'CREDIT', locationId, modelKey: 'customer-winback',
       category: 'CUSTOMER', audience: 'OWNER', severity: abc === 'A' ? 'MEDIUM' : 'LOW',

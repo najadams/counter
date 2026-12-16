@@ -11,6 +11,9 @@ import { CustomerCreateModal } from '../components/CustomerCreateModal';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { Segmented } from '../components/ui/segmented';
+import { CustomerActivityView } from '../components/CustomerActivityView';
+import type { CustomerDetailTab } from './CustomerDetailScreen';
 
 interface Row {
   id: string; displayName: string; businessName: string | null; phone: string; customerType: string;
@@ -33,6 +36,8 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
   const [includeBlocked, setIncludeBlocked] = useState(false);
   const [includeZero, setIncludeZero] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<CustomerDetailTab>('open');
+  const [view, setView] = useState<'owes' | 'activity'>('owes');
   const [showPay, setShowPay] = useState<{ customerId: string; displayName: string } | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
@@ -65,10 +70,16 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
     return (
       <CustomerDetailScreen
         customerId={selectedCustomer}
+        initialTab={detailTab}
         onExit={() => { setSelectedCustomer(null); void refresh(); }}
         onRecordPayment={(c) => setShowPay(c)}
       />
     );
+  }
+
+  function openCustomer(id: string, tab: CustomerDetailTab) {
+    setDetailTab(tab);
+    setSelectedCustomer(id);
   }
 
   const visible = rows.filter((r) =>
@@ -79,10 +90,11 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle="customers — credit" onBack={onExit} />
+      <AppHeader subtitle={view === 'owes' ? 'customers — credit' : 'customers — activity'} onBack={onExit} />
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-12 py-6 flex flex-col gap-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Open balances</h2>
+        <div className="flex items-center justify-between gap-3">
+          <Segmented label="Customers view" value={view} onChange={setView}
+            options={[{ value: 'owes', label: 'Who owes' }, { value: 'activity', label: 'Activity' }]} />
           <div className="flex items-center gap-3">
             <Button variant="primary"
               onClick={() => setShowAdd(true)}>
@@ -92,7 +104,9 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
           </div>
         </div>
 
-        {aging && (
+        {view === 'activity' && <CustomerActivityView onOpenCustomer={(id) => openCustomer(id, 'buys')} />}
+
+        {view === 'owes' && aging && (
           <div className="grid grid-cols-5 gap-3">
             <KPI label="0–30 days" value={formatMoney(aging.bucket0_30)} tone="ok"
               onClick={() => setBucket(bucket === 'bucket0_30' ? null : 'bucket0_30')}
@@ -110,6 +124,7 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
           </div>
         )}
 
+        {view === 'owes' && (<>
         <div className="flex items-center gap-3">
           <Input className="flex-1" value={filter} onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter by customer, company, or phone…" />
@@ -150,10 +165,10 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
                   : 'text-text-primary';
                 return (
                   <TableRow key={r.id} className="cursor-pointer"
-                      onClick={() => setSelectedCustomer(r.id)}
+                      onClick={() => openCustomer(r.id, 'open')}
                       title="Open customer details (open sales, recent sales, receipts)">
                     <TableCell className="px-4 py-3">
-                      <button onClick={(e) => { e.stopPropagation(); setSelectedCustomer(r.id); }}
+                      <button onClick={(e) => { e.stopPropagation(); openCustomer(r.id, 'open'); }}
                         className="text-left text-accent hover:underline font-medium">
                         {r.displayName}
                         {r.needsReconcile && <span className="ml-2 text-warning text-xs">drift</span>}
@@ -188,6 +203,7 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
             </TableBody>
           </Table>
         </div>
+        </>)}
       </main>
 
       {showPay && (

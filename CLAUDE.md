@@ -1264,3 +1264,36 @@ products do), the Friendly pictures are still bottles and crates, and the
 walk-in / wholesale / route price names are fixed.
 
 Verify with `npx vitest --run tests/businessProfile.test.ts tests/friendly-ui.test.tsx tests/productsAdmin.test.ts`.
+
+## 20. Customer activity and what each customer buys
+
+Customer analytics live on the Customers page and the customer's own page,
+**never on Home** (the owner's rule).
+
+**Customers → Activity** (beside *Who owes*) sorts every customer by how they buy
+(`src/main/services/customerActivity.ts`, over `customer:activity-list`). Each is
+judged against their own rhythm, where a visit is a day with a sale:
+
+| Status | Rule |
+|---|---|
+| New | under 3 visits, the first within 30 days |
+| Gone quiet | no visit for max(14, 1.5 × usual gap) days; 30 without a usual gap |
+| Lost | no visit for max(90, 4 × usual gap) days; 90 without |
+| Slowing | still visiting, but the last 30 days' spend is under half the 30 before |
+| Active / Never bought | the rest |
+
+The usual gap needs 3 visits. Spend is net of customer returns (dated the day of
+the return) and leaves voided sales out. It opens on *Gone quiet*, biggest
+lifetime spenders first.
+
+**A customer → What they buy** (`customer:product-insights`, period 30 / 90 days,
+1 year or all) shows each product in its own units ("2 CRATE + 4 UNIT"), spend
+against the period before, products the customer **stopped buying** (bought on
+3+ days, none for max(21, 2 × usual gap) days before their own last visit), and
+spend by month.
+
+The intelligence *customer winback* item uses the same `classifyActivity()`, and
+the Home brief (`getIntelligenceBrief`) leaves `CUSTOMER` items out; they stay in
+the full Intelligence screen.
+
+Verify with `npx vitest --run tests/customerActivity.test.ts tests/customer-insights-ui.test.tsx tests/intelligence.test.ts`.

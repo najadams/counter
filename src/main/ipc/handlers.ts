@@ -1269,7 +1269,9 @@ import {
   type DebtFollowupRecordRequest, type DebtFollowupRecordResponse,
   type DebtSimpleResponse, type DebtStatusSetRequest,
   type PaymentPromiseUpdateRequest,
+  type CustomerActivityList, type CustomerProductInsights, type CustomerProductInsightsRequest,
 } from '../../shared/types/ipc.js';
+import { getCustomerProductInsights, listCustomerActivity } from '../services/customerActivity.js';
 import {
   getAgingSummary, getCustomerOverview, listCustomersByOutstanding,
   listOpenSalesForCustomer, recordCustomerPayment, reconcileCustomerBalance,
@@ -1327,6 +1329,18 @@ export function registerSession8Handlers(
         });
       },
       IPC_CHANNELS_S8.CUSTOMER_RECONCILE,
+    ),
+  );
+  ipcMain.handle(IPC_CHANNELS_S8.CUSTOMER_ACTIVITY_LIST,
+    wrap<unknown, CustomerActivityList>(
+      () => { requireWorker(); return listCustomerActivity(db); },
+      IPC_CHANNELS_S8.CUSTOMER_ACTIVITY_LIST,
+    ),
+  );
+  ipcMain.handle(IPC_CHANNELS_S8.CUSTOMER_PRODUCT_INSIGHTS,
+    wrap<CustomerProductInsightsRequest, CustomerProductInsights>(
+      (req) => { requireWorker(); return getCustomerProductInsights(db, req.customerId, { days: req.days ?? null }); },
+      IPC_CHANNELS_S8.CUSTOMER_PRODUCT_INSIGHTS,
     ),
   );
   ipcMain.handle(IPC_CHANNELS_S8.DEBT_COLLECTION_GET,
