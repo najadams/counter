@@ -1277,6 +1277,9 @@ import {
   type DebtSimpleResponse, type DebtStatusSetRequest,
   type PaymentPromiseUpdateRequest,
   type CustomerActivityList, type CustomerProductInsights, type CustomerProductInsightsRequest,
+  type DebtChaseList, type DebtReminderRequest, type DebtReminderPreview,
+  type DebtReminderSendRequest, type DebtReminderSendResponse,
+  type DebtReminderTemplateResponse, type DebtReminderTemplateSetRequest,
 } from '../../shared/types/ipc.js';
 import { getCustomerProductInsights, listCustomerActivity } from '../services/customerActivity.js';
 import {
@@ -1284,15 +1287,19 @@ import {
   listOpenSalesForCustomer, recordCustomerPayment, reconcileCustomerBalance,
 } from '../services/customerCredit.js';
 import {
-  getCustomerDebtCollection, listDebtCollectionQueue, recordDebtFollowUp,
-  setSaleDebtStatus, updatePaymentPromiseStatus,
+  buildReminder, DEFAULT_REMINDER_TEMPLATE, getCustomerDebtCollection, getReminderTemplate,
+  listDebtChaseList, listDebtCollectionQueue, recordDebtFollowUp, recordReminderSent,
+  setReminderTemplate, setSaleDebtStatus, updatePaymentPromiseStatus,
 } from '../services/debtCollection.js';
 
 export function registerSession8Handlers(
   ipcMain: IpcRegistrar,
   db: import('better-sqlite3').Database,
   deviceId: string,
+  host: { openExternal?: (url: string) => Promise<void> } = {},
 ): void {
+  // Reminder links open on the shop PC only; a phone on the LAN opens its own.
+  const onShopPc = () => !requestSession.getStore() && !!host.openExternal;
   ipcMain.handle(IPC_CHANNELS_S8.CUSTOMER_OVERVIEW,
     wrap<CustomerOverviewRequest, CustomerOverviewResponse>(
       (req) => { requireWorker(); return getCustomerOverview(db, req.customerId); },
@@ -1392,6 +1399,55 @@ export function registerSession8Handlers(
         return { ok: true };
       },
       IPC_CHANNELS_S8.PAYMENT_PROMISE_UPDATE,
+    ),
+  );
+  ipcMain.handle(IPC_CHANNELS_S8.DEBT_CHASE_LIST,
+    wrap<unknown, DebtChaseList>(
+      () => { requireWorker(); return listDebtChaseList(db, currentDeviceId(deviceId)); },
+      IPC_CHANNELS_S8.DEBT_CHASE_LIST,
+    ),
+  );
+  ipcMain.handle(IPC_CHANNELS_S8.DEBT_REMINDER_PREVIEW,
+    wrap<DebtReminderRequest, DebtReminderPreview>(
+      (req) => {
+        requireWorker();
+        const { payBy: _payBy, ...preview } = buildReminder(db, req.customerId);
+        return { ...preview, canOpenOnHost: onShopPc() };
+      },
+      IPC_CHANNELS_S8.DEBT_REMINDER_PREVIEW,
+    ),
+  );
+  ipcMain.handle(IPC_CHANNELS_S8.DEBT_REMINDER_SEND,
+    wrap<DebtReminderSendRequest, DebtReminderSendResponse>(
+      async (req) => {
+        const w = requireWorker();
+        const sent = recordReminderSent(db, {
+          customerId: req.customerId, channel: req.channel, workerId: w.workerId, deviceId: currentDeviceId(deviceId),
+        });
+        // The URL is built in main from the customer's stored number: only wa.me or sms: ever opens.
+        const opened = onShopPc();
+        if (opened) await host.openExternal!(sent.url);
+        return { followupId: sent.followupId, opened, nextFollowUpAt: sent.nextFollowUpAt };
+      },
+      IPC_CHANNELS_S8.DEBT_REMINDER_SEND,
+    ),
+  );
+  ipcMain.handle(IPC_CHANNELS_S8.DEBT_REMINDER_TEMPLATE_GET,
+    wrap<unknown, DebtReminderTemplateResponse>(
+      () => { requireWorker(); return { template: getReminderTemplate(db), defaultTemplate: DEFAULT_REMINDER_TEMPLATE }; },
+      IPC_CHANNELS_S8.DEBT_REMINDER_TEMPLATE_GET,
+    ),
+  );
+  ipcMain.handle(IPC_CHANNELS_S8.DEBT_REMINDER_TEMPLATE_SET,
+    wrap<DebtReminderTemplateSetRequest, DebtReminderTemplateResponse>(
+      (req) => {
+        const w = requireOwnerOrFounder('change the reminder message');
+        const template = setReminderTemplate(db, {
+          template: req?.template ?? null, workerId: w.workerId, deviceId: currentDeviceId(deviceId),
+        });
+        return { template, defaultTemplate: DEFAULT_REMINDER_TEMPLATE };
+      },
+      IPC_CHANNELS_S8.DEBT_REMINDER_TEMPLATE_SET,
     ),
   );
 }

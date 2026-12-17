@@ -267,6 +267,16 @@ export function createCounterApi(invoke: Invoke) {
       invoke<ipc.DebtCollectionGetResponse>(ipc.IPC_CHANNELS_S8.DEBT_COLLECTION_GET, { customerId }),
     debtCollectionQueue: (req: ipc.DebtCollectionQueueRequest = {}) =>
       invoke<ipc.DebtCollectionQueueResponse>(ipc.IPC_CHANNELS_S8.DEBT_COLLECTION_QUEUE, req),
+    debtChaseList: () =>
+      invoke<ipc.DebtChaseList>(ipc.IPC_CHANNELS_S8.DEBT_CHASE_LIST, {}),
+    debtReminderPreview: (customerId: string) =>
+      invoke<ipc.DebtReminderPreview>(ipc.IPC_CHANNELS_S8.DEBT_REMINDER_PREVIEW, { customerId }),
+    debtReminderSend: (customerId: string, channel: ipc.DebtReminderChannel) =>
+      invoke<ipc.DebtReminderSendResponse>(ipc.IPC_CHANNELS_S8.DEBT_REMINDER_SEND, { customerId, channel }),
+    debtReminderTemplateGet: () =>
+      invoke<ipc.DebtReminderTemplateResponse>(ipc.IPC_CHANNELS_S8.DEBT_REMINDER_TEMPLATE_GET, {}),
+    debtReminderTemplateSet: (template: string | null) =>
+      invoke<ipc.DebtReminderTemplateResponse>(ipc.IPC_CHANNELS_S8.DEBT_REMINDER_TEMPLATE_SET, { template }),
     debtFollowupRecord: (req: ipc.DebtFollowupRecordRequest) =>
       invoke<ipc.DebtFollowupRecordResponse>(ipc.IPC_CHANNELS_S8.DEBT_FOLLOWUP_RECORD, req),
     debtStatusSet: (saleId: string, status: ipc.DebtStatus) =>

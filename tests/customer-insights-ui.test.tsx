@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   customerProductInsights: vi.fn(),
   listCustomersByOutstanding: vi.fn(),
   customerAgingSummary: vi.fn(),
+  debtChaseList: vi.fn(),
 }));
 
 vi.mock('../src/renderer/lib/ipc', () => ({ counter: api }));
@@ -60,6 +61,7 @@ beforeEach(() => {
   api.customerActivityList.mockResolvedValue({ success: true, data: list });
   api.customerProductInsights.mockResolvedValue({ success: true, data: insights });
   api.listCustomersByOutstanding.mockResolvedValue({ success: true, data: { customers: [] } });
+  api.debtChaseList.mockResolvedValue({ success: true, data: { rows: [], counts: { chaseToday: 0, chaseTodayPesewas: 0, promisesDueToday: 0, overdue: 0, promised: 0, owing: 0 } } });
   api.customerAgingSummary.mockResolvedValue({
     success: true,
     data: { bucket0_30: 0, bucket31_60: 0, bucket61_90: 0, bucket90_plus: 0, total: 0, blockedCount: 0, needsReviewCount: 0 },

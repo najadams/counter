@@ -204,6 +204,15 @@ app.whenReady().then(async () => {
     log.error('[main] reconcile failed (non-fatal):', err);
   }
 
+  // Payment promises past their date are broken; their sales show overdue again.
+  try {
+    const { expireBrokenPromises } = await import('./services/debtPromises.js');
+    const broken = expireBrokenPromises(db, deviceId);
+    if (broken.length) log.info(`[debt] ${broken.length} payment promise(s) marked broken`);
+  } catch (err) {
+    log.error('[debt] promise expiry failed (non-fatal):', err);
+  }
+
   // Build the persisted daily brief before the renderer mounts. Failures are
   // advisory-only and must never prevent the till from starting.
   try {
@@ -224,7 +233,7 @@ app.whenReady().then(async () => {
   handlers.registerSession5Handlers(registry, db, deviceId);
   handlers.registerSession6Handlers(registry, db, deviceId);
   handlers.registerSession7Handlers(registry, db, deviceId);
-  handlers.registerSession8Handlers(registry, db, deviceId);
+  handlers.registerSession8Handlers(registry, db, deviceId, { openExternal: (url) => shell.openExternal(url) });
   handlers.registerSession9Handlers(registry, db, deviceId);
   handlers.registerSession11Handlers(registry, db, deviceId);
   handlers.registerSession11SuppliersHandlers(registry, db, deviceId);

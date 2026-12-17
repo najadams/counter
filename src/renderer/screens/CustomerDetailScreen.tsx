@@ -8,16 +8,16 @@ import { PriceOverridesModal } from '../components/PriceOverridesModal';
 import { CustomerReturnModal } from '../components/CustomerReturnModal';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
 import type { SaleReceipt } from '../../shared/lib/receipt';
-import { formatMoney, formatMoneyWithCurrency, parseCedisToPesewas } from '../../shared/lib/money';
+import { formatMoney, formatMoneyWithCurrency } from '../../shared/lib/money';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { CustomerEditModal } from '../components/CustomerEditModal';
 import { useSession } from '../store/session';
 import { Button } from '../components/ui/button';
 import { NavTab } from '../components/ui/nav-tab';
 import { CustomerBuysPanel } from '../components/CustomerBuysPanel';
-import { Textarea } from '../components/ui/textarea';
+import { DebtFollowUpForm } from '../components/DebtFollowUpForm';
+import { DebtReminderDialog } from '../components/DebtReminderDialog';
 import { NativeSelect } from '../components/ui/native-select';
-import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 
 interface Overview {
@@ -79,6 +79,7 @@ export default function CustomerDetailScreen({
   const [showOverrides, setShowOverrides] = useState(false);
   const [showReturn, setShowReturn] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [showRemind, setShowRemind] = useState(false);
   const [receiptDetail, setReceiptDetail] = useState<{ receipt: SaleReceipt; amountOutstandingPesewas: number | null; amountPaidPesewas: number } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
   const workerRole = useSession((state) => state.workerRole);
@@ -383,7 +384,12 @@ export default function CustomerDetailScreen({
             </div>
 
             <div className="flex flex-col gap-4">
-              <FollowUpForm
+              {debt.totalOutstandingPesewas > 0 && (
+                <Button variant="secondary" onClick={() => setShowRemind(true)}>
+                  Send a reminder (WhatsApp or SMS)
+                </Button>
+              )}
+              <DebtFollowUpForm
                 sales={debt.openSales}
                 onSubmit={async (payload) => {
                   setActionError(null);
@@ -479,6 +485,15 @@ export default function CustomerDetailScreen({
           }}
         />
       )}
+      {showRemind && (
+        <DebtReminderDialog customerId={customerId} onClose={() => setShowRemind(false)}
+          onSent={(m) => {
+            setShowRemind(false);
+            setInfo(m);
+            setTimeout(() => setInfo(null), 5000);
+            void refresh();
+          }} />
+      )}
       {receiptDetail && (
         <ReceiptPrintModal
           receipt={receiptDetail.receipt}
@@ -493,102 +508,4 @@ export default function CustomerDetailScreen({
 
 function TabBtn({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return <NavTab active={active} onClick={onClick}>{children}</NavTab>;
-}
-
-function FollowUpForm({
-  sales,
-  onSubmit,
-}: {
-  sales: DebtCollection['openSales'];
-  onSubmit: (payload: {
-    saleId: string | null;
-    contactMethod: ContactMethod;
-    outcome: FollowupOutcome;
-    notes: string | null;
-    nextFollowUpAt: string | null;
-    promisedAmountPesewas?: number | null;
-    promiseDueDate?: string | null;
-  }) => Promise<void>;
-}) {
-  const [saleId, setSaleId] = useState<string>('');
-  const [contactMethod, setContactMethod] = useState<ContactMethod>('CALL');
-  const [outcome, setOutcome] = useState<FollowupOutcome>('REMINDER_SENT');
-  const [notes, setNotes] = useState('');
-  const [nextFollowUpAt, setNextFollowUpAt] = useState('');
-  const [promisedAmount, setPromisedAmount] = useState('');
-  const [promiseDueDate, setPromiseDueDate] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  async function submit() {
-    setLocalError(null);
-    const payload: Parameters<typeof onSubmit>[0] = {
-      saleId: saleId || null,
-      contactMethod,
-      outcome,
-      notes: notes.trim() || null,
-      nextFollowUpAt: nextFollowUpAt || null,
-    };
-    if (outcome === 'PROMISED_TO_PAY') {
-      const amount = parseCedisToPesewas(promisedAmount);
-      if (amount == null || amount <= 0) { setLocalError('Promise amount must be positive.'); return; }
-      if (!promiseDueDate) { setLocalError('Promise due date is required.'); return; }
-      payload.promisedAmountPesewas = amount;
-      payload.promiseDueDate = promiseDueDate;
-    }
-    setSubmitting(true);
-    await onSubmit(payload);
-    setSubmitting(false);
-    setNotes('');
-    setNextFollowUpAt('');
-    setPromisedAmount('');
-    setPromiseDueDate('');
-  }
-
-  return (
-    <div className="panel p-4 flex flex-col gap-3">
-      <div className="text-text-secondary uppercase tracking-wider text-xs">Record follow-up</div>
-      <NativeSelect value={saleId} onChange={(e) => setSaleId(e.target.value)}>
-        <option value="">Customer-level note</option>
-        {sales.map((s) => (
-          <option key={s.saleId} value={s.saleId}>
-            #{s.saleId.slice(-6)} · {formatMoney(s.outstandingPesewas)} open
-          </option>
-        ))}
-      </NativeSelect>
-      <div className="grid grid-cols-2 gap-2">
-        <NativeSelect value={contactMethod} onChange={(e) => setContactMethod(e.target.value as ContactMethod)}>
-          {(['CALL', 'WHATSAPP', 'VISIT', 'IN_PERSON', 'SMS', 'OTHER'] as ContactMethod[]).map((m) => (
-            <option key={m} value={m}>{m}</option>
-          ))}
-        </NativeSelect>
-        <NativeSelect value={outcome} onChange={(e) => setOutcome(e.target.value as FollowupOutcome)}>
-          {(['REMINDER_SENT', 'PROMISED_TO_PAY', 'PART_PAID', 'NO_ANSWER', 'DISPUTED', 'REFUSED', 'OTHER'] as FollowupOutcome[]).map((o) => (
-            <option key={o} value={o}>{o}</option>
-          ))}
-        </NativeSelect>
-      </div>
-      <Textarea className="min-h-20"
-        value={notes}
-        onChange={(e) => setNotes(e.target.value)}
-        placeholder="Notes" />
-      <label className="text-text-secondary text-xs uppercase tracking-wider">Next follow-up</label>
-      <Input type="date" value={nextFollowUpAt} onChange={(e) => setNextFollowUpAt(e.target.value)} />
-      {outcome === 'PROMISED_TO_PAY' && (
-        <div className="grid grid-cols-2 gap-2">
-          <Input className="font-mono tnum"
-            value={promisedAmount}
-            onChange={(e) => setPromisedAmount(e.target.value)}
-            placeholder="Promise amount" />
-          <Input type="date" value={promiseDueDate} onChange={(e) => setPromiseDueDate(e.target.value)} />
-        </div>
-      )}
-      {localError && <div className="text-danger text-sm">{localError}</div>}
-      <Button variant="primary"
-        onClick={() => void submit()}
-        disabled={submitting}>
-        {submitting ? 'Recording…' : 'Record follow-up'}
-      </Button>
-    </div>
-  );
 }

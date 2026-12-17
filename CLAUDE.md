@@ -1310,3 +1310,56 @@ the Home brief (`getIntelligenceBrief`) leaves `CUSTOMER` items out; they stay i
 the full Intelligence screen.
 
 Verify with `npx vitest --run tests/customerActivity.test.ts tests/customer-insights-ui.test.tsx tests/intelligence.test.ts`.
+
+## 21. Money owed to us — who to chase, reminders, promises
+
+Credit limits, due dates, debt statuses, follow-ups and payment promises came with
+migration 0040 (`debtCollection.ts`, the customer's **Collection** tab). This adds
+the daily routine on top. The plan, with what is still open, is
+`docs/plan-debt-collection.md`.
+
+**Customers → To chase** (`DebtChaseView.tsx`, a view beside *Who
+owes* and *Activity*) lists everyone who owes, one row per customer
+(`listDebtChaseList`, IPC `debt-collection:chase-list`). Filters: *To chase today*
+(default), *All overdue*, *Promised to pay*, *Everyone who owes*. Each row:
+**Remind**, **Log a call**, **Take payment**; the row opens the customer's
+Collection tab. *Who owes* shows one line above its list when anyone needs
+chasing (*"3 customers to chase today · GHS … · 1 promise due today"*). Nothing
+goes on Home (§20).
+
+Why a customer is on today's list (`chaseReason`, in this order): a promise due
+today; their **latest** follow-up's next date has come; or they're overdue with
+nothing pending. Contacting them today, or an open promise / next follow-up in the
+future, moves them to *Waiting*. Not overdue and nothing due → *Not due yet*.
+
+**Promises settle themselves** (`src/main/services/debtPromises.ts`):
+
+- A payment (`recordCustomerPayment`, same transaction) marks an OPEN promise
+  **KEPT** once payments since it was made reach the promised amount, or the
+  customer owes nothing. A part payment leaves it open. Audited
+  `PAYMENT_PROMISE_KEPT`.
+- An OPEN promise past its date is **BROKEN** at boot and whenever the chase list
+  loads (`expireBrokenPromises`, SYSTEM worker, audited `PAYMENT_PROMISE_BROKEN`).
+- Either way, a sale left PROMISED goes back to CURRENT (so it shows overdue)
+  unless another open promise still covers it.
+
+**Reminders** (`DebtReminderDialog.tsx`). Counter sends nothing itself: no gateway,
+no cost, no customer numbers to a third party. Remind shows the message, then
+opens WhatsApp (`https://wa.me/233…?text=`) or the SMS app (`sms:+233…?body=`)
+for the worker to press send. Main builds both links from the customer's stored
+number. On the shop PC main opens it (`debt-collection:reminder-send`, only when
+there is no LAN request session — the same rule as the download page); on a LAN
+phone the dialog shows real links the phone's browser follows. Either way it
+records a follow-up (`WHATSAPP`/`SMS`, `REMINDER_SENT`, the message as the note,
+next follow-up in 3 days). The message asks to pay by the open promise's date,
+otherwise in 3 days.
+
+The wording is the shop's: Settings → **Payments → Reminder message**
+(OWNER/FOUNDER, `device_config.debt_reminder_template`, audited
+`DEBT_REMINDER_TEMPLATE_CHANGED`), filling `{name} {shop} {owed} {overdue} {date}`.
+It says GHS, not the cedi sign, which would push an SMS into a shorter encoding.
+
+Not done: follow-ups and promises don't sync to the central store (plan step 5),
+and the credit limit at the till is still a hard refusal (deliberately).
+
+Verify with `npx vitest --run tests/debtPromises.test.ts tests/debt-collection-ui.test.tsx tests/debtCollection.test.ts tests/customerCredit.test.ts`.

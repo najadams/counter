@@ -8,6 +8,8 @@ import type { ManagementKeptAndFree } from '../src/shared/types/ipc';
 const api = vi.hoisted(() => ({
   paymentSettingsGet: vi.fn(),
   paymentSettingsSet: vi.fn(),
+  debtReminderTemplateGet: vi.fn(),
+  debtReminderTemplateSet: vi.fn(),
 }));
 
 vi.mock('../src/renderer/lib/ipc', () => ({ counter: api }));
@@ -38,6 +40,7 @@ function keptAndFree(overrides: Partial<ManagementKeptAndFree> = {}): Management
 beforeEach(() => {
   vi.clearAllMocks();
   api.paymentSettingsGet.mockResolvedValue({ success: true, data: { bankInUse: true } });
+  api.debtReminderTemplateGet.mockResolvedValue({ success: true, data: { template: 'Hello {name}', defaultTemplate: 'Hello {name}' } });
   usePaymentSettings.setState({ bankInUse: true, loaded: false });
   useSession.setState({ workerId: 'owner-1', workerName: 'Ama Owner', workerRole: 'OWNER' });
 });

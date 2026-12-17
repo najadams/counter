@@ -8,6 +8,11 @@ import type { Database as DB } from 'better-sqlite3';
 import { v4 as uuidv4 } from 'uuid';
 import { logAudit } from '../db/audit.js';
 import { creditPrincipalExpr, type DebtStatus } from './customerCredit.js';
+import type {
+  DebtChaseList, DebtChaseReason, DebtChaseRow, DebtReminderChannel, DebtReminderPreview,
+} from '../../shared/types/ipc.js';
+import { formatMoney } from '../../shared/lib/money.js';
+import { expireBrokenPromises } from './debtPromises.js';
 
 const DEBT_STATUSES = new Set<DebtStatus>([
   'CURRENT', 'OVERDUE', 'PROMISED', 'RECOVERABLE', 'DOUBTFUL', 'DEAD',
@@ -462,4 +467,247 @@ export function updatePaymentPromiseStatus(
     afterValue: { status: input.status, fulfilledPaymentId: input.fulfilledPaymentId ?? null },
     deviceId: input.deviceId,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Money owed to us: who to chase today (grouped by customer), and reminders.
+// ---------------------------------------------------------------------------
+
+const STATUS_SEVERITY: Record<DebtStatus, number> = {
+  CURRENT: 0, PROMISED: 1, OVERDUE: 2, RECOVERABLE: 3, DOUBTFUL: 4, DEAD: 5,
+};
+const REASON_ORDER: Record<DebtChaseReason, number> = {
+  PROMISE_DUE: 0, FOLLOW_UP_DUE: 1, OVERDUE: 2, WAITING: 3, NOT_DUE: 4,
+};
+
+/** Why this customer is or isn't on today's list. Pure, so the rules are tested directly. */
+export function chaseReason(
+  input: {
+    oldestDaysOverdue: number | null;
+    promiseDueDate: string | null;
+    nextFollowUpAt: string | null;
+    lastFollowUpAt: string | null;
+  },
+  today: string,
+): DebtChaseReason {
+  if (input.promiseDueDate && input.promiseDueDate <= today) return 'PROMISE_DUE';
+  const contactedToday = !!input.lastFollowUpAt && input.lastFollowUpAt.slice(0, 10) === today;
+  if (contactedToday) return input.oldestDaysOverdue !== null ? 'WAITING' : 'NOT_DUE';
+  if (input.nextFollowUpAt && input.nextFollowUpAt <= today) return 'FOLLOW_UP_DUE';
+  if (input.oldestDaysOverdue === null) return 'NOT_DUE';
+  const snoozed = (!!input.promiseDueDate && input.promiseDueDate > today)
+    || (!!input.nextFollowUpAt && input.nextFollowUpAt > today);
+  return snoozed ? 'WAITING' : 'OVERDUE';
+}
+
+/**
+ * Everyone who owes, one row per customer, sorted the way they should be
+ * chased: promises due today, follow-ups due, then the oldest overdue, then
+ * the biggest amounts. Expires broken promises first so the list is honest.
+ */
+export function listDebtChaseList(db: DB, deviceId: string, now = new Date()): DebtChaseList {
+  expireBrokenPromises(db, deviceId, now);
+  const today = todayISO(now);
+  const sales = openDebtSales(db, undefined, now);
+
+  const byCustomer = new Map<string, DebtCollectionSale[]>();
+  for (const s of sales) {
+    const list = byCustomer.get(s.customerId);
+    if (list) list.push(s); else byCustomer.set(s.customerId, [s]);
+  }
+  const ids = [...byCustomer.keys()];
+  if (ids.length === 0) {
+    return { rows: [], counts: { chaseToday: 0, chaseTodayPesewas: 0, promisesDueToday: 0, overdue: 0, promised: 0, owing: 0 } };
+  }
+
+  const placeholders = ids.map(() => '?').join(',');
+  const business = new Map((db.prepare(
+    `SELECT id, business_name AS businessName FROM customers WHERE id IN (${placeholders})`,
+  ).all(...ids) as Array<{ id: string; businessName: string | null }>).map((r) => [r.id, r.businessName]));
+  // The latest follow-up decides the next date: an old follow-up's date doesn't keep a customer "due".
+  const lastFollowUp = new Map((db.prepare(
+    `SELECT f.customer_id AS customerId, f.created_at AS createdAt, f.outcome,
+            f.next_follow_up_at AS nextFollowUpAt
+       FROM customer_debt_followups f
+      WHERE f.customer_id IN (${placeholders})
+        AND f.id = (SELECT f2.id FROM customer_debt_followups f2
+                     WHERE f2.customer_id = f.customer_id
+                     ORDER BY f2.created_at DESC, f2.id DESC LIMIT 1)`,
+  ).all(...ids) as Array<{ customerId: string; createdAt: string; outcome: DebtChaseRow['lastFollowUpOutcome']; nextFollowUpAt: string | null }>)
+    .map((r) => [r.customerId, r]));
+  const promise = new Map((db.prepare(
+    `SELECT p.id, p.customer_id AS customerId, p.promised_amount_pesewas AS promisedAmountPesewas,
+            p.promise_due_date AS promiseDueDate
+       FROM customer_payment_promises p
+      WHERE p.customer_id IN (${placeholders}) AND p.status = 'OPEN'
+        AND p.id = (SELECT p2.id FROM customer_payment_promises p2
+                     WHERE p2.customer_id = p.customer_id AND p2.status = 'OPEN'
+                     ORDER BY p2.promise_due_date, p2.created_at LIMIT 1)`,
+  ).all(...ids) as Array<{ id: string; customerId: string; promisedAmountPesewas: number; promiseDueDate: string }>)
+    .map((r) => [r.customerId, r]));
+
+  const rows: DebtChaseRow[] = ids.map((customerId) => {
+    const list = byCustomer.get(customerId)!;
+    const overdue = list.filter((s) => s.daysOverdue !== null);
+    const oldestDaysOverdue = overdue.length ? Math.max(...overdue.map((s) => s.daysOverdue!)) : null;
+    const worstStatus = list.reduce<DebtStatus>(
+      (w, s) => (STATUS_SEVERITY[s.debtStatus] > STATUS_SEVERITY[w] ? s.debtStatus : w), 'CURRENT');
+    const f = lastFollowUp.get(customerId);
+    const p = promise.get(customerId);
+    const reason = chaseReason({
+      oldestDaysOverdue,
+      promiseDueDate: p?.promiseDueDate ?? null,
+      nextFollowUpAt: f?.nextFollowUpAt ?? null,
+      lastFollowUpAt: f?.createdAt ?? null,
+    }, today);
+    return {
+      customerId,
+      customerName: list[0]!.customerName,
+      businessName: business.get(customerId) ?? null,
+      phone: list[0]!.phone,
+      owedPesewas: list.reduce((sum, s) => sum + s.outstandingPesewas, 0),
+      overduePesewas: overdue.reduce((sum, s) => sum + s.outstandingPesewas, 0),
+      openSales: list.length,
+      oldestDaysOverdue,
+      worstStatus,
+      openPromise: p ? { id: p.id, promisedAmountPesewas: p.promisedAmountPesewas, promiseDueDate: p.promiseDueDate } : null,
+      lastFollowUpAt: f?.createdAt ?? null,
+      lastFollowUpOutcome: f?.outcome ?? null,
+      nextFollowUpAt: f?.nextFollowUpAt ?? null,
+      reason,
+      chaseToday: reason === 'PROMISE_DUE' || reason === 'FOLLOW_UP_DUE' || reason === 'OVERDUE',
+    };
+  });
+
+  rows.sort((a, b) =>
+    REASON_ORDER[a.reason] - REASON_ORDER[b.reason]
+    || (b.oldestDaysOverdue ?? -1) - (a.oldestDaysOverdue ?? -1)
+    || b.owedPesewas - a.owedPesewas
+    || a.customerName.localeCompare(b.customerName));
+
+  const chase = rows.filter((r) => r.chaseToday);
+  return {
+    rows,
+    counts: {
+      chaseToday: chase.length,
+      chaseTodayPesewas: chase.reduce((sum, r) => sum + r.owedPesewas, 0),
+      promisesDueToday: rows.filter((r) => r.reason === 'PROMISE_DUE').length,
+      overdue: rows.filter((r) => r.oldestDaysOverdue !== null).length,
+      promised: rows.filter((r) => r.openPromise !== null).length,
+      owing: rows.length,
+    },
+  };
+}
+
+// --- Reminders -------------------------------------------------------------
+
+const REMINDER_TEMPLATE_KEY = 'debt_reminder_template';
+export const REMINDER_TEMPLATE_MAX = 500;
+/** GHS rather than the cedi sign: the sign forces an SMS into a shorter, costlier encoding. */
+export const DEFAULT_REMINDER_TEMPLATE =
+  'Hello {name}, this is {shop}. Your balance with us is GHS {owed} ({overdue}). Please pay by {date}. Thank you.';
+/** Days until the next follow-up after a reminder, and the "pay by" date when no promise is open. */
+export const REMINDER_FOLLOW_UP_DAYS = 3;
+
+export function getReminderTemplate(db: DB): string {
+  const row = db.prepare('SELECT value FROM device_config WHERE key = ?').get(REMINDER_TEMPLATE_KEY) as { value: string } | undefined;
+  return row?.value?.trim() ? row.value : DEFAULT_REMINDER_TEMPLATE;
+}
+
+export function setReminderTemplate(
+  db: DB, input: { template: string | null; workerId: string; deviceId: string },
+): string {
+  const next = input.template?.trim() ?? '';
+  if (next.length > REMINDER_TEMPLATE_MAX) throw new Error(`The reminder can be at most ${REMINDER_TEMPLATE_MAX} characters.`);
+  const before = getReminderTemplate(db);
+  db.transaction(() => {
+    if (!next || next === DEFAULT_REMINDER_TEMPLATE) {
+      db.prepare('DELETE FROM device_config WHERE key = ?').run(REMINDER_TEMPLATE_KEY);
+    } else {
+      db.prepare(
+        `INSERT INTO device_config (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      ).run(REMINDER_TEMPLATE_KEY, next);
+    }
+    logAudit(db, {
+      workerId: input.workerId,
+      action: 'DEBT_REMINDER_TEMPLATE_CHANGED',
+      entityType: 'device_config',
+      entityId: REMINDER_TEMPLATE_KEY,
+      beforeValue: { template: before },
+      afterValue: { template: next || DEFAULT_REMINDER_TEMPLATE },
+      deviceId: input.deviceId,
+    });
+  })();
+  return getReminderTemplate(db);
+}
+
+function friendlyDate(iso: string): string {
+  return new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
+  });
+}
+
+/** Fills the template. Unknown {words} are left as typed. */
+export function renderReminder(
+  template: string,
+  values: { name: string; shop: string; owedPesewas: number; oldestDaysOverdue: number | null; payBy: string },
+): string {
+  const overdue = values.oldestDaysOverdue === null ? 'not yet due'
+    : values.oldestDaysOverdue === 1 ? '1 day overdue' : `${values.oldestDaysOverdue} days overdue`;
+  const fill: Record<string, string> = {
+    name: values.name, shop: values.shop, owed: formatMoney(values.owedPesewas),
+    overdue, oldest: overdue, date: friendlyDate(values.payBy),
+  };
+  return template.replace(/\{(\w+)\}/g, (m, key: string) => fill[key.toLowerCase()] ?? m);
+}
+
+/** wa.me and sms: links only, built here from the stored phone number. */
+export function reminderUrls(phone: string, message: string): { whatsappUrl: string; smsUrl: string } {
+  const digits = phone.replace(/\D/g, '');
+  if (!/^233\d{9}$/.test(digits)) throw new Error('This customer has no valid Ghana phone number.');
+  const text = encodeURIComponent(message);
+  return { whatsappUrl: `https://wa.me/${digits}?text=${text}`, smsUrl: `sms:+${digits}?body=${text}` };
+}
+
+export function buildReminder(
+  db: DB, customerId: string, now = new Date(),
+): Omit<DebtReminderPreview, 'canOpenOnHost'> & { payBy: string } {
+  const debt = getCustomerDebtCollection(db, customerId, now);
+  if (debt.totalOutstandingPesewas <= 0) throw new Error(`${debt.customerName} owes nothing.`);
+  const shop = (db.prepare(`SELECT value FROM device_config WHERE key = 'shop_name'`).get() as { value: string } | undefined)?.value
+    ?? 'the shop';
+  const today = todayISO(now);
+  const promise = debt.promises.find((p) => p.status === 'OPEN' && p.promiseDueDate >= today);
+  const payBy = promise?.promiseDueDate ?? addDaysISO(today, REMINDER_FOLLOW_UP_DAYS);
+  const message = renderReminder(getReminderTemplate(db), {
+    name: debt.customerName, shop, owedPesewas: debt.totalOutstandingPesewas,
+    oldestDaysOverdue: debt.oldestOverdueDays, payBy,
+  });
+  return { customerId, customerName: debt.customerName, phone: debt.phone, message, payBy, ...reminderUrls(debt.phone, message) };
+}
+
+/**
+ * Records that a reminder went out (REMINDER_SENT, next follow-up in three
+ * days) and returns the link for it. Opening the link is the caller's job:
+ * on the shop PC the IPC handler opens it; a phone opens its own.
+ */
+export function recordReminderSent(
+  db: DB,
+  input: { customerId: string; channel: DebtReminderChannel; workerId: string; deviceId: string },
+  now = new Date(),
+): { followupId: string; url: string; nextFollowUpAt: string } {
+  if (input.channel !== 'WHATSAPP' && input.channel !== 'SMS') throw new Error(`invalid reminder channel '${input.channel}'`);
+  const r = buildReminder(db, input.customerId, now);
+  const nextFollowUpAt = addDaysISO(todayISO(now), REMINDER_FOLLOW_UP_DAYS);
+  const { followupId } = recordDebtFollowUp(db, {
+    customerId: input.customerId,
+    contactMethod: input.channel,
+    outcome: 'REMINDER_SENT',
+    notes: r.message,
+    nextFollowUpAt,
+    workerId: input.workerId,
+    deviceId: input.deviceId,
+  });
+  return { followupId, url: input.channel === 'WHATSAPP' ? r.whatsappUrl : r.smsUrl, nextFollowUpAt };
 }
