@@ -13,6 +13,8 @@ import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Segmented } from '../components/ui/segmented';
 import { CustomerActivityView } from '../components/CustomerActivityView';
+import { DebtChaseView } from '../components/DebtChaseView';
+import type { DebtChaseList } from '../../shared/types/ipc';
 import type { CustomerDetailTab } from './CustomerDetailScreen';
 
 interface Row {
@@ -37,7 +39,9 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
   const [includeZero, setIncludeZero] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<CustomerDetailTab>('open');
-  const [view, setView] = useState<'owes' | 'activity'>('owes');
+  const [view, setView] = useState<'owes' | 'chase' | 'activity'>('owes');
+  const [chase, setChase] = useState<DebtChaseList['counts'] | null>(null);
+  const [paidCount, setPaidCount] = useState(0);
   const [showPay, setShowPay] = useState<{ customerId: string; displayName: string } | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
@@ -49,6 +53,8 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
     if (r.success) setRows(r.data.customers);
     const s = await counter.customerAgingSummary();
     if (s.success) setAging(s.data);
+    const c = await counter.debtChaseList();
+    if (c.success) setChase(c.data.counts);
   }
 
   useEffect(() => {
@@ -90,11 +96,11 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle={view === 'owes' ? 'customers — credit' : 'customers — activity'} onBack={onExit} />
+      <AppHeader subtitle={view === 'owes' ? 'customers — credit' : view === 'chase' ? 'customers — money owed' : 'customers — activity'} onBack={onExit} />
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-12 py-6 flex flex-col gap-5">
         <div className="flex items-center justify-between gap-3">
           <Segmented label="Customers view" value={view} onChange={setView}
-            options={[{ value: 'owes', label: 'Who owes' }, { value: 'activity', label: 'Activity' }]} />
+            options={[{ value: 'owes', label: 'Who owes' }, { value: 'chase', label: 'To chase' }, { value: 'activity', label: 'Activity' }]} />
           <div className="flex items-center gap-3">
             <Button variant="primary"
               onClick={() => setShowAdd(true)}>
@@ -105,6 +111,26 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
         </div>
 
         {view === 'activity' && <CustomerActivityView onOpenCustomer={(id) => openCustomer(id, 'buys')} />}
+
+        {view === 'chase' && (
+          <DebtChaseView refreshKey={paidCount}
+            onOpenCustomer={(id) => openCustomer(id, 'collection')}
+            onTakePayment={(c) => setShowPay(c)} />
+        )}
+
+        {view === 'owes' && chase && chase.chaseToday > 0 && (
+          <button type="button" onClick={() => setView('chase')}
+            className="panel border-warning/60 px-4 py-3 text-left text-sm hover:bg-warning/5 flex flex-wrap items-center gap-x-2">
+            <span className="font-medium">
+              {chase.chaseToday === 1 ? '1 customer' : `${chase.chaseToday} customers`} to chase today
+            </span>
+            <span className="text-text-secondary">· <span className="font-mono tnum">{formatMoneyWithCurrency(chase.chaseTodayPesewas)}</span></span>
+            {chase.promisesDueToday > 0 && (
+              <span className="text-text-secondary">· {chase.promisesDueToday === 1 ? '1 promise' : `${chase.promisesDueToday} promises`} due today</span>
+            )}
+            <span className="ml-auto text-accent">Open To chase →</span>
+          </button>
+        )}
 
         {view === 'owes' && aging && (
           <div className="grid grid-cols-5 gap-3">
@@ -211,7 +237,7 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
           customerId={showPay.customerId}
           customerName={showPay.displayName}
           onCancel={() => setShowPay(null)}
-          onDone={() => { setShowPay(null); void refresh(); }}
+          onDone={() => { setShowPay(null); setPaidCount((n) => n + 1); void refresh(); }}
         />
       )}
 

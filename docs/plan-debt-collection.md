@@ -1,6 +1,12 @@
 # Debt collection — finishing what's there
 
-> Status: **planned** (2026-12-14). Nothing below is built yet.
+> Status: **steps 1–4 built** (2026-12-16; see CLAUDE.md §21). Step 5 (sync) is
+> not built. Decisions taken: the credit limit stays a hard refusal at the till;
+> the reminder is English, and the owner can reword it.
+>
+> Built differently from the plan: *Money owed to us* is a **To chase** view on
+> the Customers page (beside *Who owes* and *Activity*), not a separate screen;
+> the reminder wording is edited in Settings → **Payments**, not Receipt.
 
 ## What already exists
 

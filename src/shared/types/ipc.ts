@@ -1208,6 +1208,11 @@ export const IPC_CHANNELS_S8 = {
   PAYMENT_PROMISE_UPDATE: 'debt-collection:promise-update',
   CUSTOMER_ACTIVITY_LIST: 'customer:activity-list',
   CUSTOMER_PRODUCT_INSIGHTS: 'customer:product-insights',
+  DEBT_CHASE_LIST: 'debt-collection:chase-list',
+  DEBT_REMINDER_PREVIEW: 'debt-collection:reminder-preview',
+  DEBT_REMINDER_SEND: 'debt-collection:reminder-send',
+  DEBT_REMINDER_TEMPLATE_GET: 'debt-collection:reminder-template-get',
+  DEBT_REMINDER_TEMPLATE_SET: 'debt-collection:reminder-template-set',
 } as const;
 
 // --- Customer insights (customerActivity.ts) ---
@@ -1448,6 +1453,63 @@ export interface PaymentPromiseUpdateRequest {
   status: PaymentPromiseStatus;
   fulfilledPaymentId?: string | null;
 }
+
+// --- Money owed to us: who to chase, and reminders (debtCollection.ts) ---
+
+/** Why a customer is (or isn't) on today's list, in the order they're chased. */
+export type DebtChaseReason = 'PROMISE_DUE' | 'FOLLOW_UP_DUE' | 'OVERDUE' | 'WAITING' | 'NOT_DUE';
+
+export interface DebtChaseRow {
+  customerId: string;
+  customerName: string;
+  businessName: string | null;
+  phone: string;
+  owedPesewas: number;
+  overduePesewas: number;
+  openSales: number;
+  /** Days the oldest overdue sale is past its due date; null if nothing is overdue. */
+  oldestDaysOverdue: number | null;
+  /** The most serious status across their open sales. */
+  worstStatus: DebtStatus;
+  openPromise: { id: string; promisedAmountPesewas: number; promiseDueDate: string } | null;
+  lastFollowUpAt: string | null;
+  lastFollowUpOutcome: DebtFollowupOutcome | null;
+  /** The next follow-up date set by their latest follow-up. */
+  nextFollowUpAt: string | null;
+  reason: DebtChaseReason;
+  chaseToday: boolean;
+}
+
+export interface DebtChaseList {
+  rows: DebtChaseRow[];
+  counts: {
+    chaseToday: number;
+    chaseTodayPesewas: number;
+    promisesDueToday: number;
+    overdue: number;
+    promised: number;
+    owing: number;
+  };
+}
+
+export type DebtReminderChannel = 'WHATSAPP' | 'SMS';
+
+export interface DebtReminderRequest { customerId: string }
+export interface DebtReminderPreview {
+  customerId: string;
+  customerName: string;
+  phone: string;
+  message: string;
+  whatsappUrl: string;
+  smsUrl: string;
+  /** True on the shop PC: Counter opens the link itself. On a phone, use the URLs. */
+  canOpenOnHost: boolean;
+}
+export interface DebtReminderSendRequest { customerId: string; channel: DebtReminderChannel }
+export interface DebtReminderSendResponse { followupId: string; opened: boolean; nextFollowUpAt: string }
+
+export interface DebtReminderTemplateResponse { template: string; defaultTemplate: string }
+export interface DebtReminderTemplateSetRequest { template: string | null }
 
 // --- Session 9b: product units UI surface ---------------------------------
 

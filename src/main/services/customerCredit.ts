@@ -15,6 +15,7 @@ import { DEFAULT_LOCATION_ID } from '../../shared/lib/constants.js';
 import { assertNotSealed } from './periods.js';
 import { postCustomerPaymentIfActive } from './ledger.js';
 import { maybeOpenCustomerBalanceVarianceCase } from './varianceCases.js';
+import { settlePromisesForPayment } from './debtPromises.js';
 
 export interface CustomerOverview {
   id: string;
@@ -434,6 +435,9 @@ export function recordCustomerPayment(
     });
 
     postCustomerPaymentIfActive(db, paymentId, input.workerId, input.deviceId);
+    settlePromisesForPayment(db, {
+      customerId: input.customerId, paymentId, workerId: input.workerId, deviceId: input.deviceId,
+    });
   });
 
   tx();
