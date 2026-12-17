@@ -91,15 +91,23 @@ Most of the collection workflow was built with migration `0040_debt_collection.s
   screen. It is hidden when the count is zero. Counts come from one cheap query
   (`debtCollectionCounts`).
 
-### Step 5 — Sync
+### Step 5 — Sync (built, not deployed)
 
-- Migration `0060`: `sync_outbox` triggers on `customer_debt_followups` and
-  `customer_payment_promises` (insert + update), and the central tables
-  in `supabase/migrations/` with `company_id` + RLS, the same pattern as the
-  rest of the up-flow. These are append/update rows owned by one shop, so there
-  is no conflict.
-- Deploy: `supabase db push --linked`; `ingest` needs the two tables added to its
-  allow-list.
+- Migration `0060_debt_collection_sync.sql`: `sync_outbox` triggers on
+  `customer_debt_followups` and `customer_payment_promises` (insert + update),
+  and it queues the rows written before it once. Both tables are in
+  `SYNCED_EVENT_TABLES` and `MUTABLE_EVENT_TABLES` (`src/shared/sync.ts`).
+- Central: nothing new to store. `ingest` keeps every up-flow table in
+  `shop_events`, upserted on (company, shop, table, row id), so a promise's
+  later KEPT / BROKEN overwrites its OPEN. `ingest` has no table allow-list and
+  needs no change. `supabase/migrations/20261216000000_debt_collection_central.sql`
+  adds typed views `customer_debt_followups_central` and
+  `customer_payment_promises_central` (security_invoker, like `sales_central`).
+- Deploy (needs the owner's go-ahead): `supabase db push --linked` against
+  `tlphcclhhwgwhwbeabqh`. Tills push these rows once they run 0060, whether or
+  not the views are deployed.
+- Tests: `tests/syncPush.test.ts` (debt collection sync),
+  `tests/debt-collection-sync-migration.test.ts`, `tests/syncOutbox.test.ts`.
 
 ## Decisions needed before building
 

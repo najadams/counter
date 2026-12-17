@@ -36,6 +36,8 @@ export const SYNCED_EVENT_TABLES = [
   // FULFILLED|REJECTED|CANCELLED), not append-only — migration 0039 captures
   // both INSERT and UPDATE, where every other table here captures INSERT only.
   'pending_orders',
+  // Debt collection (migration 0060): follow-up log and payment promises.
+  'customer_debt_followups', 'customer_payment_promises',
 ] as const;
 
 export type SyncedEventTable = (typeof SYNCED_EVENT_TABLES)[number];
@@ -58,6 +60,8 @@ export const MUTABLE_EVENT_TABLES: readonly SyncedEventTable[] = [
   'variance_case_settings', 'variance_cases',
   'stock_receipt_requests',
   'intelligence_items',
+  // A promise turns KEPT / BROKEN / CANCELLED after it is made.
+  'customer_debt_followups', 'customer_payment_promises',
 ];
 
 export interface PushRow {
