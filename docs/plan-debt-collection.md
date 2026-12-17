@@ -1,7 +1,7 @@
 # Debt collection — finishing what's there
 
-> Status: **steps 1–4 built** (2026-12-16; see CLAUDE.md §21). Step 5 (sync) is
-> not built. Decisions taken: the credit limit stays a hard refusal at the till;
+> Status: **all five steps built** (2026-12-17; see CLAUDE.md §21). Step 5 (sync)
+> shipped in v0.4.16 and its central views are deployed. Decisions taken: the credit limit stays a hard refusal at the till;
 > the reminder is English, and the owner can reword it.
 >
 > Built differently from the plan: *Money owed to us* is a **To chase** view on
