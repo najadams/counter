@@ -79,11 +79,11 @@ describe('Pricing for a whole pack', () => {
     type(field('Route (pack)'), '98');
 
     type(field('Unit name'), 'HALF');
-    type(field('Factor'), '12');
+    type(field('Pieces in one'), '12');
     expect(field('Price (cedis)').value).toBe('50.04'); // 12 × 4.17
 
     type(field('Unit name'), 'CRATE');
-    type(field('Factor'), '24');
+    type(field('Pieces in one'), '24');
     expect(field('Price (cedis)').value).toBe('100.00'); // not 24 × 4.17
     fireEvent.click(screen.getByRole('button', { name: 'Add unit' }));
 
@@ -97,10 +97,10 @@ describe('Pricing for a whole pack', () => {
   it('leaves a unit price alone once typed by hand', async () => {
     await openAddForm();
     type(field('Walk-in'), '5');
-    type(field('Factor'), '24');
+    type(field('Pieces in one'), '24');
     expect(field('Price (cedis)').value).toBe('120.00');
     type(field('Price (cedis)'), '115');
-    type(field('Factor'), '12');
+    type(field('Pieces in one'), '12');
     expect(field('Price (cedis)').value).toBe('115');
   });
 
@@ -131,7 +131,7 @@ describe('Pricing for a whole pack', () => {
 describe('Selling below cost', () => {
   async function addPcsUnit(price: string) {
     type(field('Unit name'), 'PCS');
-    type(field('Factor'), '1');
+    type(field('Pieces in one'), '1');
     type(field('Price (cedis)'), price);
     fireEvent.click(screen.getByRole('button', { name: 'Add unit' }));
   }

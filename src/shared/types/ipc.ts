@@ -2222,11 +2222,14 @@ export interface BusinessSettingsResponse {
   profile: import('../lib/businessProfile.js').BusinessProfile;
   /** Show the empties / bottle deposit fields on products. */
   emptiesInUse: boolean;
+  /** Wholesale / route prices and the till's price-list switch. */
+  priceListsInUse: boolean;
 }
 
 export interface BusinessSetSettingsRequest {
   profile?: string;
   emptiesInUse?: boolean;
+  priceListsInUse?: boolean;
 }
 
 export interface ProductCategoryItem {

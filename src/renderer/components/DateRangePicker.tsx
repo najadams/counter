@@ -5,6 +5,7 @@
 // Dates are always YYYY-MM-DD (no time, no timezone). The backend converts
 // to local-midnight boundaries.
 
+import { create } from 'zustand';
 import { useMemo } from 'react';
 import { Field } from './ui/field';
 import { Input } from './ui/input';
@@ -81,6 +82,18 @@ export function rangeForPreset(key: PresetKey, now = new Date()): DateRange {
 /** Default range when first opening a tab: this month. */
 export function defaultDateRange(now = new Date()): DateRange {
   return rangeForPreset('thisMonth', now);
+}
+
+/** One date range for every report: picked on one tab, kept on the others,
+ *  for as long as the app is open. Starts at this month. */
+const useReportRangeStore = create<{ range: DateRange; setRange: (r: DateRange) => void }>((set) => ({
+  range: defaultDateRange(),
+  setRange: (range) => set({ range }),
+}));
+export function useReportRange(): [DateRange, (r: DateRange) => void] {
+  const range = useReportRangeStore((s) => s.range);
+  const setRange = useReportRangeStore((s) => s.setRange);
+  return [range, setRange];
 }
 
 const PRESETS: Array<{ key: PresetKey; label: string }> = [

@@ -4,10 +4,13 @@
 //   business_profile  DRINKS | PROVISIONS | HARDWARE | COSMETICS | GENERAL
 //                     (absent = an install from before profiles = DRINKS)
 //   empties_in_use    '1' | '0' (absent = the profile's default)
+//   price_lists_in_use '1' | '0' (absent = on only if the shop already sells
+//                     at a wholesale or route price that differs from walk-in)
 //
-// Both are preferences about what the screens show. Neither changes how a sale,
+// All three are preferences about what the screens show. Neither changes how a sale,
 // a payment or a stock move is recorded, and main never refuses a returnable
-// product because empties are switched off.
+// product because empties are switched off, nor a wholesale or route sale
+// because price lists are.
 
 import type { Database as DB } from 'better-sqlite3';
 import {
@@ -28,6 +31,9 @@ export interface ProductCategoryRow {
 export interface BusinessSettings {
   profile: BusinessProfile;
   emptiesInUse: boolean;
+  /** Wholesale and route prices, the price-list switch at the till and a
+   *  customer's preferred price list. Off: one selling price per product. */
+  priceListsInUse: boolean;
 }
 
 function readConfig(db: DB, key: string): string | null {
@@ -48,21 +54,45 @@ export function getBusinessSettings(db: DB): BusinessSettings {
   const stored = readConfig(db, 'business_profile');
   const profile = isBusinessProfile(stored) ? stored : LEGACY_BUSINESS_PROFILE;
   const empties = readConfig(db, 'empties_in_use');
+  const priceLists = readConfig(db, 'price_lists_in_use');
   return {
     profile,
     emptiesInUse: empties == null ? BUSINESS_PROFILE_DEFS[profile].emptiesByDefault : empties === '1',
+    priceListsInUse: priceLists == null ? shopUsesPriceLists(db) : priceLists === '1',
   };
+}
+
+/** True when some product sells at a wholesale or route price other than its
+ *  walk-in price, or some customer is set to buy at one: the shop already
+ *  works with price lists, so they stay on until the owner says otherwise. */
+export function shopUsesPriceLists(db: DB): boolean {
+  const product = db.prepare(
+    `SELECT 1 FROM products
+      WHERE deleted_at IS NULL
+        AND (wholesale_price_pesewas <> walk_in_price_pesewas
+             OR route_price_pesewas <> walk_in_price_pesewas)
+      LIMIT 1`,
+  ).get();
+  if (product) return true;
+  const customer = db.prepare(
+    `SELECT 1 FROM customers WHERE preferred_channel IN ('WHOLESALE', 'ROUTE') LIMIT 1`,
+  ).get();
+  return customer != null;
 }
 
 export function setBusinessSettings(
   db: DB,
-  input: { profile?: string; emptiesInUse?: boolean },
+  input: { profile?: string; emptiesInUse?: boolean; priceListsInUse?: boolean },
 ): BusinessSettings {
   if (input.profile !== undefined) {
     if (!isBusinessProfile(input.profile)) throw new Error(`unknown business profile '${input.profile}'`);
     writeConfig(db, 'business_profile', input.profile);
   }
   if (input.emptiesInUse !== undefined) writeConfig(db, 'empties_in_use', input.emptiesInUse ? '1' : '0');
+  if (input.priceListsInUse !== undefined) {
+    if (typeof input.priceListsInUse !== 'boolean') throw new Error('priceListsInUse must be true or false');
+    writeConfig(db, 'price_lists_in_use', input.priceListsInUse ? '1' : '0');
+  }
   return getBusinessSettings(db);
 }
 

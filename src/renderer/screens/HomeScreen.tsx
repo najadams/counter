@@ -31,7 +31,7 @@ import PendingOrdersScreen from './PendingOrdersScreen';
 import BreakageScreen from './BreakageScreen';
 import ConsumptionScreen from './ConsumptionScreen';
 import StockReceiveScreen from './StockReceiveScreen';
-import SettingsScreen from './SettingsScreen';
+import SettingsScreen, { type SettingsPage } from './SettingsScreen';
 import StocktakeScreen from './StocktakeScreen';
 import DailySummaryScreen from './DailySummaryScreen';
 import CustomersScreen from './CustomersScreen';
@@ -66,6 +66,8 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   const workerRole = useSession((s) => s.workerRole);
 
   const [view, setView] = useState<View>('home');
+  // Which Settings page opens next (Reports links straight to one).
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>('workers');
   const [closing, setClosing] = useState(false);
   const [step, setStep] = useState<'idle' | 'count' | 'reconciled'>('idle');
   const [pendingReprints, setPendingReprints] = useState<Array<{ id: string; saleId: string; saleTotalPesewas: number; reason: string }>>([]);
@@ -215,7 +217,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   }, [view, step]);
 
   if (view === 'sale') return <SaleScreen onExit={() => setView('home')} />;
-  if (view === 'void') return <VoidSaleScreen onExit={() => setView('home')} onDuplicate={() => setView('sale')} />;
+  if (view === 'void') return <VoidSaleScreen onExit={() => setView('home')} onDuplicate={() => setView('sale')} onEdit={() => setView('sale')} />;
   if (view === 'voidApprovals') return <VoidApprovalsScreen onExit={() => setView('home')} />;
   if (view === 'supervisorActions') return <SupervisorActionsScreen onExit={() => setView('home')} />;
   if (view === 'varianceCases') return <VarianceCasesScreen onExit={() => setView('home')} />;
@@ -223,7 +225,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   if (view === 'breakage') return <BreakageScreen onExit={() => setView('home')} />;
   if (view === 'consumption') return <ConsumptionScreen onExit={() => setView('home')} />;
   if (view === 'stock') return <StockReceiveScreen onExit={() => setView('home')} />;
-  if (view === 'settings') return <SettingsScreen onExit={() => setView('home')} />;
+  if (view === 'settings') return <SettingsScreen onExit={() => { setView('home'); setSettingsPage('workers'); }} initialPage={settingsPage} />;
   if (view === 'stocktake') return <StocktakeScreen onExit={() => setView('home')} />;
   if (view === 'summary') return <DailySummaryScreen onExit={() => setView('home')} />;
   if (view === 'customers') return <CustomersScreen onExit={() => setView('home')} />;
@@ -248,8 +250,8 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
       onOpenCustomers={() => setView('customers')}
       onOpenSummary={() => setView('summary')}
       onOpenStocktake={() => setView('stocktake')}
-      onOpenSupplierPayments={() => setView('settings')}
-      onOpenReorder={() => setView('settings')}
+      onOpenSupplierPayments={() => { setSettingsPage('supplier-pay'); setView('settings'); }}
+      onOpenReorder={() => { setSettingsPage('reorder'); setView('settings'); }}
     />
   );
 
@@ -344,7 +346,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
               <ActionRow label="Paper receipts" caption="Review photographed receipts before posting sales." onClick={() => setView('paperReceipts')} />
               <ActionRow label="Recent sales" hot="F11" kind={voidCounts.minePendingCount > 0 ? 'warn' : 'default'} caption={voidCounts.minePendingCount > 0 ? `${voidCounts.minePendingCount} of your void request(s) await a decision.` : isSenior ? 'Review receipts; void or edit same-day sales.' : 'Review receipts and submit same-day void requests.'} onClick={() => setView('void')} />
               {isSenior && <ActionRow label="Void approvals" kind={voidCounts.reviewablePendingCount > 0 ? 'warn' : 'default'} caption={voidCounts.reviewablePendingCount > 0 ? `${voidCounts.reviewablePendingCount} request(s) waiting for your decision.` : 'Review pending requests and decision history.'} onClick={() => setView('voidApprovals')} />}
-              {isOwner && <ActionRow label="Supervisor actions" kind={uncheckedSupervisorActions > 0 ? 'warn' : 'default'} caption={uncheckedSupervisorActions > 0 ? `${uncheckedSupervisorActions} void(s), edit(s) or deliver(ies) to check.` : 'Voids, edits and deliveries supervisors did without approval.'} onClick={() => setView('supervisorActions')} />}
+              {isOwner && <ActionRow label="Staff actions" kind={uncheckedSupervisorActions > 0 ? 'warn' : 'default'} caption={uncheckedSupervisorActions > 0 ? `${uncheckedSupervisorActions} void(s), edit(s) or deliver(ies) to check.` : 'Voids, edits and deliveries staff did without approval.'} onClick={() => setView('supervisorActions')} />}
               {isSenior && <ActionRow label="Variance cases" kind={varianceCounts.overdueCount > 0 ? 'warn' : 'default'} caption={varianceCounts.openCount > 0 ? `${varianceCounts.openCount} open · ${varianceCounts.overdueCount} overdue · ${formatMoneyWithCurrency(varianceCounts.unresolvedPesewas)} unresolved.` : 'Investigate cash, stock, account, and customer differences.'} onClick={() => setView('varianceCases')} />}
               {isSenior && <ActionRow label="Stock approvals" kind={stockRequestCounts.reviewablePendingCount > 0 ? 'warn' : 'default'} caption={stockRequestCounts.reviewablePendingCount > 0 ? `${stockRequestCounts.reviewablePendingCount} receipt request(s) waiting for review.` : 'Approve supplier deliveries before inventory and payables change.'} onClick={() => setView('stockApprovals')} />}
               <ActionRow label="Settings" hot="F12" caption="Workers admin, change PIN." onClick={() => setView('settings')} />

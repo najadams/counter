@@ -93,7 +93,7 @@ describe('business profile and categories', () => {
   }
 
   it('reads an install from before profiles as a drinks shop with empties on', () => {
-    expect(getBusinessSettings(db)).toEqual({ profile: 'DRINKS', emptiesInUse: true });
+    expect(getBusinessSettings(db)).toEqual({ profile: 'DRINKS', emptiesInUse: true, priceListsInUse: false });
     const active = listProductCategories(db).filter((c) => c.active).map((c) => c.code);
     expect(active).toContain('BEER');
     expect(active[active.length - 1]).toBe('OTHER');
@@ -103,7 +103,7 @@ describe('business profile and categories', () => {
     createFirstOwner(db, {
       fullName: 'Ama Mensah', phone: '0244123456', pin: '1234', deviceId: D, businessProfile: 'HARDWARE',
     });
-    expect(getBusinessSettings(db)).toEqual({ profile: 'HARDWARE', emptiesInUse: false });
+    expect(getBusinessSettings(db)).toEqual({ profile: 'HARDWARE', emptiesInUse: false, priceListsInUse: false });
     const categories = listProductCategories(db);
     const active = categories.filter((c) => c.active).map((c) => c.code);
     expect(active).toEqual(['CEMENT', 'IRON', 'PAINT', 'PLUMBING', 'ELECTRICAL', 'TOOLS', 'FASTENERS', 'OTHER']);
@@ -129,8 +129,23 @@ describe('business profile and categories', () => {
     expect(getBusinessSettings(db).emptiesInUse).toBe(false);
     setBusinessSettings(db, { emptiesInUse: true });
     setBusinessSettings(db, { profile: 'GENERAL' });
-    expect(getBusinessSettings(db)).toEqual({ profile: 'GENERAL', emptiesInUse: true });
+    expect(getBusinessSettings(db)).toEqual({ profile: 'GENERAL', emptiesInUse: true, priceListsInUse: false });
     expect(() => setBusinessSettings(db, { profile: 'NOPE' })).toThrow(/unknown business profile/);
+  });
+
+  it('price lists start off, come on by themselves for a shop already using them, and the owner decides', () => {
+    // A new shop, no products: off.
+    expect(getBusinessSettings(db).priceListsInUse).toBe(false);
+    seedOwner();
+    db.prepare('UPDATE products SET wholesale_price_pesewas = walk_in_price_pesewas, route_price_pesewas = walk_in_price_pesewas').run();
+    db.prepare('UPDATE customers SET preferred_channel = NULL').run();
+    expect(getBusinessSettings(db).priceListsInUse).toBe(false);
+    addProduct(db, { ...PRODUCT, category: 'OTHER', actorWorkerId: owner, deviceId: D });
+    expect(getBusinessSettings(db).priceListsInUse).toBe(true);
+    setBusinessSettings(db, { priceListsInUse: false });
+    expect(getBusinessSettings(db).priceListsInUse).toBe(false);
+    setBusinessSettings(db, { priceListsInUse: true });
+    expect(getBusinessSettings(db).priceListsInUse).toBe(true);
   });
 
   it('files a product under a category the owner added', () => {

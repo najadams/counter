@@ -132,7 +132,7 @@ export default function SetupScreen() {
               onCheckedChange={(checked) => setBankInUse(checked === true)} />
             <span>This shop pays and gets paid through a bank
               <small className="block text-xs text-text-secondary">
-                Turn this off if the shop only uses cash and MoMo. You can change it later in Settings → Payments.
+                Turn this off if the shop only uses cash and MoMo. You can change it later in Settings → Shop → Payments.
               </small>
             </span>
           </label>
@@ -158,7 +158,7 @@ export default function SetupScreen() {
             Not now
           </Button>
           <p className="text-xs text-text-tertiary">
-            If you skip this, start them later from Reports → Owner Summary. Once the shop has sold
+            If you skip this, start them later from Reports → Money → Summary. Once the shop has sold
             something, that also needs a sealed day and a stocktake.
           </p>
         </div>

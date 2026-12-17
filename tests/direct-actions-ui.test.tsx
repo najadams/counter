@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 //
-// A supervisor/owner edits a sale in the Edit dialog (quantities down, a
-// reason, money given back), and the owner's list marks a supervisor's action
-// checked.
+// The owner's list marks a supervisor's action checked. (Editing a sale on the
+// sale screen is in edit-sale-ui.test.tsx.)
 
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -19,7 +18,6 @@ const counterMock = vi.hoisted(() => ({
 vi.mock('../src/renderer/lib/ipc', () => ({ counter: counterMock, isDesktopHost: true }));
 vi.mock('../src/renderer/store/paymentSettings', () => ({ useBankInUse: () => true }));
 
-import { EditSaleModal } from '../src/renderer/components/EditSaleModal';
 import { useSession } from '../src/renderer/store/session';
 import SupervisorActionsScreen from '../src/renderer/screens/SupervisorActionsScreen';
 
@@ -43,91 +41,6 @@ const edited = (over: object = {}) => ({ success: true, data: {
   originalSaleId: sale.id, newSaleId: 'sale-new-00def456', totalPesewas: 800, deltaPesewas: -1600,
   changePesewas: null, printerFailed: false, station: 'counter', cashBackPesewas: 1600, creditReducedPesewas: 0, ...over,
 } });
-
-describe('editing a sale', () => {
-  afterEach(() => useSession.setState({ workerRole: null }));
-
-  it('shows every item of the sale with − / + and remove, and the owner saves without a reason', async () => {
-    useSession.setState({ workerRole: 'OWNER' });
-    const done = vi.fn();
-    counterMock.editSale.mockResolvedValue(edited());
-    render(<EditSaleModal sale={sale} onCancel={() => {}} onDone={done} />);
-    expect(screen.getByText('Edit sale #abc123')).toBeInTheDocument();
-    expect(await screen.findByLabelText('Quantity of Star 330ml')).toHaveValue(3);
-    fireEvent.click(screen.getByRole('button', { name: 'One less Star 330ml' }));
-    fireEvent.click(screen.getByRole('button', { name: 'One less Star 330ml' }));
-    expect(screen.getByLabelText('Quantity of Star 330ml')).toHaveValue(1);
-    expect(screen.queryByPlaceholderText(/customer brought two back/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Save & give back GHS 16\.00/ }));
-    await waitFor(() => expect(done).toHaveBeenCalled());
-    expect(counterMock.editSale).toHaveBeenCalledWith(expect.objectContaining({
-      originalSaleId: sale.id, lineChanges: [{ saleLineId: 'sl-1', quantity: 1 }],
-      addedLines: [], extraPayment: null, reason: '',
-    }));
-    expect(done.mock.calls[0]![0]).toMatch(/Give the customer GHS 16\.00 back from the drawer/);
-  });
-
-  it('a supervisor gives a reason', async () => {
-    useSession.setState({ workerRole: 'SUPERVISOR' });
-    counterMock.editSale.mockResolvedValue(edited());
-    render(<EditSaleModal sale={sale} onCancel={() => {}} onDone={() => {}} />);
-    fireEvent.change(await screen.findByLabelText('Quantity of Star 330ml'), { target: { value: '1' } });
-    const save = screen.getByRole('button', { name: /Save & give back GHS 16\.00/ });
-    expect(save).toBeDisabled();
-    fireEvent.change(screen.getByPlaceholderText(/customer brought two back/), { target: { value: 'Two came back' } });
-    fireEvent.click(save);
-    await waitFor(() => expect(counterMock.editSale).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Two came back' })));
-  });
-
-  it('changes a price each and sends only that line', async () => {
-    useSession.setState({ workerRole: 'OWNER' });
-    counterMock.editSale.mockResolvedValue(edited({ totalPesewas: 2100, deltaPesewas: -300, cashBackPesewas: 300 }));
-    render(<EditSaleModal sale={sale} onCancel={() => {}} onDone={() => {}} />);
-    const price = await screen.findByLabelText('Price each of Star 330ml');
-    expect(price).toHaveValue('8.00');
-    fireEvent.change(price, { target: { value: '7.x' } });
-    expect(screen.getByText('Type a price in cedis, like 12.50.')).toBeInTheDocument();
-    fireEvent.change(price, { target: { value: '7.00' } });
-    fireEvent.click(screen.getByRole('button', { name: /Save & give back GHS 3\.00/ }));
-    await waitFor(() => expect(counterMock.editSale).toHaveBeenCalledWith(expect.objectContaining({
-      lineChanges: [{ saleLineId: 'sl-1', quantity: 3, unitPricePesewas: 700 }],
-    })));
-  });
-
-  it('adding a product already in the sale raises its quantity; a new one is added and collected', async () => {
-    useSession.setState({ workerRole: 'OWNER' });
-    counterMock.searchProducts.mockResolvedValue({ success: true, data: { products: [
-      { id: 'p-star', name: 'Star 330ml', sku: 'STAR-330', unitPricePesewas: 800, defaultUnitId: null, defaultUnitName: 'UNIT' },
-      { id: 'p-coke', name: 'Coke 350ml', sku: 'COKE', unitPricePesewas: 500, defaultUnitId: null, defaultUnitName: 'UNIT' },
-    ] } });
-    counterMock.editSale.mockResolvedValue(edited({ deltaPesewas: 1300 }));
-    render(<EditSaleModal sale={sale} onCancel={() => {}} onDone={() => {}} />);
-    await screen.findByLabelText('Quantity of Star 330ml');
-    fireEvent.change(screen.getByLabelText('Add an item'), { target: { value: 'star' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Star 330ml STAR-330/ }));
-    expect(screen.getByLabelText('Quantity of Star 330ml')).toHaveValue(4);
-    fireEvent.change(screen.getByLabelText('Add an item'), { target: { value: 'coke' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Coke 350ml COKE/ }));
-    expect(screen.getByText('Added')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Save & collect GHS 13\.00/ }));
-    await waitFor(() => expect(counterMock.editSale).toHaveBeenCalledWith(expect.objectContaining({
-      lineChanges: [{ saleLineId: 'sl-1', quantity: 4 }],
-      addedLines: [{ productId: 'p-coke', quantity: 1, unitPricePesewas: 500, unitId: undefined }],
-      extraPayment: expect.objectContaining({ method: 'CASH' }),
-    })));
-  });
-
-  it('removes an item, puts it back, and asks for a void when everything is removed', async () => {
-    useSession.setState({ workerRole: 'OWNER' });
-    render(<EditSaleModal sale={sale} onCancel={() => {}} onDone={() => {}} />);
-    await screen.findByLabelText('Quantity of Star 330ml');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Star 330ml' }));
-    expect(screen.getByText('Every item is removed. Void the sale instead.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Put back/ }));
-    expect(screen.getByLabelText('Quantity of Star 330ml')).toHaveValue(3);
-    expect(screen.getByRole('button', { name: 'Nothing changed yet' })).toBeDisabled();
-  });
-});
 
 describe("the owner's supervisor actions list", () => {
   it('marks an action checked', async () => {

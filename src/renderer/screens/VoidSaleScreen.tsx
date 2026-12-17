@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCart } from '../store/cart';
 import { counter } from '../lib/ipc';
 import { AppHeader } from '../components/AppHeader';
-import { EditSaleModal } from '../components/EditSaleModal';
 import { ReceiptPrintModal } from '../components/ReceiptPrintModal';
 import type { SaleReceipt } from '../../shared/lib/receipt';
 import { formatMoney, formatMoneyWithCurrency, parseCedisToPesewas } from '../../shared/lib/money';
@@ -90,9 +89,16 @@ function saleWhen(iso: string): string {
   return `${date} ${time}`;
 }
 
-export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => void; onDuplicate?: () => void }) {
+export default function VoidSaleScreen({ onExit, onDuplicate, onEdit }: {
+  onExit: () => void;
+  onDuplicate?: () => void;
+  /** Edit opens the sale on the sale screen; this goes there. */
+  onEdit?: () => void;
+}) {
   const loadLines = useCart((s) => s.loadLines);
+  const startEditing = useCart((s) => s.startEditing);
   const workerId = useSession((s) => s.workerId);
+  const myName = useSession((s) => s.workerName);
   const role = useSession((s) => s.workerRole);
   // Seniors act directly: no request, no approval.
   const senior = role === 'SUPERVISOR' || role === 'OWNER' || role === 'FOUNDER';
@@ -107,7 +113,6 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
     receipt: SaleReceipt; amountPaidPesewas: number; amountOutstandingPesewas: number | null;
   } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<RecentSale | null>(null);
   const [filters, setFilters] = useState<SaleFilters>(NO_FILTERS);
   // The search box is debounced; the other filters apply at once.
   const [query, setQuery] = useState('');
@@ -239,6 +244,34 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
         : null,
     );
     onDuplicate?.();
+  }
+
+  // Edit opens the sale in the cart exactly as rung (its own prices, not
+  // today's), and the sale screen saves it as an edit (EditSaleModal.tsx).
+  async function edit(sale: RecentSale) {
+    setError(null); setInfo(null);
+    const r = await counter.getSaleLines(sale.id);
+    if (!r.success) { setError(r.error); return; }
+    const data = r.data;
+    startEditing(
+      {
+        saleId: sale.id, totalPesewas: sale.totalPesewas, workerName: sale.workerName,
+        paymentMethod: sale.paymentMethod, customerName: sale.customerName,
+        quantitiesOnly: !senior,
+      },
+      data.lines.map((l) => ({
+        productId: l.productId, sku: l.productSku, name: l.productName,
+        unitId: l.unitId, unitName: l.unitName, factor: l.factor,
+        basePricePesewas: l.unitPricePesewas, unitPricePesewas: l.unitPricePesewas,
+        appliedTierId: null, appliedTierMinQuantity: null,
+        quantity: l.quantity, unitsOnHand: l.unitsOnHand, saleLineId: l.saleLineId,
+      })),
+      data.channel,
+      data.customerId && data.customerName
+        ? { id: data.customerId, displayName: data.customerName, phone: '', currentBalancePesewas: 0 }
+        : null,
+    );
+    onEdit?.();
   }
 
   async function submitRequest() {
@@ -390,9 +423,9 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
                             )}
                           </>
                         : <>
-                            {senior && (
-                              <Button size="sm"
-                                onClick={() => { setEditing(s); setError(null); setInfo(null); }}>
+                            {/* A cashier edits their own sales from today (main checks the shift). */}
+                            {(senior || (s.workerName === myName && localDate(new Date(s.createdAt)) === localDate(new Date()))) && (
+                              <Button size="sm" onClick={() => void edit(s)}>
                                 Edit
                               </Button>
                             )}
@@ -466,14 +499,6 @@ export default function VoidSaleScreen({ onExit, onDuplicate }: { onExit: () => 
           </div>
         )}
       </main>
-
-      {editing && (
-        <EditSaleModal
-          sale={editing}
-          onCancel={() => setEditing(null)}
-          onDone={(msg) => { setEditing(null); setInfo(msg); void refresh(); }}
-        />
-      )}
 
       {receiptDetail && (
         <ReceiptPrintModal

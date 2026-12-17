@@ -12,7 +12,7 @@
 //   F2              complete sale (when payment is ready)
 //   F9              go back to home
 
-import { ChevronDownIcon, CircleCheckIcon, FlashlightIcon, KeyboardIcon, PlusIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
+import { ChevronDownIcon, CircleCheckIcon, FlashlightIcon, KeyboardIcon, PlusIcon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BrowserMultiFormatOneDReader,
@@ -47,7 +47,8 @@ import { chimeSuccess, chimeWarning, flashBody } from '../lib/feedback';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
 import { TaskIllustration } from '../components/friendly/TaskIllustration';
 import { Segmented } from '../components/ui/segmented';
-import { useCategoryLabel, useVocabulary } from '../store/business';
+import { useBusiness, useCategoryLabel, useVocabulary } from '../store/business';
+import { EditSaleSaveDialog, editChanges } from '../components/EditSaleModal';
 import { withArticle } from '../../shared/lib/businessProfile';
 
 /** Door-printer failure on a phone sale: the cashier must walk the customer to
@@ -105,6 +106,10 @@ interface ProductHit {
 
 export default function SaleScreen({ onExit }: { onExit: () => void }) {
   const words = useVocabulary();
+  // One selling price per product unless the shop uses price lists. A cart
+  // that already carries another list (a duplicated wholesale sale) keeps
+  // the switch so the cashier can see and change it.
+  const priceListsInUse = useBusiness((s) => s.priceListsInUse);
   const categoryLabel = useCategoryLabel();
   const shiftId = useSession((s) => s.shiftId)!;
   const workerRole = useSession((s) => s.workerRole);
@@ -133,6 +138,12 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   const setCashGivenPesewas = useCart((s) => s.setCashGivenPesewas);
   const setCustomer = useCart((s) => s.setCustomer);
   const clearCart = useCart((s) => s.clear);
+  // A rung sale opened from Recent sales → Edit. The cart is changed as usual;
+  // F2 / Save changes opens EditSaleSaveDialog instead of taking payment.
+  const editing = useCart((s) => s.editing);
+  const putBackLine = useCart((s) => s.putBackLine);
+  const edit = editing ? editChanges(editing, lines) : null;
+  const [showEditSave, setShowEditSave] = useState(false);
 
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ProductHit[]>([]);
@@ -142,7 +153,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   const [completedToast, setCompletedToast] = useState<string | null>(null);
   // Structured copy of the last completion for the Friendly build's
   // "Sale complete" panel (the standard build shows completedToast).
-  const [completedInfo, setCompletedInfo] = useState<{ changePesewas: number | null; printerFailed: boolean; printerError?: string } | null>(null);
+  const [completedInfo, setCompletedInfo] = useState<{ changePesewas: number | null; printerFailed: boolean; printerError?: string; title?: string; message?: string } | null>(null);
   // Synchronous guard against a second tap/F2 landing before React re-renders
   // with submitting=true — both would otherwise post the same cart twice.
   const submitLockRef = useRef(false);
@@ -212,12 +223,12 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   // current cart channel, surface a banner offering to switch.
   useEffect(() => {
     const pref = (customer as { preferredChannel?: 'WALK_IN' | 'WHOLESALE' | 'ROUTE' | null } | null)?.preferredChannel ?? null;
-    if (pref && pref !== channel) {
+    if (priceListsInUse && pref && pref !== channel) {
       setChannelSwitchBanner(pref);
     } else {
       setChannelSwitchBanner(null);
     }
-  }, [customer, channel]);
+  }, [customer, channel, priceListsInUse]);
   const [showPaymentModal, setShowPaymentModal] = useState<PaymentMethod | null>(null);
   const isTouch = useIsTouch();
   // The key list behind the header's Help button (F1).
@@ -400,7 +411,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       // The checkout sheet handles its own keys (and Esc must close it, not
       // clear the cart underneath).
       if (submitLockRef.current || submitting || document.querySelector('[data-counter-dialog]')) return;
-      if (showTouchSheet || showSplit || showCustomerPicker || swapUnitFor || needsDiscountSupervisor || showReceiptPrint || showBarcodeScanner) return;
+      if (showTouchSheet || showSplit || showCustomerPicker || swapUnitFor || needsDiscountSupervisor || showReceiptPrint || showBarcodeScanner || showEditSave) return;
       // Don't intercept while a modal is open and an input is focused
       if (showPaymentModal && document.activeElement?.tagName === 'INPUT') return;
 
@@ -420,7 +431,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showPaymentModal, showTouchSheet, showSplit, showCustomerPicker, swapUnitFor, needsDiscountSupervisor, showReceiptPrint, showBarcodeScanner, submitting, paymentMethod, paymentReference, cashGiven, customer, lines.length, lastReceipt, allowUnrecordedStock]);
+  }, [showPaymentModal, showTouchSheet, showSplit, showCustomerPicker, swapUnitFor, needsDiscountSupervisor, showReceiptPrint, showBarcodeScanner, showEditSave, editing, submitting, paymentMethod, paymentReference, cashGiven, customer, lines.length, lastReceipt, allowUnrecordedStock]);
 
   useEffect(() => {
     if (!scrollHitIntoView.current) return;
@@ -430,6 +441,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
 
   function openPayment(method: PaymentMethod) {
     if (submitLockRef.current) return;
+    if (editing) { openEditSave(); return; }
     if (lines.length === 0) {
       setError('Add items before choosing payment.');
       return;
@@ -515,7 +527,17 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     searchRef.current?.focus();
   }
 
+  function openEditSave() {
+    // Read the store, not this render's values: the key handler that calls
+    // this keeps an older closure while only quantities change.
+    const cart = useCart.getState();
+    if (!cart.editing || !editChanges(cart.editing, cart.lines).changed) { setError('Change something in the cart first, or press Cancel edit.'); return; }
+    setError(null);
+    setShowEditSave(true);
+  }
+
   async function submitSale(supervisorOverride?: { id: string; pin: string }) {
+    if (editing) { openEditSave(); return; }
     if (submitting || submitLockRef.current) return;
     // Read payment fields fresh from the store. The touch checkout sheet sets
     // these and submits in the same tick, where the captured render selectors
@@ -743,6 +765,15 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
           </Button>
         )}
       />
+      {editing && (
+        <div className="bg-accent/10 border-b border-accent px-4 py-2 text-sm flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <span className="text-accent">
+            Editing sale #{editing.saleId.slice(-6)} · was {formatMoneyWithCurrency(editing.totalPesewas)}
+            {editing.quantitiesOnly ? ' · change quantities, then Save changes' : ' · change it like any cart, then Save changes'}
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => { clearCart(); setError(null); }}>Cancel edit</Button>
+        </div>
+      )}
       {fulfillingOrderId && (
         <div className="bg-accent/10 border-b border-accent px-4 py-2 text-accent text-sm text-center">
           Ringing WhatsApp order #{fulfillingOrderId.slice(-8)} — quoted prices loaded
@@ -765,9 +796,15 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                 <span className="text-xl font-semibold">Find {withArticle(words.item)}</span>
               </label>
             )}
+            {editing?.quantitiesOnly && (
+              <p className="text-sm text-text-secondary mb-2">
+                You can change how many of each item. Extra items are a new sale after you save.
+              </p>
+            )}
             <div className="flex gap-2">
               <Input
                 id="sale-search"
+                disabled={editing?.quantitiesOnly}
                 ref={searchRef}
                 type="text"
                 value={query}
@@ -792,7 +829,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
           </div>
           {/* Quick picks and results scroll together under the search box. */}
           <div ref={resultsRef} className="flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
-          <QuickPicks picks={quickPicks} onPick={(i) => addQuickPick.current(i)} announceKeys={!isTouch} />
+          {!editing?.quantitiesOnly && <QuickPicks picks={quickPicks} onPick={(i) => addQuickPick.current(i)} announceKeys={!isTouch} />}
           <ul className="overflow-y-auto max-h-[45vh] lg:max-h-none lg:overflow-visible">
             {hits.length === 0 && (
               <li className={FRIENDLY_UI_ENABLED ? 'px-5 py-5 text-lg text-text-secondary' : 'px-6 py-4 text-text-tertiary'}>{FRIENDLY_UI_ENABLED ? (query.trim() === '' ? `Type ${withArticle(words.item)} name above to find it.` : `No ${words.items} match. Check the spelling, or try fewer letters.`) : 'No products match.'}</li>
@@ -852,7 +889,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
         <section className="flex flex-col bg-bg-surface lg:min-h-0 lg:overflow-y-auto">
           <div className={`${FRIENDLY_UI_ENABLED ? 'px-5 py-3 gap-2.5' : 'px-6 py-4 gap-3'} border-b border-border flex flex-col`}>
             <div className={FRIENDLY_UI_ENABLED ? 'text-xl font-semibold' : 'text-text-secondary uppercase tracking-wider text-xs'}>Cart</div>
-            <div>
+            {!editing && (priceListsInUse || channel !== 'WALK_IN') && <div>
               <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-tertiary uppercase tracking-wider text-[10px] mb-1'}>{FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}</div>
               <Segmented
                 label={FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}
@@ -866,8 +903,8 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   { value: 'ROUTE', label: 'Route' },
                 ]}
               />
-            </div>
-            <div>
+            </div>}
+            {!editing && <div>
               <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-tertiary uppercase tracking-wider text-[10px] mb-1'}>Customer</div>
               {customer ? (
                 <div className="flex items-baseline justify-between gap-2 bg-bg-deep border border-border px-3 py-1.5">
@@ -897,8 +934,8 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   {FRIENDLY_UI_ENABLED ? '+ Add a customer (optional)' : '+ Attach customer (optional)'}
                 </button>
               )}
-            </div>
-            {channelSwitchBanner && (
+            </div>}
+            {channelSwitchBanner && !editing && (
               <div className="bg-bg-deep border border-warning px-3 py-2 text-warning text-xs flex items-center justify-between gap-2">
                 <span>{customer?.displayName} prefers <span className="font-semibold">{channelSwitchBanner.replace('_', ' ')}</span> pricing.</span>
                 <Button variant="warning" size="sm" className="h-7 px-2"
@@ -922,7 +959,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             {[...lines].reverse().map((l) => FRIENDLY_UI_ENABLED ? (
               <li key={`${l.productId}:${l.unitId}`} className="px-5 py-3 border-b border-border animate-cart-line-in">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-lg font-semibold text-text-primary wrap-break-word min-w-0">{l.name}</span>
+                  <span className="text-lg font-semibold text-text-primary wrap-break-word min-w-0">{l.name}<EditNote line={l} /></span>
                   <span key={l.quantity} className="inline-block font-mono tnum text-xl font-semibold animate-value-bump">{formatMoney(l.unitPricePesewas * l.quantity)}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -944,11 +981,11 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                     onClick={() => bumpQuantity(l.productId, +1, l.unitId)}
                    
                     aria-label={`One more ${l.name}`}>+</Button>
-                  <Button size="lg" className="min-h-12 rounded-xl border-2 px-4"
+                  {!editing?.quantitiesOnly && <Button size="lg" className="min-h-12 rounded-xl border-2 px-4"
                     type="button"
                     onClick={() => setSwapUnitFor({ productId: l.productId, unitId: l.unitId })}
                    
-                    title="Change unit">{l.unitName.toLowerCase()} <ChevronDownIcon aria-hidden="true" className="inline size-4 align-middle" /></Button>
+                    title="Change unit">{l.unitName.toLowerCase()} <ChevronDownIcon aria-hidden="true" className="inline size-4 align-middle" /></Button>}
                   <LinePrice line={l} canSet={canSetPrice} large
                     onSet={(pesewas) => setLinePrice(l.productId, l.unitId, pesewas)} />
                   {l.appliedTierId && l.appliedTierMinQuantity != null && (
@@ -962,7 +999,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             ) : (
               <li key={`${l.productId}:${l.unitId}`} className="px-6 py-3 border-b border-border animate-cart-line-in">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-text-primary truncate">{l.name}</span>
+                  <span className="text-text-primary truncate">{l.name}<EditNote line={l} /></span>
                   <span key={l.quantity} className="inline-block font-mono tnum animate-value-bump">{formatMoney(l.unitPricePesewas * l.quantity)}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 mt-1 text-text-tertiary text-xs">
@@ -980,10 +1017,12 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                     onClick={() => bumpQuantity(l.productId, +1, l.unitId)}
                    
                     aria-label="Increase quantity">+</Button>
-                  <Button size="sm" className="text-[10px] uppercase tracking-wider h-7 px-2"
+                  {editing?.quantitiesOnly
+                    ? <span className="text-[10px] uppercase tracking-wider px-2">{l.unitName}</span>
+                    : <Button size="sm" className="text-[10px] uppercase tracking-wider h-7 px-2"
                     onClick={() => setSwapUnitFor({ productId: l.productId, unitId: l.unitId })}
                    
-                    title="Swap unit">{l.unitName}</Button>
+                    title="Swap unit">{l.unitName}</Button>}
                   <LinePrice line={l} canSet={canSetPrice}
                     onSet={(pesewas) => setLinePrice(l.productId, l.unitId, pesewas)} />
                   {l.appliedTierId && l.appliedTierMinQuantity != null && (
@@ -996,9 +1035,44 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                 </div>
               </li>
             ))}
+            {edit?.removed.map((l) => (
+              <li key={`removed:${l.saleLineId}`} className={`${FRIENDLY_UI_ENABLED ? 'px-5 py-3 text-base' : 'px-6 py-3 text-sm'} border-b border-border bg-bg-elevated/40 flex items-center justify-between gap-3`}>
+                <span className="min-w-0">
+                  <span className="line-through text-text-tertiary">{l.name}</span>
+                  <span className="block text-xs text-text-tertiary">Removed — was {l.quantity} × {formatMoney(l.unitPricePesewas)}</span>
+                </span>
+                <Button size={FRIENDLY_UI_ENABLED ? 'lg' : 'sm'} onClick={() => putBackLine(l.saleLineId!)}>
+                  <Undo2Icon aria-hidden="true" />Put back
+                </Button>
+              </li>
+            ))}
           </ul>
 
           <div className={`border-t border-border ${FRIENDLY_UI_ENABLED ? 'px-5 py-3' : 'px-6 py-4'} flex flex-col gap-2`}>
+            {editing && edit ? (<>
+              <Row label="Was" value={formatMoney(editing.totalPesewas)} />
+              {FRIENDLY_UI_ENABLED ? (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 mt-1 pt-2 border-t-2 border-border">
+                  <span className="text-xl font-semibold">Now</span>
+                  <span className="inline-block font-mono tnum text-3xl font-bold text-accent whitespace-nowrap">{formatMoneyWithCurrency(edit.newTotalPesewas)}</span>
+                </div>
+              ) : (
+                <Row label="NOW" value={formatMoney(edit.newTotalPesewas)} large />
+              )}
+              <div className="text-sm text-text-secondary">
+                {edit.deltaPesewas > 0 ? <>Collect <span className="font-mono tnum text-text-primary">{formatMoneyWithCurrency(edit.deltaPesewas)}</span> more</>
+                  : edit.deltaPesewas < 0 ? <>Give back <span className="font-mono tnum text-text-primary">{formatMoneyWithCurrency(-edit.deltaPesewas)}</span></>
+                  : edit.changed ? 'Same total' : 'Nothing changed yet'}
+              </div>
+              <Button variant="primary" size="lg" className={FRIENDLY_UI_ENABLED ? 'mt-2 min-h-16 rounded-2xl text-xl font-bold' : 'mt-2'}
+                onClick={openEditSave} disabled={!edit.changed || lines.length === 0}>
+                Save changes <span className="kbd">F2</span>
+              </Button>
+              <Button className={FRIENDLY_UI_ENABLED ? 'min-h-12 rounded-xl border-2' : ''}
+                onClick={() => { clearCart(); setError(null); }}>
+                Cancel edit
+              </Button>
+            </>) : (<>
             <Row label="Subtotal" value={formatMoney(subtotal)} />
 
             <div className="grid grid-cols-[1fr_2fr] gap-2 items-baseline">
@@ -1118,6 +1192,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                 </Button>
               </>
             )}
+            </>)}
 
             {!FRIENDLY_UI_ENABLED && completedToast && (
               <div className={`rounded-lg border px-4 py-2 text-sm flex items-center justify-between gap-3 ${completedInfo?.printerFailed ? 'border-warning bg-warning/10 text-warning' : 'border-success bg-success/10 text-success'}`}>
@@ -1147,6 +1222,23 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
         </fieldset>
       </main>
 
+      {showEditSave && editing && (
+        <EditSaleSaveDialog
+          editing={editing}
+          lines={lines}
+          onCancel={() => setShowEditSave(false)}
+          onDone={(msg, printerFailed) => {
+            setShowEditSave(false);
+            clearCart();
+            setLastReceipt(null);
+            setError(null);
+            setCompletedToast(msg);
+            setCompletedInfo({ changePesewas: null, printerFailed, title: 'Sale edited', message: msg });
+            scheduleCompletionClear();
+          }}
+        />
+      )}
+
       {showKeys && (
         <SaleKeysDialog quickPickCount={Math.min(quickPicks.length, QUICK_PICK_COUNT)} onClose={() => setShowKeys(false)} />
       )}
@@ -1155,8 +1247,9 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
               <CompletionDialog onPrint={() => { if (lastReceipt) setShowReceiptPrint(true); }} stacked={receiptDialog}>
                 <div className="flex items-center gap-3">
                   <TaskIllustration name="check" size={52} />
-                  <span className="text-2xl font-bold text-success">Sale complete</span>
+                  <span className="text-2xl font-bold text-success">{completedInfo.title ?? 'Sale complete'}</span>
                 </div>
+                {completedInfo.message && <p className="text-lg">{completedInfo.message}</p>}
                 {completedInfo.changePesewas != null && (
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <span className="text-xl font-semibold">Change to give</span>
@@ -1722,6 +1815,16 @@ function LinePrice({ line, canSet, onSet, large = false }: {
       />
     </span>
   );
+}
+
+/** In an edited sale: what a line was, or that it was added. */
+function EditNote({ line }: { line: CartLine }) {
+  const editing = useCart((s) => s.editing);
+  if (!editing) return null;
+  if (!line.saleLineId) return <span className="block text-xs text-accent font-normal">Added</span>;
+  const orig = editing.originalLines.find((o) => o.saleLineId === line.saleLineId);
+  if (!orig || (orig.quantity === line.quantity && orig.unitPricePesewas === line.unitPricePesewas)) return null;
+  return <span className="block text-xs text-accent font-normal">Was {orig.quantity} × {formatMoney(orig.unitPricePesewas)}</span>;
 }
 
 function Row({ label, value, large }: { label: string; value: string; large?: boolean }) {

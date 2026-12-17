@@ -72,7 +72,7 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold">Supervisor actions to check</h2>
+            <h2 className="text-lg font-semibold">Staff actions to check</h2>
             <p className="text-sm text-text-secondary mt-1">
               Supervisors void, edit, change prices and receive without waiting for approval. Look over each one and mark it checked.
               Checking doesn't change anything in the books.

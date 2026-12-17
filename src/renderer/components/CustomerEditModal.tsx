@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { useBusiness } from '../store/business';
 import { counter } from '../lib/ipc';
 import { formatMoney, parseCedisToPesewas } from '../../shared/lib/money';
 import { FeedbackBanner } from './FeedbackBanner';
@@ -37,6 +38,7 @@ export function CustomerEditModal({ customer, canEditCreditPolicy, onCancel, onS
   onSaved: () => void;
 }) {
   const [displayName, setDisplayName] = useState(customer.displayName);
+  const priceListsInUse = useBusiness((s) => s.priceListsInUse);
   const [phone, setPhone] = useState(customer.phone);
   const [alternatePhone, setAlternatePhone] = useState(customer.alternatePhone ?? '');
   const [customerType, setCustomerType] = useState(customer.customerType as typeof CUSTOMER_TYPES[number]['code']);
@@ -104,11 +106,13 @@ export function CustomerEditModal({ customer, canEditCreditPolicy, onCancel, onS
           <Field label="Alternate phone"><Input className="font-mono" value={alternatePhone} onChange={(e) => setAlternatePhone(e.target.value)} placeholder="Optional" /></Field>
           <Field label="Business name"><Input value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="Optional" /></Field>
           <Field label="Location description"><Input value={locationDescription} onChange={(e) => setLocationDescription(e.target.value)} placeholder="Landmark or delivery area" /></Field>
+          {priceListsInUse && (
           <Field label="Preferred sales channel">
             <NativeSelect value={preferredChannel} onChange={(e) => setPreferredChannel(e.target.value as typeof preferredChannel)}>
               <option value="">No preference</option><option value="WALK_IN">Walk-in</option><option value="WHOLESALE">Wholesale</option><option value="ROUTE">Route</option>
             </NativeSelect>
           </Field>
+          )}
         </section>
 
         <section className="subpanel p-4 flex flex-col gap-4">

@@ -1,13 +1,16 @@
-// ReportsScreen — tabbed shell.
+// ReportsScreen — five tabs, each answering one question:
 //
-// Top-level routes:
-//   Overview  — Pass 1 dashboard (single bundle, KPI cards + sparkline + lists)
-//   Sales     — date-ranged revenue grouped by day/week/month, by channel/method/cashier
-//   Margin    — gross-margin by product + category, sold-below-cost panel
-//   Inventory — point-in-time stock valuation with days-of-supply
+//   Overview — how did we do?          Summary (KPI cards) · Charts
+//   Sales    — what sold, to whom?     Sales · Customers · Prices
+//   Stock    — what do I have?         Inventory valuation, days of supply
+//   Profit   — am I making money?      By product (margin) · Profit & loss (owner)
+//   Money    — what can I spend, what do I owe?
+//              Summary (Kept and free, and every owner card) · Cash · Position ·
+//              Bills owed · Drawings · Taxes · Risks (who the shop relies on,
+//              what if). Owners only, except Taxes.
 //
-// Each tab loads its own data independently when first opened so we don't pay
-// for queries the user isn't looking at.
+// Every report shares one date range (useReportRange). Each view loads its own
+// data when first opened so we don't pay for queries nobody looks at.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AppHeader } from '../components/AppHeader';
@@ -20,8 +23,6 @@ import { DrawingsTab } from './reports/DrawingsTab';
 import { PriceIntelligenceTab } from './reports/PriceIntelligenceTab';
 import { CustomerIntelligenceTab } from './reports/CustomerIntelligenceTab';
 import { TaxesTab } from './reports/TaxesTab';
-import { BalanceSheetTab } from './reports/BalanceSheetTab';
-import { CashflowTab } from './reports/CashflowTab';
 import { OwnerManagementTab } from './reports/OwnerManagementTab';
 import { counter } from '../lib/ipc';
 import { FeedbackBanner } from '../components/FeedbackBanner';
@@ -31,12 +32,40 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { NavTab } from '../components/ui/nav-tab';
 import { Input } from '../components/ui/input';
+import { Segmented } from '../components/ui/segmented';
 
-type Tab =
-  | 'owner-summary' | 'profit' | 'position' | 'management-cash'
-  | 'obligations' | 'concentration' | 'downside'
-  | 'overview' | 'sales' | 'graphs' | 'taxes' | 'balance' | 'cashflow'
-  | 'margin' | 'inventory' | 'drawings' | 'prices' | 'customers';
+type Tab = 'overview' | 'sales' | 'stock' | 'profit' | 'money';
+type View =
+  | 'summary' | 'charts'
+  | 'sales' | 'customers' | 'prices'
+  | 'stock'
+  | 'margin' | 'pnl'
+  | 'money' | 'cash' | 'position' | 'obligations' | 'drawings' | 'taxes' | 'risks';
+
+const TAB_LABELS: Record<Tab, string> = {
+  overview: 'Overview', sales: 'Sales', stock: 'Stock', profit: 'Profit', money: 'Money',
+};
+
+/** The views under each tab, the first is where the tab opens. */
+function viewsFor(tab: Tab, owner: boolean): Array<{ value: View; label: string }> {
+  switch (tab) {
+    case 'overview': return [{ value: 'summary', label: 'Summary' }, { value: 'charts', label: 'Charts' }];
+    case 'sales': return [
+      { value: 'sales', label: 'Sales' }, { value: 'customers', label: 'Customers' }, { value: 'prices', label: 'Prices' },
+    ];
+    case 'stock': return [{ value: 'stock', label: 'Stock' }];
+    case 'profit': return owner
+      ? [{ value: 'margin', label: 'By product' }, { value: 'pnl', label: 'Profit & loss' }]
+      : [{ value: 'margin', label: 'By product' }];
+    case 'money': return owner
+      ? [
+        { value: 'money', label: 'Summary' }, { value: 'cash', label: 'Cash' }, { value: 'position', label: 'Position' },
+        { value: 'obligations', label: 'Bills owed' }, { value: 'drawings', label: 'Drawings' },
+        { value: 'taxes', label: 'Taxes' }, { value: 'risks', label: 'Risks' },
+      ]
+      : [{ value: 'taxes', label: 'Taxes' }];
+  }
+}
 
 interface Props {
   onExit: () => void;
@@ -51,11 +80,18 @@ export default function ReportsScreen({
   onExit, onOpenCustomers, onOpenSummary, onOpenStocktake,
   onOpenSupplierPayments, onOpenReorder,
 }: Props) {
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTabState] = useState<Tab>('overview');
+  const [view, setView] = useState<View>('summary');
   const workerRole = useSession((state) => state.workerRole);
   const isOwner = workerRole === 'OWNER' || workerRole === 'FOUNDER';
   const accessToken = useReportAccess((state) => state.accessToken);
   const scopes = useReportAccess((state) => state.scopes);
+  const ownerReports = isOwner && scopes.includes('OWNER');
+  const views = viewsFor(tab, ownerReports);
+  function setTab(next: Tab) {
+    setTabState(next);
+    setView(viewsFor(next, ownerReports)[0]!.value);
+  }
   const idleExpiresAt = useReportAccess((state) => state.idleExpiresAt);
   const setUnlocked = useReportAccess((state) => state.unlock);
   const touchAccess = useReportAccess((state) => state.touch);
@@ -88,11 +124,12 @@ export default function ReportsScreen({
     setUnlocked(result.data.accessToken, result.data.scopes, result.data.idleExpiresAt);
   }
 
+  const t = accessToken!;
   const tabContent = (
     <>
-      {tab === 'overview' && (
+      {view === 'summary' && (
         <OverviewTab
-          reportAccessToken={accessToken!}
+          reportAccessToken={t}
           onOpenCustomers={onOpenCustomers}
           onOpenSummary={onOpenSummary}
           onOpenStocktake={onOpenStocktake}
@@ -100,23 +137,25 @@ export default function ReportsScreen({
           onOpenReorder={onOpenReorder}
         />
       )}
-      {tab === 'sales' && <SalesTab reportAccessToken={accessToken!} />}
-      {tab === 'graphs' && <GraphsTab reportAccessToken={accessToken!} />}
-      {tab === 'taxes' && <TaxesTab reportAccessToken={accessToken!} />}
-      {tab === 'balance' && <BalanceSheetTab reportAccessToken={accessToken!} />}
-      {tab === 'cashflow' && <CashflowTab reportAccessToken={accessToken!} />}
-      {tab === 'margin' && <MarginTab reportAccessToken={accessToken!} />}
-      {tab === 'inventory' && <InventoryTab reportAccessToken={accessToken!} />}
-      {tab === 'drawings' && <DrawingsTab reportAccessToken={accessToken!} />}
-      {tab === 'prices' && <PriceIntelligenceTab reportAccessToken={accessToken!} />}
-      {tab === 'customers' && <CustomerIntelligenceTab reportAccessToken={accessToken!} />}
-      {tab === 'owner-summary' && <OwnerManagementTab view="summary" reportAccessToken={accessToken!} />}
-      {tab === 'profit' && <OwnerManagementTab view="profit" reportAccessToken={accessToken!} />}
-      {tab === 'position' && <OwnerManagementTab view="position" reportAccessToken={accessToken!} />}
-      {tab === 'management-cash' && <OwnerManagementTab view="cash" reportAccessToken={accessToken!} />}
-      {tab === 'obligations' && <OwnerManagementTab view="obligations" reportAccessToken={accessToken!} />}
-      {tab === 'concentration' && <OwnerManagementTab view="concentration" reportAccessToken={accessToken!} />}
-      {tab === 'downside' && <OwnerManagementTab view="downside" reportAccessToken={accessToken!} />}
+      {view === 'charts' && <GraphsTab reportAccessToken={t} />}
+      {view === 'sales' && <SalesTab reportAccessToken={t} />}
+      {view === 'customers' && <CustomerIntelligenceTab reportAccessToken={t} />}
+      {view === 'prices' && <PriceIntelligenceTab reportAccessToken={t} />}
+      {view === 'stock' && <InventoryTab reportAccessToken={t} />}
+      {view === 'margin' && <MarginTab reportAccessToken={t} />}
+      {view === 'pnl' && <OwnerManagementTab view="profit" reportAccessToken={t} />}
+      {view === 'money' && <OwnerManagementTab view="summary" reportAccessToken={t} />}
+      {view === 'cash' && <OwnerManagementTab view="cash" reportAccessToken={t} />}
+      {view === 'position' && <OwnerManagementTab view="position" reportAccessToken={t} />}
+      {view === 'obligations' && <OwnerManagementTab view="obligations" reportAccessToken={t} />}
+      {view === 'drawings' && <DrawingsTab reportAccessToken={t} />}
+      {view === 'taxes' && <TaxesTab reportAccessToken={t} />}
+      {view === 'risks' && (
+        <div className="flex flex-col gap-8">
+          <OwnerManagementTab view="concentration" reportAccessToken={t} />
+          <OwnerManagementTab view="downside" reportAccessToken={t} />
+        </div>
+      )}
     </>
   );
   useEffect(() => {
@@ -171,7 +210,7 @@ export default function ReportsScreen({
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle={`reports — ${tab}`} onBack={onExit} />
+      <AppHeader subtitle={`reports — ${TAB_LABELS[tab].toLowerCase()}`} onBack={onExit} />
       <main className="@container flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 flex flex-col gap-5">
         {!accessToken ? (
           <form onSubmit={(event) => void unlockReports(event)} className="panel max-w-xl p-6 sm:p-8 flex flex-col gap-5">
@@ -201,40 +240,16 @@ export default function ReportsScreen({
           <Button variant="secondary" onClick={() => void lockReports('MANUAL')}>Lock now</Button>
         </div>
         <div className="panel p-3 flex flex-col gap-3">
-          {isOwner && scopes.includes('OWNER') && (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <div className="eyebrow w-24 shrink-0">Owner</div>
-            <div className="flex overflow-x-auto">
-            {isOwner && scopes.includes('OWNER') && (
-              <>
-                <TabBtn active={tab === 'owner-summary'} onClick={() => setTab('owner-summary')}>Owner Summary</TabBtn>
-                <TabBtn active={tab === 'profit'} onClick={() => setTab('profit')}>Profit</TabBtn>
-                <TabBtn active={tab === 'position'} onClick={() => setTab('position')}>Position</TabBtn>
-                <TabBtn active={tab === 'management-cash'} onClick={() => setTab('management-cash')}>Cash</TabBtn>
-                <TabBtn active={tab === 'obligations'} onClick={() => setTab('obligations')}>Obligations</TabBtn>
-                <TabBtn active={tab === 'concentration'} onClick={() => setTab('concentration')}>Concentration</TabBtn>
-                <TabBtn active={tab === 'downside'} onClick={() => setTab('downside')}>Downside</TabBtn>
-                <TabBtn active={tab === 'balance'} onClick={() => setTab('balance')}>Legacy position</TabBtn>
-                <TabBtn active={tab === 'cashflow'} onClick={() => setTab('cashflow')}>Legacy cashflow</TabBtn>
-                <TabBtn active={tab === 'drawings'} onClick={() => setTab('drawings')}>Drawings</TabBtn>
-              </>
-            )}
+          <nav aria-label="Reports" className="flex overflow-x-auto">
+            {(Object.keys(TAB_LABELS) as Tab[]).map((key) => (
+              <TabBtn key={key} active={tab === key} onClick={() => setTab(key)}>{TAB_LABELS[key]}</TabBtn>
+            ))}
+          </nav>
+          {views.length > 1 && (
+            <div className="overflow-x-auto">
+              <Segmented label={`${TAB_LABELS[tab]} views`} value={view} onChange={setView} options={views} />
             </div>
-          </div>
           )}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <div className="eyebrow w-24 shrink-0">Operational</div>
-            <div className="flex overflow-x-auto">
-            <TabBtn active={tab === 'overview'} onClick={() => setTab('overview')}>Overview</TabBtn>
-            <TabBtn active={tab === 'sales'} onClick={() => setTab('sales')}>Sales</TabBtn>
-            <TabBtn active={tab === 'graphs'} onClick={() => setTab('graphs')}>Graphs</TabBtn>
-            <TabBtn active={tab === 'taxes'} onClick={() => setTab('taxes')}>Taxes</TabBtn>
-            <TabBtn active={tab === 'margin'} onClick={() => setTab('margin')}>Margin</TabBtn>
-            <TabBtn active={tab === 'inventory'} onClick={() => setTab('inventory')}>Inventory</TabBtn>
-            <TabBtn active={tab === 'prices'} onClick={() => setTab('prices')}>Prices</TabBtn>
-            <TabBtn active={tab === 'customers'} onClick={() => setTab('customers')}>Customers</TabBtn>
-            </div>
-          </div>
         </div>
 
         {tabContent}

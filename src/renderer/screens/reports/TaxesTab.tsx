@@ -3,7 +3,7 @@ import { counter } from '../../lib/ipc';
 import { useBankInUse } from '../../store/paymentSettings';
 import { formatMoney, formatMoneyWithCurrency, parseCedisToPesewas } from '../../../shared/lib/money';
 import type { ReportsTaxesResponse, ReportsTaxPaymentRecordRequest } from '../../../shared/types/ipc';
-import { DateRangePicker, defaultDateRange, type DateRange } from '../../components/DateRangePicker';
+import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
 import { Textarea } from '../../components/ui/textarea';
@@ -23,7 +23,7 @@ const PAYMENT_METHODS: Array<{ code: TaxPaymentMethod; label: string }> = [
 ];
 
 export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
-  const [range, setRange] = useState<DateRange>(defaultDateRange());
+  const [range, setRange] = useReportRange();
   const [data, setData] = useState<ReportsTaxesResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

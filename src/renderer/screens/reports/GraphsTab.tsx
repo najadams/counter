@@ -21,7 +21,7 @@ import {
 import { counter } from '../../lib/ipc';
 import { formatMoneyWithCurrency } from '../../../shared/lib/money';
 import type { ReportsGraphsResponse } from '../../../shared/types/ipc';
-import { DateRangePicker, defaultDateRange, type DateRange } from '../../components/DateRangePicker';
+import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
@@ -82,7 +82,7 @@ function labelize(value: string): string {
 }
 
 export function GraphsTab({ reportAccessToken }: { reportAccessToken: string }) {
-  const [range, setRange] = useState<DateRange>(defaultDateRange());
+  const [range, setRange] = useReportRange();
   const [data, setData] = useState<ReportsGraphsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

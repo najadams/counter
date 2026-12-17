@@ -58,6 +58,7 @@ export function ProductsTab() {
   const [error, setError] = useState<string | null>(null);
   const categoryLabel = useCategoryLabel();
   const loadCategories = useBusiness((s) => s.loadCategories);
+  const priceListsInUse = useBusiness((s) => s.priceListsInUse);
 
   async function refresh() {
     const r = await counter.adminListProducts();
@@ -116,9 +117,9 @@ export function ProductsTab() {
               <TableHead className="px-3">Product</TableHead>
               <TableHead className="px-3">Category</TableHead>
               <TableHead className="px-3 text-right">Cost</TableHead>
-              <TableHead className="px-3 text-right">Walk-in</TableHead>
-              <TableHead className="px-3 text-right">Wholesale</TableHead>
-              <TableHead className="px-3 text-right">Route</TableHead>
+              <TableHead className="px-3 text-right">{priceListsInUse ? 'Walk-in' : 'Price'}</TableHead>
+              {priceListsInUse && <TableHead className="px-3 text-right">Wholesale</TableHead>}
+              {priceListsInUse && <TableHead className="px-3 text-right">Route</TableHead>}
               <TableHead className="px-3 text-right">On hand</TableHead>
               <TableHead className="px-3 text-right">Reorder</TableHead>
               <TableHead className="px-3">Status</TableHead>
@@ -137,8 +138,8 @@ export function ProductsTab() {
                   <TableCell className="px-3 py-2">{categoryLabel(p.category)}</TableCell>
                   <TableCell className="px-3 py-2 text-right font-mono tnum">{formatMoney(p.costPricePesewas)}</TableCell>
                   <TableCell className={`px-3 py-2 text-right font-mono tnum ${lowMargin ? 'text-danger' : ''}`}>{formatMoney(p.walkInPricePesewas)}</TableCell>
-                  <TableCell className="px-3 py-2 text-right font-mono tnum">{formatMoney(p.wholesalePricePesewas)}</TableCell>
-                  <TableCell className="px-3 py-2 text-right font-mono tnum">{formatMoney(p.routePricePesewas)}</TableCell>
+                  {priceListsInUse && <TableCell className="px-3 py-2 text-right font-mono tnum">{formatMoney(p.wholesalePricePesewas)}</TableCell>}
+                  {priceListsInUse && <TableCell className="px-3 py-2 text-right font-mono tnum">{formatMoney(p.routePricePesewas)}</TableCell>}
                   <TableCell className={`px-3 py-2 text-right font-mono tnum ${p.unitsOnHand <= p.reorderThreshold && p.reorderThreshold > 0 ? 'text-warning' : ''}`}
                       title={`${p.unitsOnHand} canonical units`}>
                     {p.units.length > 1
@@ -209,6 +210,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
   const categories = useBusiness((s) => s.categories);
   const loadCategories = useBusiness((s) => s.loadCategories);
   const emptiesInUse = useBusiness((s) => s.emptiesInUse);
+  const priceListsInUse = useBusiness((s) => s.priceListsInUse);
   const sellsDrinks = useBusiness((s) => s.profile === 'DRINKS');
   // Hidden categories stay selectable on a product already filed under one.
   const categoryOptions = categories.filter((c) => c.active || c.code === existing?.category);
@@ -229,7 +231,6 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
   }
   const [brand, setBrand] = useState(existing?.brand ?? '');
   const [barcode, setBarcode] = useState(existing?.barcode ?? '');
-  const [packSize, setPackSize] = useState(String(existing?.packSizeUnits ?? 1));
   const [volumeMl, setVolumeMl] = useState(existing?.unitVolumeMl != null ? String(existing.unitVolumeMl) : '');
   const [isReturnable, setIsReturnable] = useState(existing?.isReturnable ?? false);
   const [deposit, setDeposit] = useState(existing ? formatMoney(existing.bottleDepositPesewas) : '0.00');
@@ -245,6 +246,15 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
   const [packOf, setPackOf] = useState(
     existing && existing.packSizeUnits > 1 ? String(existing.packSizeUnits) : '',
   );
+  // The pack size is no longer typed on its own: it's the pack the prices are
+  // typed for, else the biggest unit, else what was saved before.
+  function packSizeToSave(): number {
+    if (packFactor) return packFactor;
+    const unitFactors = (mode === 'add' ? draftUnits : savedUnits.filter((u) => u.active))
+      .map((u) => u.conversionFactor);
+    const biggest = Math.max(1, ...unitFactors);
+    return biggest > 1 ? biggest : (existing?.packSizeUnits ?? 1);
+  }
   const packFactor = priceBasis === 'PACK' ? positiveInt(packOf) : null;
   const [reorderThreshold, setReorderThreshold] = useState(String(existing?.reorderThreshold ?? 0));
   const [reorderQty, setReorderQty] = useState(String(existing?.reorderQuantity ?? 0));
@@ -292,7 +302,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
     const factor = Number(du_factor.replace(/\D/g, ''));
     const price = parseCedisToPesewas(du_price);
     if (!name) { showModalError('Unit name is required.'); return; }
-    if (!factor || factor <= 0) { showModalError('Conversion factor must be a positive integer.'); return; }
+    if (!factor || factor <= 0) { showModalError('Type how many pieces are in one ' + (name || 'unit') + '.'); return; }
     if (price == null) { showModalError('Price must be a valid amount (e.g. 12.50).'); return; }
     if (!du_sale && !du_purchase) { showModalError('Mark the unit as sellable, purchasable, or both.'); return; }
     if (draftUnits.some((u) => u.unitName === name)) {
@@ -357,7 +367,10 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
     const costEach = eachPesewas(cost);
     if (costEach == null) return null;
     const prices: SellingPrice[] = [];
-    for (const [label, s] of [['Walk-in', walkIn], ['Wholesale', wholesale], ['Route', route]] as const) {
+    const priced = priceListsInUse
+      ? [['Walk-in', walkIn], ['Wholesale', wholesale], ['Route', route]] as const
+      : [['Selling price', walkIn]] as const;
+    for (const [label, s] of priced) {
       const each = s.trim() === '' ? null : eachPesewas(s);
       if (each != null) prices.push({ label, factor: 1, pricePesewas: each });
     }
@@ -401,8 +414,14 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
     }
     const costP = eachPesewas(cost);
     const walkInP = eachPesewas(walkIn);
-    const wholesaleP = eachPesewas(wholesale);
-    const routeP = eachPesewas(route);
+    // With price lists off there is one selling price. Wholesale and route
+    // follow it, unless they were already set apart (the owner switched price
+    // lists off later): those are kept for when they come back on.
+    const followsWalkIn = (p: number | undefined) => !existing || p === existing.walkInPricePesewas;
+    const wholesaleP = priceListsInUse || followsWalkIn(existing?.wholesalePricePesewas)
+      ? eachPesewas(priceListsInUse ? wholesale : walkIn) : existing!.wholesalePricePesewas;
+    const routeP = priceListsInUse || followsWalkIn(existing?.routePricePesewas)
+      ? eachPesewas(priceListsInUse ? route : walkIn) : existing!.routePricePesewas;
     const depositP = parseCedisToPesewas(deposit);
     if (
       costP == null || walkInP == null || wholesaleP == null || routeP == null ||
@@ -418,7 +437,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
       setSubmitting(false);
       return;
     }
-    const packSizeN = parseInt(packSize) ?? 1;
+    const packSizeN = packSizeToSave();
     const reorderThresholdN = parseInt(reorderThreshold) ?? 0;
     const reorderQtyN = parseInt(reorderQty) ?? 0;
     const leadTimeN = parseInt(leadTime) ?? 7;
@@ -544,10 +563,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
             <Input value={brand} onChange={(e) => setBrand(e.target.value)} />
           </Field>
         </div>
-        <div className={sellsDrinks ? 'grid grid-cols-3 gap-3' : 'grid grid-cols-2 gap-3'}>
-          <Field label="Pack size (units)">
-            <Input value={packSize} onChange={(e) => setPackSize(e.target.value.replace(/\D/g, ''))} className="font-mono tnum" />
-          </Field>
+        <div className="grid grid-cols-2 gap-3">
           {sellsDrinks && (
             <Field label="Volume (ml)">
               <Input value={volumeMl} onChange={(e) => setVolumeMl(e.target.value.replace(/\D/g, ''))} className="font-mono tnum" />
@@ -592,19 +608,26 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
             price of one piece, rounded to the nearest pesewa.
           </div>
         )}
-        <div className="grid grid-cols-4 gap-3">
+        <div className={priceListsInUse ? 'grid grid-cols-4 gap-3' : 'grid grid-cols-2 gap-3'}>
           <Field label={priceBasis === 'PACK' ? 'Cost (pack)' : 'Cost'} hint={perPieceHint(cost)}>
             <Input value={cost} onChange={(e) => setCost(e.target.value)} className="font-mono tnum" />
           </Field>
-          <Field label={priceBasis === 'PACK' ? 'Walk-in (pack)' : 'Walk-in'} hint={perPieceHint(walkIn)}>
+          <Field label={priceListsInUse
+              ? (priceBasis === 'PACK' ? 'Walk-in (pack)' : 'Walk-in')
+              : (priceBasis === 'PACK' ? 'Selling price (pack)' : 'Selling price')}
+            hint={perPieceHint(walkIn)}>
             <Input value={walkIn} onChange={(e) => setWalkIn(e.target.value)} className="font-mono tnum" />
           </Field>
-          <Field label={priceBasis === 'PACK' ? 'Wholesale (pack)' : 'Wholesale'} hint={perPieceHint(wholesale)}>
-            <Input value={wholesale} onChange={(e) => setWholesale(e.target.value)} className="font-mono tnum" />
-          </Field>
-          <Field label={priceBasis === 'PACK' ? 'Route (pack)' : 'Route'} hint={perPieceHint(route)}>
-            <Input value={route} onChange={(e) => setRoute(e.target.value)} className="font-mono tnum" />
-          </Field>
+          {priceListsInUse && (
+            <>
+              <Field label={priceBasis === 'PACK' ? 'Wholesale (pack)' : 'Wholesale'} hint={perPieceHint(wholesale)}>
+                <Input value={wholesale} onChange={(e) => setWholesale(e.target.value)} className="font-mono tnum" />
+              </Field>
+              <Field label={priceBasis === 'PACK' ? 'Route (pack)' : 'Route'} hint={perPieceHint(route)}>
+                <Input value={route} onChange={(e) => setRoute(e.target.value)} className="font-mono tnum" />
+              </Field>
+            </>
+          )}
         </div>
         {belowCost && (
           <FeedbackBanner tone="warning" className="-mt-2">
@@ -649,10 +672,9 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
               Sellable / purchasable units (optional)
             </h4>
             <div className="text-text-tertiary text-xs">
-              Add BOX, PACK, BAG_50KG, etc. now and they'll be created with the
-              product in one go. You can also add them later from the edit view.
-              Stock is tracked in the canonical single unit; each row's factor
-              multiplies in (e.g. BOX × 12 means one box = 12 pieces).
+              Add CRATE, BOX, PACK, BAG_50KG, etc. if the product is also sold or
+              bought in bigger sizes. Stock is counted in pieces, so say how many
+              pieces each size holds (1 CRATE = 24 pieces).
             </div>
 
             {draftUnits.length > 0 && (
@@ -661,7 +683,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
                 <TableHeader>
                   <TableRow>
                     <TableHead className="px-3">Name</TableHead>
-                    <TableHead className="px-3 text-right">Factor</TableHead>
+                    <TableHead className="px-3 text-right">Pieces</TableHead>
                     <TableHead className="px-3 text-right">Price (each)</TableHead>
                     <TableHead className="px-3 text-center">Sale</TableHead>
                     <TableHead className="px-3 text-center">Purchase</TableHead>
@@ -672,7 +694,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
                   {draftUnits.map((u, idx) => (
                     <TableRow key={idx}>
                       <TableCell className="font-mono px-3 py-2">{u.unitName}</TableCell>
-                      <TableCell className="text-right font-mono tnum px-3 py-2">× {u.conversionFactor}</TableCell>
+                      <TableCell className="text-right font-mono tnum px-3 py-2">{u.conversionFactor}</TableCell>
                       <TableCell className="text-right font-mono tnum px-3 py-2">{formatMoney(u.pricePesewas)}</TableCell>
                       <TableCell className="text-center px-3 py-2"><YesNo value={u.isSaleUnit} /></TableCell>
                       <TableCell className="text-center px-3 py-2"><YesNo value={u.isPurchaseUnit} /></TableCell>
@@ -692,7 +714,7 @@ function ProductFormModal({ mode, existing, onCancel, onDone }: {
                   <Input value={du_name} onChange={(e) => setDuName(e.target.value.toUpperCase())}
                     placeholder="BOX, PACK, BAG_50KG…" className="font-mono" />
                 </Field>
-                <Field label="Factor">
+                <Field label="Pieces in one">
                   <Input value={du_factor} onChange={(e) => changeDraftFactor(e.target.value)}
                     placeholder="12" className="font-mono tnum text-right" />
                 </Field>
@@ -957,7 +979,7 @@ function ProductUnitsEditor({
     const factor = Number(editFactor.replace(/\D/g, ''));
     const price = parseCedisToPesewas(editPrice);
     if (!name || !factor || price == null) {
-      onError('Name, factor, and price are all required.');
+      onError('Name, pieces and price are all required.');
       return;
     }
     if (!editSale && !editPurchase) {
@@ -1004,7 +1026,7 @@ function ProductUnitsEditor({
     const factor = Number(draftFactor.replace(/\D/g, ''));
     const price = parseCedisToPesewas(draftPrice);
     if (!draftName.trim() || !factor || price == null) {
-      onError('Name, factor, and price are all required.');
+      onError('Name, pieces and price are all required.');
       return;
     }
     if (!draftIsSale && !draftIsPurchase) {
@@ -1040,17 +1062,17 @@ function ProductUnitsEditor({
       <div>
         <h4 className="text-text-secondary uppercase tracking-wider text-xs mb-1.5">Sellable / purchasable units</h4>
         <div className="text-text-tertiary text-xs leading-relaxed">
-          Define every way you transact this product — PIECE, BOX, BAG_50KG.
-          Stock is tracked in the smallest unit; the factor is how many smallest-units
-          are in that row (BOX × 12 = 12 pieces per box). If you only ever sell
-          whole boxes, just add ONE row with factor 1.
+          Every size this product is sold or bought in — PIECE, CRATE, BAG_50KG.
+          Stock is counted in pieces, so each size says how many pieces it holds
+          (1 CRATE = 24 pieces). If you only ever sell whole boxes, add one row
+          with 1 piece.
         </div>
       </div>
       <Table className="border border-border-subtle">
         <TableHeader>
           <TableRow className="bg-bg-deep/60">
             <TableHead className="px-3">Name</TableHead>
-            <TableHead className="text-right px-3">Factor</TableHead>
+            <TableHead className="text-right px-3">Pieces</TableHead>
             <TableHead className="text-right px-3">Price (each)</TableHead>
             <TableHead className="text-center px-3">Sale</TableHead>
             <TableHead className="text-center px-3">Purchase</TableHead>
@@ -1086,7 +1108,7 @@ function ProductUnitsEditor({
             ) : (
             <TableRow key={u.id}>
               <TableCell className="font-mono px-3 py-2">{u.unitName}</TableCell>
-              <TableCell className="text-right font-mono tnum px-3 py-2">× {u.conversionFactor}</TableCell>
+              <TableCell className="text-right font-mono tnum px-3 py-2">{u.conversionFactor}</TableCell>
               <TableCell className="text-right font-mono tnum px-3 py-2">{formatMoney(u.pricePesewas)}</TableCell>
               <TableCell className="text-center px-3 py-2"><YesNo value={u.isSaleUnit} /></TableCell>
               <TableCell className="text-center px-3 py-2"><YesNo value={u.isPurchaseUnit} /></TableCell>
@@ -1113,7 +1135,7 @@ function ProductUnitsEditor({
               placeholder="BOX, PACK, BAG_50KG…" />
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Factor</span>
+            <span className="text-text-secondary text-xs uppercase tracking-wider">Pieces in one</span>
             <Input className="font-mono tnum text-right" value={draftFactor} onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, '');
                 setDraftFactor(digits);

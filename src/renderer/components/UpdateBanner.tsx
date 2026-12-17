@@ -1,6 +1,6 @@
 // UpdateBanner — on HomeScreen for owners and supervisors, beside the backup
 // and sync banners. Shown when the main process's last update check found a
-// newer release (Settings → About has the details). "Remind tomorrow" hides it
+// newer release (Settings → This computer → About has the details). "Remind tomorrow" hides it
 // for a day, per version: a newer release shows straight away.
 
 import { useEffect, useState } from 'react';
@@ -61,7 +61,7 @@ export function UpdateBanner(): JSX.Element | null {
         <div className="text-xs text-text-secondary mt-1">
           {selfUpdating
             ? `${ready ? 'It is downloaded and' : 'It downloads by itself and'} installs when every shift is closed. Counter restarts by itself; sales, stock and settings stay as they are.`
-            : `Install it after closing the day${update.installerName ? ` (${update.installerName})` : ''}. Sales, stock and settings stay as they are. Settings → About has the steps.`}
+            : `Install it after closing the day${update.installerName ? ` (${update.installerName})` : ''}. Sales, stock and settings stay as they are. Settings → This computer → About has the steps.`}
         </div>
         {error && <div className="text-xs text-danger mt-1">{error}</div>}
       </div>

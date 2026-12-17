@@ -16,21 +16,31 @@ import type { ProductCategoryItem } from '../../shared/types/ipc';
 interface BusinessState {
   profile: BusinessProfile;
   emptiesInUse: boolean;
+  priceListsInUse: boolean;
   categories: ProductCategoryItem[];
   load: () => Promise<void>;
   loadCategories: () => Promise<void>;
-  setSettings: (s: { profile: BusinessProfile; emptiesInUse: boolean }) => void;
+  setSettings: (s: Partial<{ profile: BusinessProfile; emptiesInUse: boolean; priceListsInUse: boolean }>) => void;
 }
 
 export const useBusiness = create<BusinessState>((set) => ({
   profile: LEGACY_BUSINESS_PROFILE,
   emptiesInUse: BUSINESS_PROFILE_DEFS[LEGACY_BUSINESS_PROFILE].emptiesByDefault,
+  // On until the host says otherwise: an older host over the LAN has no such
+  // setting, and hiding a price list a shop uses would be worse than showing it.
+  priceListsInUse: true,
   categories: [],
   load: async () => {
     const [settings, categories] = await Promise.all([
       counter.businessGetSettings?.(), counter.categoryList?.(),
     ]);
-    if (settings?.success) set({ profile: settings.data.profile, emptiesInUse: settings.data.emptiesInUse });
+    if (settings?.success) {
+      set({
+        profile: settings.data.profile,
+        emptiesInUse: settings.data.emptiesInUse,
+        priceListsInUse: settings.data.priceListsInUse ?? true,
+      });
+    }
     if (categories?.success) set({ categories: categories.data.categories });
   },
   loadCategories: async () => {

@@ -4,6 +4,7 @@
 
 import { XIcon } from 'lucide-react';
 import { useState } from 'react';
+import { useBusiness } from '../store/business';
 import { counter } from '../lib/ipc';
 import { formatMoney, parseCedisToPesewas } from '../../shared/lib/money';
 import { FeedbackBanner } from './FeedbackBanner';
@@ -39,6 +40,7 @@ export function CustomerCreateModal({
   onCreated: (customer: NewCustomer) => void;
 }) {
   const [displayName, setDisplayName] = useState('');
+  const priceListsInUse = useBusiness((s) => s.priceListsInUse);
   const [phone, setPhone] = useState(initialPhone ?? '');
   const [customerType, setCustomerType] = useState<typeof TYPES[number]['code']>('WALK_IN_REGULAR');
   const [businessName, setBusinessName] = useState('');
@@ -124,6 +126,7 @@ export function CustomerCreateModal({
               <span className="block text-text-tertiary text-xs">Credit tenders are hard-blocked even when a limit is set.</span>
             </span>
           </label>
+          {priceListsInUse && (
           <Field label="Preferred channel" hint="When picked at the sale flow, the cart will offer to switch to this channel.">
             <NativeSelect value={preferredChannel} onChange={(e) => setPreferredChannel(e.target.value as typeof preferredChannel)} className="h-11">
               <option value="">No preference (use cart's channel)</option>
@@ -132,6 +135,7 @@ export function CustomerCreateModal({
               <option value="ROUTE">Route</option>
             </NativeSelect>
           </Field>
+          )}
           <div className="text-text-tertiary text-xs">
             Limit shown: <span className="font-mono tnum">{formatMoney(parseCedisToPesewas(creditLimit) ?? 0)}</span>.
             Leave 0 for customers without a formal limit.
