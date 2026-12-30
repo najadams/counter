@@ -1359,7 +1359,13 @@ The wording is the shop's: Settings → **Payments → Reminder message**
 `DEBT_REMINDER_TEMPLATE_CHANGED`), filling `{name} {shop} {owed} {overdue} {date}`.
 It says GHS, not the cedi sign, which would push an SMS into a shorter encoding.
 
-Not done: follow-ups and promises don't sync to the central store (plan step 5),
-and the credit limit at the till is still a hard refusal (deliberately).
+**Sync.** Follow-ups and promises flow up to the central store like sales
+(migration 0060, §10, since v0.4.16), including the rows written before it. A
+promise's later KEPT / BROKEN / CANCELLED replaces its OPEN centrally, since
+`ingest` upserts by row id. HQ reads them through the views
+`customer_debt_followups_central` and `customer_payment_promises_central`
+(`supabase/migrations/20261216000000_debt_collection_central.sql`, deployed).
 
-Verify with `npx vitest --run tests/debtPromises.test.ts tests/debt-collection-ui.test.tsx tests/debtCollection.test.ts tests/customerCredit.test.ts`.
+The credit limit at the till is still a hard refusal (deliberately).
+
+Verify with `npx vitest --run tests/debtPromises.test.ts tests/debt-collection-ui.test.tsx tests/debtCollection.test.ts tests/customerCredit.test.ts tests/syncPush.test.ts tests/debt-collection-sync-migration.test.ts`.
