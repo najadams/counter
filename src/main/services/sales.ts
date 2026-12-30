@@ -248,6 +248,10 @@ export interface CompleteSaleInput {
    *  receipt prints a "CORRECTED — supersedes #<id>" header. The DB link is
    *  written by correctSale, not here. */
   supersedesSaleId?: string | null;
+  /** Pieces of each product the sale being replaced had already taken. Those
+   *  goods left the shop, so an edit that needs no more of them isn't asked
+   *  about unrecorded stock again. Set by correctSale.ts only. */
+  alreadyTaken?: Map<string, number>;
   /** Pay-later due date to keep (sale correction). Otherwise today + the
    *  customer's credit terms. */
   creditDueDate?: string | null;
@@ -690,8 +694,9 @@ export function completeSaleCore(
       const available = unitsOnHand(db, productId, input.locationId);
       return quantity > available ? [{ productId, requested: quantity, available, balanceAfter: available - quantity }] : [];
     });
-    if (shortfalls.length && input.allowUnrecordedStock !== true) {
-      const first = shortfalls[0]!;
+    const unconfirmed = shortfalls.filter((s) => s.requested > (input.alreadyTaken?.get(s.productId) ?? 0));
+    if (unconfirmed.length && input.allowUnrecordedStock !== true) {
+      const first = unconfirmed[0]!;
       throw new Error(`${productRows.get(first.productId)!.name}: only ${Math.max(0, first.available)} smallest units recorded, ${first.requested} needed. Record restock, reduce quantity, or select “Restock not recorded yet” if the goods are here.`);
     }
     if (shortfalls.length) logAudit(db, { workerId: input.workerId, action: 'SALE_UNRECORDED_STOCK',
@@ -817,7 +822,8 @@ export function completeSaleCore(
       if (isLedgerPostingEnabled(db, input.locationId)) {
         const valuation = recordInventoryValuationMovement(db, {
           stockMovementId: sm.id,
-          allowUnrecordedStock: input.allowUnrecordedStock === true,
+          // Any shortfall left at this point was confirmed, now or on the sale this replaces.
+          allowUnrecordedStock: input.allowUnrecordedStock === true || shortfalls.length > 0,
           actorWorkerId: input.workerId,
           deviceId: input.deviceId,
         });

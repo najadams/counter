@@ -86,3 +86,22 @@ it('a receipt-less return can clear a shortfall at a different cost without doub
     JOIN journal_entries je ON je.id=jl.journal_entry_id JOIN ledger_accounts a ON a.id=jl.ledger_account_id
     WHERE a.code='INVENTORY' AND je.status='POSTED'`).get()).toEqual({v:0});
 });
+for(const ledger of [false,true]) {
+  it(`an edit to fewer pieces in another unit is not asked about the restock again (ledger=${ledger})`,async()=>{
+    const { editSale }=await import('../src/main/services/correctSale');
+    const { _setPrinter,_resetPrinter }=await import('../src/main/printer/printer');
+    _setPrinter({ async print() { return { ok: true } as const; } });
+    if(ledger) setLedgerShadowMode(db,{locationId:L,enabled:true,actorWorkerId:OWNER,pin:'9999',deviceId:D});
+    const first=completeSaleCore(db,{shiftId,workerId:W,workerName:'Test',locationId:L,channel:'WALK_IN',
+      lines:[{productId,unitId:crate,quantity:1,unitPricePesewas:18000}],paymentMethod:'CASH',cashGivenPesewas:18000,
+      allowUnrecordedStock:true,deviceId:D,shopName:'Test'});
+    expect(unitsOnHand(db,productId,L)).toBe(-24);
+    const line=db.prepare('SELECT id FROM sale_lines WHERE sale_id=?').get(first.saleId) as {id:string};
+    await editSale(db,{originalSaleId:first.saleId,lineChanges:[{saleLineId:line.id,quantity:0}],
+      addedLines:[{productId,unitId:bottle,quantity:2,unitPricePesewas:800}],reason:'',
+      workerId:OWNER,workerName:'Owner',deviceId:D,shopName:'Test'});
+    _resetPrinter();
+    expect(unitsOnHand(db,productId,L)).toBe(-2);
+    receive(24); expect(unitsOnHand(db,productId,L)).toBe(22);
+  });
+}

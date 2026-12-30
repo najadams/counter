@@ -50,7 +50,7 @@ export interface EditChanges {
   deltaPesewas: number;
   newTotalPesewas: number;
   changed: boolean;
-  /** More of something than the sale had, or an added item: may need stock. */
+  /** More pieces of some product than the sale had, whatever the unit: may need stock. */
   takesMoreStock: boolean;
 }
 
@@ -58,7 +58,6 @@ export interface EditChanges {
 export function editChanges(editing: EditingSale, lines: CartLine[]): EditChanges {
   const lineChanges: EditChanges['lineChanges'] = [];
   const removed: CartLine[] = [];
-  let takesMoreStock = false;
   for (const orig of editing.originalLines) {
     const now = lines.find((l) => l.saleLineId === orig.saleLineId);
     if (!now) {
@@ -73,13 +72,14 @@ export function editChanges(editing: EditingSale, lines: CartLine[]): EditChange
         ...(priceChanged ? { unitPricePesewas: now.unitPricePesewas } : {}),
       });
     }
-    if (now.quantity > orig.quantity) takesMoreStock = true;
   }
   const addedLines = lines.filter((l) => !l.saleLineId && l.quantity > 0).map((l) => ({
     productId: l.productId, quantity: l.quantity, unitPricePesewas: l.unitPricePesewas,
     unitId: l.unitId ?? undefined,
   }));
-  if (addedLines.length > 0) takesMoreStock = true;
+  const pieces = (ls: CartLine[], productId: string) =>
+    ls.reduce((n, l) => (l.productId === productId ? n + l.quantity * l.factor : n), 0);
+  const takesMoreStock = lines.some((l) => pieces(lines, l.productId) > pieces(editing.originalLines, l.productId));
   const sum = (ls: CartLine[]) => ls.reduce((s, l) => s + l.quantity * l.unitPricePesewas, 0);
   const deltaPesewas = sum(lines) - sum(editing.originalLines);
   return {
@@ -112,6 +112,7 @@ export function EditSaleSaveDialog({ editing, lines, onCancel, onDone }: {
   const [cashGivenRaw, setCashGivenRaw] = useState('');
   const [reference, setReference] = useState('');
   const [allowUnrecordedStock, setAllowUnrecordedStock] = useState(false);
+  const [stockRefused, setStockRefused] = useState(false);
   const offerBank = useBankInUse() || editing.paymentMethod === 'BANK_TRANSFER';
 
   const allRemoved = lines.length === 0;
@@ -135,7 +136,12 @@ export function EditSaleSaveDialog({ editing, lines, onCancel, onDone }: {
       allowUnrecordedStock,
     });
     setBusy(false);
-    if (!r.success) { setError(r.error); return; }
+    if (!r.success) {
+      setError(r.error);
+      // Stock can have moved since the sale was opened: offer the box the message names.
+      if (r.error.includes('Restock not recorded yet')) setStockRefused(true);
+      return;
+    }
     const d = r.data;
     const money = d.deltaPesewas > 0
       ? (method === 'CREDIT'
@@ -214,14 +220,17 @@ export function EditSaleSaveDialog({ editing, lines, onCancel, onDone }: {
         )}
 
         {reasonNeeded && (
-          <Field label="Why is it being edited? (required — the owner sees this)">
+          <Field label="Why is it being edited? (required — the owner sees this)"
+            hint={reasonOk ? undefined
+              : reason.trim().length > 200 ? 'Shorten the reason to 200 letters to save.'
+              : 'Type a reason to save, at least 3 letters.'}>
             <Input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy}
               placeholder="e.g. customer brought two back, wrong size rung"
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
           </Field>
         )}
 
-        {c.takesMoreStock && (
+        {(c.takesMoreStock || stockRefused) && (
           <label className="flex items-start gap-3 text-sm">
             <Checkbox className="mt-0.5" checked={allowUnrecordedStock} disabled={busy}
               onCheckedChange={(checked) => setAllowUnrecordedStock(checked === true)} />

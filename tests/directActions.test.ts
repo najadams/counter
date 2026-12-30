@@ -207,6 +207,33 @@ describe('editing a sale', () => {
     ]);
   });
 
+  describe('a sale rung before its delivery was recorded', () => {
+    // 24 recorded, 30 sold with "Restock not recorded yet" ticked.
+    const oversold = async () => (await completeSale(db, {
+      shiftId, workerId: W, workerName: 'Naj', locationId: L, channel: 'WALK_IN',
+      lines: [{ productId: star, quantity: 30, unitPricePesewas: 800 }],
+      paymentMethod: 'CASH', cashGivenPesewas: 24000, allowUnrecordedStock: true, deviceId: D, shopName: 'TEST',
+    })).saleId;
+
+    it('can be lowered, or repriced, without confirming the restock again', async () => {
+      const first = await edit(await oversold(), OWNER, {
+        lineChanges: [{ saleLineId: lineIds((db.prepare('SELECT id FROM sales').get() as { id: string }).id)[0]!, quantity: 28 }],
+      });
+      expect(unitsOnHand(db, star, L)).toBe(24 - 28);
+      await edit(first.newSaleId, OWNER, { lineChanges: [{ saleLineId: lineIds(first.newSaleId)[0]!, unitPricePesewas: 700 }] });
+      expect(unitsOnHand(db, star, L)).toBe(24 - 28);
+    });
+
+    it('still asks when the edit takes more than the sale already had', async () => {
+      const saleId = await oversold();
+      const more = { lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 31 }], extraPayment: { method: 'CASH' as const } };
+      await expect(edit(saleId, OWNER, more)).rejects.toThrow(/Restock not recorded yet/);
+      expect(voided(saleId)).toBe(0);
+      await edit(saleId, OWNER, { ...more, allowUnrecordedStock: true });
+      expect(unitsOnHand(db, star, L)).toBe(24 - 31);
+    });
+  });
+
   it('an owner edits without a reason', async () => {
     const saleId = await sale(3);
     const r = await edit(saleId, OWNER, { lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 2 }], reason: '' });

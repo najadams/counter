@@ -424,6 +424,8 @@ async function replaceSale(db: DB, args: {
 }): Promise<CorrectSaleResult> {
   const { orig } = args;
   const now = new Date().toISOString();
+  const alreadyTaken = new Map<string, number>();
+  for (const l of args.voidLines) alreadyTaken.set(l.product_id, (alreadyTaken.get(l.product_id) ?? 0) + l.canonical_qty);
 
   // --- one atomic transaction: void + re-ring + link + audit + purge ---------
   // completeSaleCore runs its own inner transaction; nested inside this outer
@@ -461,6 +463,7 @@ async function replaceSale(db: DB, args: {
       station: args.station,
       lockPrices: true,
       supersedesSaleId: orig.id,
+      alreadyTaken,
       allowUnrecordedStock: args.allowUnrecordedStock,
     });
 
@@ -543,7 +546,7 @@ function reducedPayments(db: DB, originalSaleId: string, reducePesewas: number):
   const cashBack = takeFrom('CASH');
   if (left > 0) {
     throw new Error(
-      `editSale: ${left} pesewas of this sale was paid by MoMo or bank and can't be given back here; ` +
+      `editSale: ${formatMoneyWithCurrency(left)} of this sale was paid by MoMo or bank and can't be given back here; ` +
       'refund it to the customer and void the sale instead',
     );
   }

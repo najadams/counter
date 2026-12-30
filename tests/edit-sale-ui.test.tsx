@@ -132,6 +132,54 @@ describe('editing a sale on the sale screen', () => {
     })));
   });
 
+  const crate = { id: 'u-crate', unitName: 'CRATE', conversionFactor: 24, pricePesewas: 18_000 };
+  const restock = () => screen.queryByRole('checkbox', { name: /Restock not recorded yet/ });
+
+  it('has one restock box, in the save window, and it is what gets sent', async () => {
+    openEdit('OWNER');
+    counterMock.editSale.mockResolvedValue(edited({ deltaPesewas: 15_600, cashBackPesewas: 0 }));
+    render(<SaleScreen onExit={vi.fn()} />);
+    await act(async () => { useCart.getState().swapUnit('p-star', crate as never, null); });
+    expect(restock()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    fireEvent.click(restock()!);
+    fireEvent.click(screen.getByRole('button', { name: /Save & collect/ }));
+    await waitFor(() => expect(counterMock.editSale).toHaveBeenCalledWith(expect.objectContaining({ allowUnrecordedStock: true })));
+  });
+
+  it('changing a crate to a bottle takes no more stock, so it does not ask', async () => {
+    openEdit('OWNER', [{ ...starLine, unitId: 'u-crate', unitName: 'CRATE', factor: 24, quantity: 1, unitPricePesewas: 18_000 }]);
+    render(<SaleScreen onExit={vi.fn()} />);
+    await act(async () => {
+      useCart.getState().swapUnit('p-star', { id: 'u-unit', unitName: 'UNIT', conversionFactor: 1, pricePesewas: 800 } as never, 'u-crate');
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    expect(restock()).toBeNull();
+  });
+
+  it('offers the restock box when the save is refused for stock', async () => {
+    openEdit('OWNER');
+    counterMock.editSale.mockResolvedValue({ success: false, error: 'Star 330ml: only 0 smallest units recorded, 2 needed. Record restock, reduce quantity, or select “Restock not recorded yet” if the goods are here.' });
+    render(<SaleScreen onExit={vi.fn()} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease quantity' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    expect(restock()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Save & give back/ }));
+    await waitFor(() => expect(restock()).not.toBeNull());
+  });
+
+  it('says why Save is off when the reason is missing or too short', async () => {
+    openEdit('SUPERVISOR');
+    render(<SaleScreen onExit={vi.fn()} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease quantity' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    expect(screen.getByText(/Type a reason to save/)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/customer brought two back/), { target: { value: 'Wrong size' } });
+    expect(screen.queryByText(/Type a reason to save/)).toBeNull();
+  });
+
   it('a cashier changes quantities only: no search, no new items, no unit swap, a reason', async () => {
     openEdit('COUNTER');
     counterMock.editSale.mockResolvedValue(edited({ deltaPesewas: -800, cashBackPesewas: 800 }));
