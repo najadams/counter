@@ -187,7 +187,7 @@ function AddBranchSection(): JSX.Element {
         <div>
           <h3 className="font-semibold">Branch &quot;{created.shopId}&quot; created</h3>
           <p className="text-text-tertiary text-sm mt-1">
-            Copy these details into that branch&apos;s own Settings → Sync, then
+            Copy these details into that branch&apos;s own Settings → This computer → Sync, then
             restart Counter there. The token is shown only once.
           </p>
         </div>

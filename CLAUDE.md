@@ -154,7 +154,7 @@ copying `node_modules` across OS lines does not.
 
 Counter prints from the host PC only. Phones and tablets on the LAN (§9)
 never print themselves: their sales print on the host's **Door printer**,
-desktop sales on the **Counter printer** (Settings → Appearance → Printers).
+desktop sales on the **Counter printer** (Settings → Shop → Look & printers).
 A Door printer left on **Same as Counter** (empty) prints on the Counter
 printer, so a one-printer shop sets one printer and is done. With neither set,
 prints fail and queue for reprint. Each takes one of:
@@ -208,7 +208,7 @@ never from a phone. It is audited as `PRINTER_USB_SETUP`.
 On a fresh counter PC:
 
 1. Plug in the receipt printer and switch it on.
-2. Settings → Appearance → Printers → Counter printer: pick it from the list. If
+2. Settings → Shop → Look & printers → Counter printer: pick it from the list. If
    it isn't there, press **Set up USB receipt printer** and answer **Yes**.
 3. Press **Test print**. Leave the Door printer on **Same as Counter** unless
    the door has its own printer.
@@ -228,8 +228,18 @@ Cashiers, and tills with no printer set, get the OS dialog. Product names
 print in regular weight even when the receipt is set to Bold, so they stay
 sharp on thermal paper.
 
+**Printing by itself, or on request.** Settings → Shop → Look & printers →
+*After a sale or an edit* (`autoPrint` in `receipt_config`, on by default). *Print
+by itself* prints as soon as a sale or edit is saved. *Ask first* sends nothing:
+the result says `printSkipped`, which is not a printer failure, so nothing is
+queued for reprint. **Print receipt** (F8) on the Sale complete panel then prints
+it straight to the receipt printer. A cashier may print only the first copy of
+their own sale on their open shift (`receiptPrintRefusal` in `sales.ts`);
+another copy needs a supervisor. Verify with
+`npx vitest --run tests/manual-printing.test.ts tests/print-and-shift-settings-ui.test.tsx`.
+
 If the printer is offline at sale time the receipt is queued in the
-`pending_receipt_reprints` table — see Settings → Reprint queue.
+`pending_receipt_reprints` table — see Settings → To review → Reprints.
 
 ## 4. Backups
 
@@ -277,7 +287,7 @@ signed key can store nothing.
   listed in `backup_installs` and `install_backups`
   (`supabase/migrations/20261207000000_install_backups.sql`). The newest 7 per
   install are kept.
-- **Status:** Settings → About → **Online backup**; the last result is in
+- **Status:** Settings → This computer → About → **Online backup**; the last result is in
   `<userData>/last_cloud_backup.json`. It does not touch the local backup
   heartbeat, so the USB reminder still appears.
 - **Off switch:** `COUNTER_CLOUD_BACKUP=0`. Dev runs don't upload unless
@@ -332,7 +342,10 @@ migrations. Anything recorded after the upgrade is not in the snapshot.
   pieces*); it divides to per-piece on save, rounded to the nearest pesewa
   (`src/shared/lib/packPricing.ts`). A new unit's price fills in from the
   walk-in price × its factor until typed by hand; the pack the prices were
-  typed for keeps the exact pack price. Verify with
+  typed for keeps the exact pack price. There is no separate *Pack size* field:
+  `products.pack_size_units` is saved from the pack the prices were typed for,
+  else the biggest unit. Units are shown as *1 CRATE = 24 pieces* ("Pieces in
+  one"), not "factor". Verify with
   `npx vitest --run tests/pack-pricing-ui.test.tsx src/shared/lib/packPricing.test.ts`.
 - The `SYSTEM` worker is the actor for migration-time inserts and
   reconciliation jobs. It cannot log in; the first-run wizard creates the
@@ -531,7 +544,7 @@ Nobody provisions a shop any more. At boot (`src/main/sync/enroll.ts`), a till
 with no working login posts its **activation key** (§12), device id and edition
 to `supabase/functions/enroll`, which checks the vendor signature as the
 backup does and returns a shop id, role and token. Those go into
-`device_config` exactly as Settings → Sync would write them, and the workers
+`device_config` exactly as Settings → This computer → Sync would write them, and the workers
 start. Offline or refused, it retries hourly; before activation it waits.
 
 - **Company = licensee.** Installs whose keys name the same licensee (the
@@ -563,7 +576,7 @@ Deploy with `supabase db push --linked` and
 ### Choosing the HQ (v0.4.14)
 
 The central store decides which till is a company's HQ, the one whose products,
-prices and suppliers flow down. An OWNER/FOUNDER presses **Settings → Sync →
+prices and suppliers flow down. An OWNER/FOUNDER presses **Settings → This computer → Sync →
 Make this branch HQ** on the till where they keep the catalog
 (`supabase/functions/hq`, `src/main/sync/hq.ts`; audited `SYNC_MADE_HQ`). The
 company's previous HQ becomes a branch. There is no longer a role choice in the
@@ -622,7 +635,7 @@ store.
 **Adding a branch to a company that already has Counter** is self-service, no
 SQL, no operator involved:
 
-1. From an already-provisioned branch, an OWNER/FOUNDER opens Settings → Sync →
+1. From an already-provisioned branch, an OWNER/FOUNDER opens Settings → This computer → Sync →
    **"Add a new branch"**, types the new branch's shop code, clicks Add.
 2. The app asks the central store to mint a sibling shop under *this install's
    own company* (the existing branch's own token proves which company —
@@ -633,7 +646,7 @@ SQL, no operator involved:
    recovery-code-style panel (copy it down before dismissing).
 4. Install Counter on the new branch's PC, run the first-run wizard (§3) for its
    own local OWNER, then paste those three values into *that* install's
-   Settings → Sync and restart. Background sync starts at boot from then on;
+   Settings → This computer → Sync and restart. Background sync starts at boot from then on;
    the branch works offline and catches up when it reconnects.
 
 **Bringing on a brand-new client company** (the first branch of a business that
@@ -651,7 +664,7 @@ tlphcclhhwgwhwbeabqh` (never committed; the vendor's copy is in
 `~/.counter/provision-admin-secret`, mode 0600, so
 `PROVISION_ADMIN_SECRET=$(cat ~/.counter/provision-admin-secret)`). It prints the new company's first
 shop's onboarding details the same way — paste them into that first branch's
-Settings → Sync, same as step 4 above. Every subsequent branch for that company
+Settings → This computer → Sync, same as step 4 above. Every subsequent branch for that company
 goes through the self-service path.
 
 ### Sync health
@@ -907,11 +920,7 @@ npm run build:friendly    # dist/ for the LAN preview (scripts/serve-lan.ts)
 
 ### What it changes
 
-- **Home** (`components/friendly/FriendlyHomeMenu.tsx`): six big tiles — Sell
-  drinks (highlighted; becomes *Continue sale* while the cart has items), Customers,
-  Money out, Receive stock, Recent sales, Today's summary — then three expandable
-  groups (Stock tools, Orders & receipts, Manage shop). Close shift sits apart.
-  All F-keys, role gates and notification counts are unchanged.
+- **Home** is the same as the standard build's (§14), in Friendly's wording.
 - **Sign in / open shift / close shift**: "Choose your name", "Enter your PIN",
   "Count the money in the drawer. Enter the amount." with an on-screen
   `NumberPad` that never takes focus from the field, so taps and typing mix.
@@ -921,8 +930,8 @@ npm run build:friendly    # dist/ for the LAN preview (scripts/serve-lan.ts)
   **Take payment** opens the touch checkout on every device (hybrid PCs),
   while F4/F5/F6, Split payment and F2 stay visible. The checkout shows **Total**,
   **Money received**, **Change to give**, and answers to F4/F5/F6/F2/Esc.
-- **Header**: a large **Home** button with a house picture on every screen that
-  returns home; screens that return elsewhere pass `backLabel` (e.g. *Back to
+- **Header**: before a shift is open, a large **Home** button with a house picture
+  (inside the app frame, §14, the sidebar has Home); screens that return elsewhere pass `backLabel` (e.g. *Back to
   customers*, *Back to open shift*). F9 unchanged.
 
 Illustrations are local SVGs in `src/renderer/assets/illustrations/`, inlined by
@@ -954,8 +963,7 @@ restated for whoever draws them in that directory's `README.md`.
 
 ### Verifying
 
-`npx vitest --run tests/friendly-ui.test.tsx` — home groups and role visibility,
-Continue sale, number pad, mixed tap/keyboard sign-in, Home/Back labels, checkout
+`npx vitest --run tests/friendly-ui.test.tsx` — Home's main actions, Continue sale, number pad, mixed tap/keyboard sign-in, Home/Back labels, checkout
 wording, one sale per repeated tap, and inputs kept after a refused sale or split.
 Not yet done: the staff walkthrough (sign in, sell, take payment, go home, find
 stock counting, close shift) without coaching.
@@ -971,8 +979,7 @@ failure asks staff to check Recent sales before retrying because the save outcom
 may be unknown. The app never retries a sale automatically.
 
 The completion panel retains change and printer status until **Next sale**. Print
-receipt retries printing without recording another sale. Friendly home uses six
-compact illustrated tiles with three columns on wide screens. Split payment uses
+receipt retries printing without recording another sale. Split payment uses
 labelled payment cards and shows the amount remaining.
 
 Development and builds:
@@ -1038,6 +1045,24 @@ The sale screen's **quick picks** — the eight best sellers at this shop over
 `product:top-sellers`. They are fetched once per shift, so positions don't
 move mid-shift; a shop with no sales shows no strip.
 
+**The app frame** (`components/AppShell.tsx`, both builds). Once a shift is
+open, every screen sits beside a sidebar: the everyday screens, Stock, Manage,
+and **More** (staff use, paper receipts, and the approval screens by role), with
+Close shift pinned at the bottom. On the sale screen it is a rail of icons;
+below 1024px it opens from the top bar's menu button. Key chips show on Home
+only, since the F-keys navigate from there; elsewhere it shows F9 for Home. A
+screen that is saving, or holds typed work, calls `useNavGuard`
+(`store/shell.ts`): a sale being saved locks the sidebar, and an unsent delivery
+asks before leaving. Add a screen to `navGroups()` with its role gate.
+
+**Home** (`components/HomeMenu.tsx`, both builds): a big Sell button (*Continue
+sale* while the cart has items), four shortcuts, **Waiting for you**, and the
+phone QR card. `waitingItems()` lists orders, approvals, differences, staff
+actions and bills by role; a cashier sees their own requests. It says *Nothing
+is waiting* only once every count has arrived. No sales figures or customer
+analytics here (§20). Verify both with
+`npx vitest --run tests/app-shell-ui.test.tsx`.
+
 Motion is CSS only and never makes the cashier wait: a new screen fades in
 after it is already taking keys, dialogs animate in but close instantly, and
 `prefers-reduced-motion` switches it all off ("Motion rules" in the design
@@ -1058,19 +1083,27 @@ For them, **Void** and **Receive stock** take effect at once: no request waits, 
 second person. Each is still recorded as its usual request, approved in the same
 step by the person who entered it (audit `direct: true`). An owner or founder voids
 without typing a reason (recorded as "Voided by owner"); supervisors and cashiers
-still give one. Instead of Correct they
-get **Edit** (`EditSaleModal`, `editSale` in `correctSale.ts`): the sale opens as a
-cart — every item with − / +, price each and remove (Put back undoes it), and a
-search that adds items (an item already there just goes up by one). A supervisor
-gives a reason; an owner or founder doesn't. Like Correct, it voids the original and rings the edited
-sale in its place. When the total goes down, the difference comes off what the
+still give one.
+
+**Edit** (Recent sales → Edit; `editSale` in `correctSale.ts`) opens the sale on
+the sale screen, like Duplicate, but with the sale's own prices and an *Editing
+sale #…* banner (`useCart.editing`). The cart is changed as usual; a removed item
+stays listed with **Put back**; channel, customer, discount and payment buttons
+are hidden, and F2 / **Save changes** opens `EditSaleSaveDialog`
+(`components/EditSaleModal.tsx`): was / now / difference, how an increase is paid,
+the reason. Seniors change anything, including a line's price. **Cashiers** (any
+non-senior role) edit only their own sales from their own open shift, and only
+quantities: no search, no new items, no unit swap, no price (the cart store and
+main both refuse), with a reason. Owners and founders give no reason. Like
+Correct, it voids the original and rings the edited sale in its place. When the total goes down, the difference comes off what the
 customer owes on account first, then as cash from the sale's drawer. MoMo and bank
 money isn't refunded here; void those instead. A cost change over 50% on a direct
 delivery still asks for a confirm, and opening stock stays owner-only. A
-**supervisor's** direct void, edit or delivery goes on the owner's list, Home →
-**Supervisor actions** (`senior_direct_actions`, migration 0058), until an owner or
-founder marks it checked (audited `DIRECT_ACTION_CHECKED`; checking changes nothing
-in the books). An owner's own actions aren't listed. Cashiers keep the request flow.
+**supervisor's** direct void, edit or delivery, and a **cashier's** edit, goes on
+the owner's list, Home → **Staff actions** (`senior_direct_actions`, migration
+0058), until an owner or founder marks it checked (audited `DIRECT_ACTION_CHECKED`;
+checking changes nothing in the books). An owner's own actions aren't listed.
+Cashiers keep the request flow for voids.
 
 **Setting a price.** On the sale screen a supervisor, owner or founder clicks a
 cart line's price and types another, up or down, with no reason asked (Enter
@@ -1117,11 +1150,11 @@ The filtering runs in main (`searchSales` in `src/main/services/voids.ts`, over
 found, under the same role rules. Verify with
 `npx vitest --run tests/saleSearch.test.ts tests/recent-sales-search-ui.test.tsx`.
 
-Verify with `npx vitest --run tests/correctSale.test.ts tests/cash-refunds.test.ts tests/queuedVoids.test.ts tests/deferred-restock.test.ts tests/directActions.test.ts tests/direct-actions-ui.test.tsx tests/sale-price-ui.test.tsx`.
+Verify with `npx vitest --run tests/correctSale.test.ts tests/cash-refunds.test.ts tests/queuedVoids.test.ts tests/deferred-restock.test.ts tests/directActions.test.ts tests/direct-actions-ui.test.tsx tests/edit-sale-ui.test.tsx tests/sale-price-ui.test.tsx`.
 
 ## 16. Version and updates
 
-Settings → **About** shows which edition and version this till runs. Twice a
+Settings → This computer → **About** shows which edition and version this till runs. Twice a
 day (first check 20 s after start), the main process asks GitHub for the latest
 release (`src/main/services/updateCheck.ts`). The request carries nothing about
 the shop, only `User-Agent: Counter/<version>`. The answer is kept in
@@ -1144,7 +1177,7 @@ On Windows (the NSIS install) and Linux (the AppImage), Counter updates itself
   `friendly-linux.yml` for Counter Friendly; `publish.channel` in
   `electron-builder.*.cjs`), so a till never moves to another edition. CI
   uploads the channel file and `.blockmap` with each installer.
-- Settings → About: **Install updates automatically** (on by default;
+- Settings → This computer → About: **Install updates automatically** (on by default;
   OWNER/FOUNDER, audited `AUTO_UPDATE_SETTINGS_CHANGED`), progress, and
   **Install now and restart** for a downloaded update (shop PC only; refused
   while a shift is open). The audit log records `UPDATE_DOWNLOADED` and
@@ -1183,7 +1216,7 @@ Verify with `npx vitest --run tests/auto-update.test.ts tests/about-update-ui.te
 
 ## 17. Kept and free — what the owner can actually spend
 
-Reports → Owner Summary opens with a **Kept and free** card (also on the Position
+Reports → Money → Summary opens with a **Kept and free** card (also on the Position
 tab, in the printed pack and the CSV). It answers two questions as of the "As of"
 date, from the day the books started (§18); before that it only points there.
 
@@ -1198,7 +1231,7 @@ Computed in `getManagementBalanceSheet` (`keptAndFree`,
 `src/main/services/managementReports.ts`), using the same bill list as the
 Obligations tab (`openObligationRows`).
 
-**Settings → Payments** has one switch: *This shop pays and gets paid through a
+**Settings → Shop → Payments** has one switch: *This shop pays and gets paid through a
 bank* (`device_config.bank_in_use`, on unless switched off; OWNER/FOUNDER only,
 audited as `PAYMENT_SETTINGS_CHANGED`). Off hides Bank transfer from checkout,
 sale corrections, customer, supplier and tax payments and paper receipts, and drops
@@ -1223,7 +1256,7 @@ expenses or customer/supplier balances (`tradingHistory`, `startBooksForNewShop`
 in `src/main/services/ledger.ts`). "Not now" skips it; the guided panel below
 still works later, and needs no sealed day or stocktake until the shop trades.
 
-**A shop that already trades** uses Reports → Owner Summary → *Start the books*
+**A shop that already trades** uses Reports → Money → Summary → *Start the books*
 (`StartTheBooksPanel.tsx`). It lists what stands in the way, with the fix:
 every shift closed (the owner's own too — Reports is reachable without a shift
 from the open-shift screen, Management access → Reports), the day before sealed
@@ -1250,7 +1283,7 @@ cosmetics shops. Nothing about money, stock or the books differs between them;
 what differs is wording, starter categories and whether empties show.
 
 **The shop type** is picked in first-run setup (*What does your shop sell?*) and
-changed in Settings → **Shop type** (OWNER/FOUNDER, audited as
+changed in Settings → Shop → **Shop type** (OWNER/FOUNDER, audited as
 `BUSINESS_SETTINGS_CHANGED`). It's stored in `device_config.business_profile`;
 an install with none is a drinks shop, so existing shops see no change. The
 profiles, their starter categories and their words ("Sell drinks" / "Sell
@@ -1260,7 +1293,7 @@ items", "Staff drinks" / "Staff use") live in
 this is a runtime setting, not a build: one installer serves every kind of shop.
 
 **Categories** are the shop's own list (`product_categories`, migration 0057),
-managed in Settings → Shop type or from the product form (*New category…*).
+managed in Settings → Shop → Shop type or from the product form (*New category…*).
 Products store the code (`NAILS_SCREWS`); the label is free to change. Hiding a
 category only takes it off the product form. Migration 0057 rebuilt `products`
 to drop the old beverage-only `CHECK`; there is deliberately no foreign key to
@@ -1271,6 +1304,15 @@ shop hasn't added still lands and shows under a readable name.
 only) show or hide the returnable/deposit fields on products. A product that
 already has a deposit always shows it. It is a preference: main never refuses a
 returnable product.
+
+**Price lists** (`device_config.price_lists_in_use`, Settings → Shop → Shop type →
+*We sell at different prices to wholesale or route customers*). Off: the product
+form shows one **Selling price** (wholesale and route follow it), and the sale
+screen's Walk-in / Wholesale / Route switch and a customer's preferred price list
+are hidden. Unset, it is on only if some product already has a wholesale or route
+price different from walk-in, or a customer prefers one (`shopUsesPriceLists`),
+so existing shops see no change. A preference: main never refuses a wholesale
+sale, and a cart that already carries another list keeps its switch.
 
 Not done yet: categories don't sync down from HQ as a list (the codes on
 products do), the Friendly pictures are still bottles and crates, and the
@@ -1354,7 +1396,7 @@ records a follow-up (`WHATSAPP`/`SMS`, `REMINDER_SENT`, the message as the note,
 next follow-up in 3 days). The message asks to pay by the open promise's date,
 otherwise in 3 days.
 
-The wording is the shop's: Settings → **Payments → Reminder message**
+The wording is the shop's: Settings → Shop → **Payments → Reminder message**
 (OWNER/FOUNDER, `device_config.debt_reminder_template`, audited
 `DEBT_REMINDER_TEMPLATE_CHANGED`), filling `{name} {shop} {owed} {overdue} {date}`.
 It says GHS, not the cedi sign, which would push an SMS into a shorter encoding.
@@ -1369,3 +1411,52 @@ promise's later KEPT / BROKEN / CANCELLED replaces its OPEN centrally, since
 The credit limit at the till is still a hard refusal (deliberately).
 
 Verify with `npx vitest --run tests/debtPromises.test.ts tests/debt-collection-ui.test.tsx tests/debtCollection.test.ts tests/customerCredit.test.ts tests/syncPush.test.ts tests/debt-collection-sync-migration.test.ts`.
+
+## 22. Reports and Settings layout
+
+**Reports** has five tabs, each answering one question (`ReportsScreen.tsx`):
+Overview (Summary · Charts), Sales (Sales · Customers · Prices), Stock, Profit
+(By product · Profit & loss) and Money (Summary with Kept and free and every
+owner card · Cash · Position · Bills owed · Drawings · Taxes · Risks). Profit &
+loss and Money are owner-only, except Taxes. All reports share one date range
+(`useReportRange` in `DateRangePicker.tsx`). The old *Legacy position* and *Legacy
+cashflow* tabs are gone; their IPC channels remain.
+
+**Settings** has six tabs with a page switch under each (`SettingsScreen.tsx`):
+Shop (Shop type · Payments · Shifts · Look & printers), Workers, Products (Products · Bulk
+prices), Suppliers (Suppliers · Supplier payments · Reorder), To review (Breakage ·
+Reprints · Exceptions · Audit log) and This computer (Backups · Import / Export ·
+Sync · Phone access · About). Reports' supplier-payment and reorder links open
+their page directly.
+
+**Overview → Charts** (`GraphsTab.tsx`, parts in `components/chartParts.tsx`) is
+grouped into Sales, Stock, Money and Staff. Sales compares with the same number of
+days before (dashed line, "9% up"), and has a busy-hours grid. Clicking a day or a
+product opens Recent sales filtered to it; a customer opens What they buy; a stock
+bar opens its history. Figures are net of returns and count a crate as its pieces.
+Tax shows only in the VAT build. Verify with
+`npx vitest --run tests/reportsGraphs.test.ts tests/charts-ui.test.tsx`.
+
+## 23. Shifts that close by themselves
+
+Settings → Shop → **Shifts** (OWNER/FOUNDER, off by default, audited
+`SHIFT_SETTINGS_CHANGED`; `src/main/services/autoCloseShifts.ts`). On, the main
+process checks at start-up and every five minutes. It closes a shift once the first
+closing time after it opened has passed **and** its worker has done nothing audited
+for 30 minutes. A shift with a void waiting for approval is left for the next check.
+The app must be running; a PC switched off closes it at the next start.
+
+**The cash is never assumed right.** Nobody counted, so the shift is marked
+`closed_uncounted` (migration 0061). Its counted figure is only a copy of the
+expected one (the table's CHECK wants a number); no `cash_counts` row is made up.
+Such shifts are left out of the cash-difference reports, show as *Cash not counted*
+in the daily summary, and go on the owner's **Staff actions** list with the cash the
+drawer should hold. The worker is told at Open shift. If they had already typed a
+count, that count is used and the shift closes as normal. Any query over
+`cash_variance_pesewas` must exclude `closed_uncounted = 1`.
+
+A till left on another screen goes to Open shift within a minute; its cart is kept.
+The usual shift-close backups run. With no shift open, a waiting update can install
+(§16).
+
+Verify with `npx vitest --run tests/auto-close-shifts.test.ts tests/print-and-shift-settings-ui.test.tsx`.

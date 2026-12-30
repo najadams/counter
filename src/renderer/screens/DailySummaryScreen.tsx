@@ -375,7 +375,9 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
                         <TableCell className="py-1">{s.workerName}</TableCell>
                         <TableCell className="py-1 text-text-tertiary text-xs">{s.closedAt ? new Date(s.closedAt).toLocaleTimeString() : 'open'}</TableCell>
                         <TableCell className="py-1 text-right font-mono tnum">{formatMoney(s.totalSalesPesewas)}</TableCell>
-                        {varianceUnlocked ? (
+                        {s.cashNotCounted ? (
+                          <TableCell className="py-1 text-right text-warning">Cash not counted</TableCell>
+                        ) : varianceUnlocked ? (
                           <TableCell className={`py-1 text-right font-mono tnum ${s.cashVariancePesewas == null ? 'text-text-tertiary' : s.cashVariancePesewas < 0 ? 'text-danger' : s.cashVariancePesewas > 0 ? 'text-warning' : 'text-success'}`}>
                             {s.cashVariancePesewas == null ? '—' : (s.cashVariancePesewas >= 0 ? '+' : '') + formatMoney(s.cashVariancePesewas)}
                           </TableCell>

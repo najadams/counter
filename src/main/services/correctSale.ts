@@ -32,10 +32,10 @@
 import type { Database as DB } from 'better-sqlite3';
 import { logAudit } from '../db/audit.js';
 import { assertNotSealed } from './periods.js';
-import { getPrinter, type Station } from '../printer/printer.js';
+import { type Station } from '../printer/printer.js';
 import { loadSaleOutflows, voidSaleCore } from './voids.js';
 import {
-  completeSaleCore, flagReceiptFailed,
+  completeSaleCore, autoPrintReceipt,
   type CompleteSaleLine, type SalePaymentInput, type SaleChannel,
 } from './sales.js';
 import type { SaleReceipt } from '../printer/receipt.js';
@@ -85,6 +85,8 @@ export interface CorrectSaleResult {
   changePesewas: number | null;
   printerFailed: boolean;
   printerError?: string;
+  /** Automatic printing is off, so nothing was sent to the printer. */
+  printSkipped: boolean;
   receipt: SaleReceipt;
   station: Station;
 }
@@ -143,10 +145,15 @@ export async function correctSale(db: DB, input: CorrectSaleInput): Promise<Corr
 // --- a senior's edit -------------------------------------------------------
 //
 // Owners, founders and supervisors can change a sale outright: remove items,
-// change quantities and add items, with no approval. It works like a
+// change quantities and prices and add items, with no approval. A cashier can
+// edit too, but only a sale from their own open shift, and only its
+// quantities: no added items and no price changes (on the sale screen a
+// cashier lowers a price only through the discount). Any cash back comes out
+// of their own drawer, so a short shows at their shift close. It works like a
 // correction (void the original, ring the edited sale in its place, link the
 // two, one CORRECTED receipt) so the original stays in the records. A
-// supervisor's edit goes on the owner's to-check list (directActions.ts).
+// supervisor's or cashier's edit goes on the owner's to-check list
+// (directActions.ts).
 //
 // Money, when the total goes DOWN: the customer owes less on pay-later first,
 // then gets cash back from the drawer that took the sale. A sale paid by MoMo
@@ -186,9 +193,12 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
   const editor = db.prepare(
     `SELECT role FROM workers WHERE id = ? AND active = 1 AND deleted_at IS NULL AND terminated_at IS NULL`,
   ).get(input.workerId) as { role: string } | undefined;
-  if (!editor || !SENIOR_ROLES.has(editor.role)) {
-    throw new Error('editSale: only a supervisor, owner or founder can edit a sale');
+  if (!editor || editor.role === 'SYSTEM') {
+    throw new Error('editSale: this worker cannot edit a sale');
   }
+  // Anyone else who rings sales (a counter cashier, a driver on a route
+  // shift) edits as a cashier: their own open shift, quantities only.
+  const cashier = !SENIOR_ROLES.has(editor.role);
   // Owners and founders edit without giving a reason; a supervisor's reason
   // goes on the owner's list.
   const typed = input.reason?.trim() ?? '';
@@ -198,8 +208,19 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
     throw new Error('editSale: say why the sale is being edited (3 to 200 characters)');
   }
   assertAddedLines('editSale', input.addedLines);
+  if (cashier && input.addedLines.length > 0) {
+    throw new Error('editSale: a cashier can change quantities only; ring extra items as a new sale');
+  }
 
   const { orig, origSaleLines, voidLines } = loadReplaceableSale(db, input.originalSaleId, 'editSale');
+  if (cashier) {
+    const ownShift = db.prepare(
+      'SELECT 1 FROM shifts WHERE id = ? AND worker_id = ? AND closed_at IS NULL',
+    ).get(orig.shiftId, input.workerId);
+    if (!ownShift) {
+      throw new Error('editSale: a cashier can only edit sales from their own open shift');
+    }
+  }
 
   const changes = new Map<string, { quantity?: number; unitPricePesewas?: number }>();
   for (const c of input.lineChanges) {
@@ -211,6 +232,10 @@ export async function editSale(db: DB, input: EditSaleInput): Promise<EditSaleRe
     }
     if (c.unitPricePesewas !== undefined && (!Number.isInteger(c.unitPricePesewas) || c.unitPricePesewas < 0)) {
       throw new Error('editSale: a price must be a whole number of pesewas, 0 or more');
+    }
+    if (cashier && c.unitPricePesewas !== undefined
+        && c.unitPricePesewas !== origSaleLines.find((l) => l.id === c.saleLineId)!.unitPricePesewas) {
+      throw new Error('editSale: a cashier can change quantities only, not prices');
     }
     changes.set(c.saleLineId, c);
   }
@@ -466,18 +491,9 @@ async function replaceSale(db: DB, args: {
 
   // --- print the replacement receipt (after commit) --------------------------
   const station = core.station;
-  let printerFailed = false;
-  let printerError: string | undefined;
-  try {
-    const result = await getPrinter(station).print(core.receipt);
-    if (!result.ok) { printerFailed = true; printerError = `${result.reason}: ${result.message}`; }
-  } catch (err) {
-    printerFailed = true;
-    printerError = err instanceof Error ? err.message : String(err);
-  }
-  if (printerFailed) {
-    flagReceiptFailed(db, core.saleId, station, printerError, args.workerId, args.deviceId);
-  }
+  const printed = await autoPrintReceipt(db, {
+    saleId: core.saleId, receipt: core.receipt, station, workerId: args.workerId, deviceId: args.deviceId,
+  });
 
   return {
     originalSaleId: orig.id,
@@ -485,8 +501,7 @@ async function replaceSale(db: DB, args: {
     totalPesewas: core.totalPesewas,
     deltaPesewas: core.totalPesewas - orig.totalPesewas,
     changePesewas: core.changePesewas,
-    printerFailed,
-    printerError,
+    ...printed,
     receipt: core.receipt,
     station,
   };

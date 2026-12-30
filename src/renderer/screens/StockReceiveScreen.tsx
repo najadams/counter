@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { counter } from '../lib/ipc';
 import { AppHeader } from '../components/AppHeader';
+import { useNavGuard } from '../store/shell';
 import { formatMoney, formatMoneyWithCurrency, parseCedisToPesewas } from '../../shared/lib/money';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { useSession } from '../store/session';
@@ -106,6 +107,9 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
     }, 150);
     return () => { cancelled = true; clearTimeout(t); };
   }, [productQuery]);
+
+  // The sidebar can leave from anywhere; a typed delivery isn't saved until sent.
+  useNavGuard(submitting, lines.length > 0 ? 'This delivery is not saved yet. Leave and lose it?' : null);
 
   const supplierDraftPOs = draftPOs.filter((po) => po.supplierId === supplierId);
 

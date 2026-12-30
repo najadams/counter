@@ -1,4 +1,9 @@
-// Shared top header. Brand on the left, worker/shift status on the right.
+// Shared top bar. Inside the app frame (AppShell) it is slim: the screen's
+// title at the left, this screen's buttons, the shift and the worker at the
+// right, and a menu button where the sidebar doesn't fit. The sidebar carries
+// the brand and the way home, so only "Back to customers"-style buttons show.
+// Before a shift is open there is no frame, and the header stands alone with
+// the brand and a Home button, as described next.
 //
 // `onBack` adds the return button. Its label must describe where it goes:
 // the default is "Home" (every HomeScreen child); callers that return
@@ -9,12 +14,13 @@
 // screen's Help button).
 
 import type { ReactNode } from 'react';
-import { ArrowLeftIcon } from 'lucide-react';
+import { ArrowLeftIcon, MenuIcon } from 'lucide-react';
 import { useSession } from '../store/session';
 import { formatMoneyWithCurrency } from '../../shared/lib/money';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
 import { TaskIllustration } from './friendly/TaskIllustration';
 import { Button } from './ui/button';
+import { useAppShell } from './AppShell';
 
 export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled = false, actions }: {
   subtitle?: string;
@@ -30,6 +36,43 @@ export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled =
   const shiftOpened = useSession((s) => s.shiftOpenedAt);
   const opening = useSession((s) => s.shiftOpeningCashPesewas);
   const goesHome = backLabel === 'Home';
+  const shell = useAppShell();
+
+  if (shell) {
+    return (
+      <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-border bg-bg-elevated px-gutter py-2 print:hidden">
+        <div className="flex min-w-0 items-center gap-3">
+          <Button variant="ghost" size="icon" className="size-11 min-h-11 shrink-0 lg:hidden" aria-label="Open menu" onClick={shell.openMenu} disabled={backDisabled}>
+            <MenuIcon aria-hidden="true" className="size-6" />
+          </Button>
+          {onBack && !goesHome && (
+            <Button className="min-h-10 shrink-0" onClick={onBack} disabled={backDisabled} title={`${backLabel} (F9)`}>
+              <ArrowLeftIcon aria-hidden="true" className="size-4" />
+              {backLabel}
+            </Button>
+          )}
+          <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-text-primary first-letter:uppercase">{subtitle ?? 'Counter'}</h1>
+        </div>
+        <div className="flex items-center gap-x-5">
+          {actions}
+          {worker && shiftOpened && (
+            <span className="hidden text-sm text-text-secondary md:inline">
+              Shift open since <span className="tnum text-text-primary">{new Date(shiftOpened).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            </span>
+          )}
+          {worker && (
+            <span className="flex items-center gap-2.5 text-sm">
+              <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-ink">{initials(worker)}</span>
+              <span className="sr-only sm:not-sr-only">
+                <span className="font-semibold text-text-primary">{worker}</span>
+                {role && <span className="text-text-secondary"> · {role[0] + role.slice(1).toLowerCase()}</span>}
+              </span>
+            </span>
+          )}
+        </div>
+      </header>
+    );
+  }
 
   if (FRIENDLY_UI_ENABLED) {
     return (
@@ -115,4 +158,10 @@ export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled =
       )}
     </header>
   );
+}
+
+/** "Ama Mensah" -> "AM". */
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1]![0] : '')).toUpperCase();
 }

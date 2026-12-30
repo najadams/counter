@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { counter } from '../../lib/ipc';
 import { formatMoney, formatMoneyWithCurrency } from '../../../shared/lib/money';
-import { DateRangePicker, defaultDateRange, type DateRange } from '../../components/DateRangePicker';
+import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { buildCsvFilename, exportRowsAsCsv, pesewasToCsvNumber } from '../../lib/csv';
 import type { ReportsSalesResponse, ReportGroupBy } from '../../../shared/types/ipc';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { ReportSkeleton } from '../../components/ReportSkeleton';
 
 export function SalesTab({ reportAccessToken }: { reportAccessToken: string }) {
-  const [range, setRange] = useState<DateRange>(defaultDateRange());
+  const [range, setRange] = useReportRange();
   const [groupBy, setGroupBy] = useState<ReportGroupBy>('day');
   const [data, setData] = useState<ReportsSalesResponse | null>(null);
   const [loading, setLoading] = useState(false);

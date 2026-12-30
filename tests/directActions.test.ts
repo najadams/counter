@@ -226,7 +226,7 @@ describe('editing a sale', () => {
   it('refuses what it cannot do', async () => {
     const saleId = await sale(3);
     const [line] = lineIds(saleId);
-    await expect(edit(saleId, W, { lineChanges: [{ saleLineId: line!, quantity: 1 }] })).rejects.toThrow(/supervisor, owner or founder/);
+    await expect(edit(saleId, 'sys-system', { lineChanges: [{ saleLineId: line!, quantity: 1 }] })).rejects.toThrow(/cannot edit/);
     await expect(edit(saleId, OWNER)).rejects.toThrow(/nothing was changed/);
     await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 0 }] })).rejects.toThrow(/void the sale/);
     await expect(edit(saleId, OWNER, { lineChanges: [{ saleLineId: line!, quantity: 1 }], reason: 'x' })).rejects.toThrow(/say why/);
@@ -238,6 +238,53 @@ describe('editing a sale', () => {
     await expect(edit(momo, OWNER, { lineChanges: [{ saleLineId: lineIds(momo)[0]!, quantity: 1 }] }))
       .rejects.toThrow(/MoMo or bank/);
     expect(voided(momo)).toBe(0);
+  });
+});
+
+describe("a cashier's edit", () => {
+  const lineIds = (saleId: string) => getSaleWithLines(db, saleId).lines.map((l) => l.saleLineId);
+  const edit = (saleId: string, workerId: string, extra: Partial<Parameters<typeof editSale>[1]> = {}) => editSale(db, {
+    originalSaleId: saleId, lineChanges: [], addedLines: [], reason: 'Customer brought one back',
+    workerId, workerName: workerId, deviceId: D, shopName: 'TEST', ...extra,
+  });
+
+  it('changes a quantity on their own sale: cash back from their drawer, on the owner\'s list', async () => {
+    const saleId = await sale(3);
+    const cash = getCurrentExpectedCash(db, shiftId);
+    const r = await edit(saleId, W, { lineChanges: [{ saleLineId: lineIds(saleId)[0]!, quantity: 2 }] });
+    expect(r).toMatchObject({ totalPesewas: 1600, deltaPesewas: -800, cashBackPesewas: 800 });
+    expect(getCurrentExpectedCash(db, shiftId)).toBe(cash - 800);
+    expect(listDirectActions(db, { actorWorkerId: OWNER, status: 'UNCHECKED' })).toMatchObject([
+      { kind: 'SALE_EDIT', entityId: r.newSaleId, saleId, workerId: W, amountPesewas: -800, reason: 'Customer brought one back' },
+    ]);
+  });
+
+  it('cannot change a price, add an item, skip the reason or edit another shift\'s sale', async () => {
+    const saleId = await sale(3);
+    const [line] = lineIds(saleId);
+    const club = (db.prepare("SELECT id FROM products WHERE sku <> 'STAR-330' ORDER BY sku LIMIT 1").get() as { id: string }).id;
+    await expect(edit(saleId, W, { lineChanges: [{ saleLineId: line!, quantity: 3, unitPricePesewas: 500 }] }))
+      .rejects.toThrow(/quantities only, not prices/);
+    await expect(edit(saleId, W, {
+      addedLines: [{ productId: club, quantity: 1, unitPricePesewas: 2000 }],
+      extraPayment: { method: 'CASH', cashGivenPesewas: 2000 },
+    })).rejects.toThrow(/quantities only/);
+    await expect(edit(saleId, W, { lineChanges: [{ saleLineId: line!, quantity: 1 }], reason: '' }))
+      .rejects.toThrow(/say why/);
+    // Same price sent back unchanged is fine (it's not a price change).
+    const ok = await edit(saleId, W, { lineChanges: [{ saleLineId: line!, quantity: 2, unitPricePesewas: 800 }] });
+    expect(ok.totalPesewas).toBe(1600);
+
+    // A sale on someone else's shift: the supervisor's.
+    const supShift = openShift(db, { workerId: SUP, locationId: L, shiftType: 'COUNTER', openingCashPesewas: 0, deviceId: D }).shiftId;
+    const supSale = (await completeSale(db, {
+      shiftId: supShift, workerId: SUP, workerName: 'Sup', locationId: L, channel: 'WALK_IN',
+      lines: [{ productId: star, quantity: 2, unitPricePesewas: 800 }],
+      paymentMethod: 'CASH', cashGivenPesewas: 1600, deviceId: D, shopName: 'TEST',
+    })).saleId;
+    await expect(edit(supSale, W, { lineChanges: [{ saleLineId: lineIds(supSale)[0]!, quantity: 1 }] }))
+      .rejects.toThrow(/own open shift/);
+    expect(voided(supSale)).toBe(0);
   });
 });
 

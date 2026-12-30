@@ -25,6 +25,7 @@ export function ShopTab() {
   const isAdmin = role === 'OWNER' || role === 'FOUNDER';
   const profile = useBusiness((s) => s.profile);
   const emptiesInUse = useBusiness((s) => s.emptiesInUse);
+  const priceListsInUse = useBusiness((s) => s.priceListsInUse);
   const setSettings = useBusiness((s) => s.setSettings);
   const categories = useBusiness((s) => s.categories);
   const loadCategories = useBusiness((s) => s.loadCategories);
@@ -33,11 +34,11 @@ export function ShopTab() {
 
   useEffect(() => { void loadCategories(); }, [loadCategories]);
 
-  async function save(change: { profile?: BusinessProfile; emptiesInUse?: boolean }) {
+  async function save(change: { profile?: BusinessProfile; emptiesInUse?: boolean; priceListsInUse?: boolean }) {
     setError(null);
     const r = await counter.businessSetSettings(change);
     if (!r.success) { setError(r.error); return; }
-    setSettings({ profile: r.data.profile, emptiesInUse: r.data.emptiesInUse });
+    setSettings({ profile: r.data.profile, emptiesInUse: r.data.emptiesInUse, priceListsInUse: r.data.priceListsInUse });
   }
 
   async function addCategory() {
@@ -88,6 +89,25 @@ export function ShopTab() {
           Changes the words staff see, such as “Sell {BUSINESS_PROFILE_DEFS[profile].vocabulary.items}”.
           Products, stock, prices and your category list stay as they are.
         </p>
+      </section>
+
+      <section>
+        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">Prices</h2>
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox
+            checked={priceListsInUse}
+            disabled={!isAdmin}
+            onCheckedChange={(checked) => void save({ priceListsInUse: checked === true })}
+          />
+          <span>
+            <span className="block text-text-primary">We sell at different prices to wholesale or route customers</span>
+            <span className="block text-xs text-text-tertiary">
+              Shows the wholesale and route prices on products, the price-list switch on the sale
+              screen and a customer’s usual price list. Off: each product has one selling price.
+              Prices already saved are kept.
+            </span>
+          </span>
+        </label>
       </section>
 
       <section>

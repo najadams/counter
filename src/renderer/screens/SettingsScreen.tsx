@@ -1,4 +1,11 @@
-// SettingsScreen: tabs for Workers, Products, Suppliers, Audit log, Breakage review.
+// SettingsScreen: six tabs, each with a small switch for its pages.
+//
+//   Shop           Shop type · Payments · Shifts · Look & printers
+//   Workers
+//   Products       Products · Bulk prices (pricing tiers)
+//   Suppliers      Suppliers · Supplier payments · Reorder
+//   To review      Breakage · Reprints · Exceptions · Audit log
+//   This computer  Backups · Import / Export · Sync · Phone access · About
 
 import { useEffect, useState } from 'react';
 import { AppHeader } from '../components/AppHeader';
@@ -9,6 +16,7 @@ import { PricingTiersTab } from './settings/PricingTiersTab';
 import { SuppliersTab } from './settings/SuppliersTab';
 import { SupplierPaymentsTab } from './settings/SupplierPaymentsTab';
 import { PaymentsTab } from './settings/PaymentsTab';
+import { ShiftsTab } from './settings/ShiftsTab';
 import { AuditLogTab } from './settings/AuditLogTab';
 import { BreakageReviewTab } from './settings/BreakageReviewTab';
 import { ReprintQueueTab } from './settings/ReprintQueueTab';
@@ -23,11 +31,32 @@ import { AboutTab } from './settings/AboutTab';
 import { RunbookPrintScreen } from './RunbookPrintScreen';
 import { Button } from '../components/ui/button';
 import { NavTab } from '../components/ui/nav-tab';
+import { Segmented } from '../components/ui/segmented';
 
-type Tab = 'workers' | 'shop' | 'products' | 'tiers' | 'suppliers' | 'supplier-pay' | 'payments' | 'audit' | 'breakage' | 'reprints' | 'exceptions' | 'reorder' | 'appearance' | 'backups' | 'transfer' | 'sync' | 'phone' | 'about';
+export type SettingsPage = 'workers' | 'shop' | 'products' | 'tiers' | 'suppliers' | 'supplier-pay' | 'payments' | 'shifts' | 'audit' | 'breakage' | 'reprints' | 'exceptions' | 'reorder' | 'appearance' | 'backups' | 'transfer' | 'sync' | 'phone' | 'about';
 
-export default function SettingsScreen({ onExit }: { onExit: () => void }) {
-  const [tab, setTab] = useState<Tab>('workers');
+const GROUPS: Array<{ label: string; pages: Array<{ value: SettingsPage; label: string }> }> = [
+  { label: 'Shop', pages: [
+    { value: 'shop', label: 'Shop type' }, { value: 'payments', label: 'Payments' }, { value: 'shifts', label: 'Shifts' }, { value: 'appearance', label: 'Look & printers' },
+  ] },
+  { label: 'Workers', pages: [{ value: 'workers', label: 'Workers' }] },
+  { label: 'Products', pages: [{ value: 'products', label: 'Products' }, { value: 'tiers', label: 'Bulk prices' }] },
+  { label: 'Suppliers', pages: [
+    { value: 'suppliers', label: 'Suppliers' }, { value: 'supplier-pay', label: 'Supplier payments' }, { value: 'reorder', label: 'Reorder' },
+  ] },
+  { label: 'To review', pages: [
+    { value: 'breakage', label: 'Breakage' }, { value: 'reprints', label: 'Reprints' },
+    { value: 'exceptions', label: 'Exceptions' }, { value: 'audit', label: 'Audit log' },
+  ] },
+  { label: 'This computer', pages: [
+    { value: 'backups', label: 'Backups' }, { value: 'transfer', label: 'Import / Export' }, { value: 'sync', label: 'Sync' },
+    { value: 'phone', label: 'Phone access' }, { value: 'about', label: 'About' },
+  ] },
+];
+
+export default function SettingsScreen({ onExit, initialPage = 'workers' }: { onExit: () => void; initialPage?: SettingsPage }) {
+  const [tab, setTab] = useState<SettingsPage>(initialPage);
+  const group = GROUPS.find((g) => g.pages.some((p) => p.value === tab))!;
   const [showRunbook, setShowRunbook] = useState(false);
 
   useEffect(() => {
@@ -58,26 +87,11 @@ export default function SettingsScreen({ onExit }: { onExit: () => void }) {
          *  container. On narrow widths the tabs wrap to a second line and
          *  the action buttons slide below them automatically. */}
         <div className="flex flex-wrap items-center justify-between gap-y-2 gap-x-4">
-          <div className="flex flex-wrap min-w-0">
-            <TabBtn active={tab === 'workers'} onClick={() => setTab('workers')}>Workers</TabBtn>
-            <TabBtn active={tab === 'shop'} onClick={() => setTab('shop')}>Shop type</TabBtn>
-            <TabBtn active={tab === 'products'} onClick={() => setTab('products')}>Products</TabBtn>
-            <TabBtn active={tab === 'tiers'} onClick={() => setTab('tiers')}>Pricing tiers</TabBtn>
-            <TabBtn active={tab === 'suppliers'} onClick={() => setTab('suppliers')}>Suppliers</TabBtn>
-            <TabBtn active={tab === 'supplier-pay'} onClick={() => setTab('supplier-pay')}>Supplier payments</TabBtn>
-            <TabBtn active={tab === 'payments'} onClick={() => setTab('payments')}>Payments</TabBtn>
-            <TabBtn active={tab === 'audit'} onClick={() => setTab('audit')}>Audit log</TabBtn>
-            <TabBtn active={tab === 'breakage'} onClick={() => setTab('breakage')}>Breakage review</TabBtn>
-            <TabBtn active={tab === 'reprints'} onClick={() => setTab('reprints')}>Reprint queue</TabBtn>
-            <TabBtn active={tab === 'exceptions'} onClick={() => setTab('exceptions')}>Exceptions</TabBtn>
-            <TabBtn active={tab === 'reorder'} onClick={() => setTab('reorder')}>Reorder</TabBtn>
-            <TabBtn active={tab === 'appearance'} onClick={() => setTab('appearance')}>Appearance</TabBtn>
-            <TabBtn active={tab === 'backups'} onClick={() => setTab('backups')}>Backups</TabBtn>
-            <TabBtn active={tab === 'transfer'} onClick={() => setTab('transfer')}>Import / Export</TabBtn>
-            <TabBtn active={tab === 'sync'} onClick={() => setTab('sync')}>Sync</TabBtn>
-            <TabBtn active={tab === 'phone'} onClick={() => setTab('phone')}>Phone access</TabBtn>
-            <TabBtn active={tab === 'about'} onClick={() => setTab('about')}>About</TabBtn>
-          </div>
+          <nav aria-label="Settings" className="flex flex-wrap min-w-0">
+            {GROUPS.map((g) => (
+              <TabBtn key={g.label} active={g === group} onClick={() => setTab(g.pages[0]!.value)}>{g.label}</TabBtn>
+            ))}
+          </nav>
           <div className="flex gap-3 shrink-0">
             <Button className="whitespace-nowrap" onClick={() => setShowRunbook(true)}>
               Print worker handbook
@@ -87,6 +101,12 @@ export default function SettingsScreen({ onExit }: { onExit: () => void }) {
             </Button>
           </div>
         </div>
+
+        {group.pages.length > 1 && (
+          <div className="overflow-x-auto">
+            <Segmented label={`${group.label} pages`} value={tab} onChange={setTab} options={group.pages} />
+          </div>
+        )}
 
         {/* min-w-0 here lets wide tables (Products, Audit log) inside the
          *  tab use overflow-x scrolling instead of forcing the flex parent
@@ -99,6 +119,7 @@ export default function SettingsScreen({ onExit }: { onExit: () => void }) {
           {tab === 'suppliers' && <SuppliersTab />}
           {tab === 'supplier-pay' && <SupplierPaymentsTab />}
           {tab === 'payments' && <PaymentsTab />}
+          {tab === 'shifts' && <ShiftsTab />}
           {tab === 'audit' && <AuditLogTab />}
           {tab === 'breakage' && <BreakageReviewTab />}
           {tab === 'reprints' && <ReprintQueueTab />}

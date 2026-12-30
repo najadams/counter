@@ -734,7 +734,7 @@ export function getReportsOverview(db: DB, input: GetReportsOverviewInput): Repo
     .prepare(
       `SELECT cash_variance_pesewas AS variance, closed_at
          FROM shifts
-         WHERE closed_at IS NOT NULL AND location_id = ?
+         WHERE closed_at IS NOT NULL AND location_id = ? AND closed_uncounted = 0
          ORDER BY closed_at DESC LIMIT 1`,
     )
     .get(locationId) as { variance: number | null; closed_at: string } | undefined;
@@ -1090,6 +1090,16 @@ export interface GraphsReportResult {
     drawingsPesewas: number;
     numSales: number;
   }>;
+  /** The same number of days just before (a week back for 7 days or fewer, so
+   *  weekdays line up). Its series lines up with `series` by position. */
+  previous: {
+    fromDate: string; toDate: string;
+    revenuePesewas: number; netProfitPesewas: number; numSales: number;
+    revenueChangePct: number | null; netProfitChangePct: number | null; numSalesChangePct: number | null;
+    series: Array<{ date: string; revenuePesewas: number; netProfitPesewas: number }>;
+  };
+  /** Sales by local weekday (0 = Sunday) and hour. */
+  busyHours: Array<{ weekday: number; hour: number; numSales: number; revenuePesewas: number }>;
   topProductsByProfit: Array<{
     productId: string; sku: string; name: string; category: string;
     unitsSold: number; revenuePesewas: number; grossProfitPesewas: number; marginBps: number;
@@ -1129,6 +1139,112 @@ export interface GraphsReportResult {
   }>;
 }
 
+type DailySales = Pick<GraphsReportResult['series'][number],
+  'revenuePesewas' | 'netProfitPesewas' | 'taxPayablePesewas' | 'numSales'>;
+
+/** Revenue, gross profit and net sales tax per local day. Revenue and profit
+ *  are net of customer returns, on the day of the return, like every report. */
+function dailySalesFigures(db: DB, fromISO: string, toExclusiveISO: string): Map<string, DailySales> {
+  const out = new Map<string, DailySales>();
+  const day = (date: string): DailySales => {
+    let d = out.get(date);
+    if (!d) {
+      d = { revenuePesewas: 0, netProfitPesewas: 0, taxPayablePesewas: 0, numSales: 0 };
+      out.set(date, d);
+    }
+    return d;
+  };
+
+  const saleRows = db
+    .prepare(
+      `SELECT date(created_at, 'localtime') AS date,
+              COALESCE(SUM(total_pesewas), 0) AS revenuePesewas,
+              COUNT(*) AS numSales,
+              COALESCE(SUM(vat_pesewas + nhil_pesewas + getfund_pesewas), 0) AS outputTaxPesewas
+         FROM sales
+        WHERE voided = 0
+          AND created_at >= ? AND created_at < ?
+        GROUP BY date(created_at, 'localtime')`,
+    )
+    .all(fromISO, toExclusiveISO) as Array<{
+      date: string; revenuePesewas: number; numSales: number; outputTaxPesewas: number;
+    }>;
+  for (const row of saleRows) {
+    const d = day(row.date);
+    d.revenuePesewas = row.revenuePesewas;
+    d.numSales = row.numSales;
+    d.taxPayablePesewas += row.outputTaxPesewas;
+  }
+
+  const profitRows = db
+    .prepare(
+      `SELECT date(s.created_at, 'localtime') AS date,
+              COALESCE(SUM(${lineNetRevenueSql()} - ${lineNetCogsSql()}), 0) AS netProfitPesewas,
+              COALESCE(SUM(${LINE_COST_SQL}), 0) AS soldGoodsInclusiveCostPesewas,
+              COALESCE(SUM(${inclusiveBaseSql(LINE_COST_SQL)}), 0) AS soldGoodsTaxableCostPesewas
+         FROM sale_lines sl
+         JOIN sales s ON s.id = sl.sale_id
+        WHERE s.voided = 0
+          AND s.created_at >= ? AND s.created_at < ?
+        GROUP BY date(s.created_at, 'localtime')`,
+    )
+    .all(fromISO, toExclusiveISO) as Array<{
+      date: string;
+      netProfitPesewas: number;
+      soldGoodsInclusiveCostPesewas: number;
+      soldGoodsTaxableCostPesewas: number;
+    }>;
+  for (const row of profitRows) {
+    const d = day(row.date);
+    d.netProfitPesewas = row.netProfitPesewas;
+    d.taxPayablePesewas -= row.soldGoodsInclusiveCostPesewas - row.soldGoodsTaxableCostPesewas;
+  }
+
+  const refundRows = db
+    .prepare(
+      `SELECT date(created_at, 'localtime') AS date,
+              SUM(total_refund_pesewas) AS refundPesewas,
+              SUM(${taxableSql('total_refund_pesewas')}) AS netRefundPesewas
+         FROM customer_returns
+        WHERE created_at >= ? AND created_at < ?
+        GROUP BY date(created_at, 'localtime')`,
+    )
+    .all(fromISO, toExclusiveISO) as Array<{ date: string; refundPesewas: number; netRefundPesewas: number }>;
+  for (const row of refundRows) {
+    const d = day(row.date);
+    d.revenuePesewas -= row.refundPesewas;
+    d.netProfitPesewas -= row.netRefundPesewas;
+  }
+
+  const returnedCostRows = db
+    .prepare(
+      `SELECT date(cr.created_at, 'localtime') AS date,
+              SUM(${taxableSql('sm.total_value_pesewas')}) AS netCostPesewas
+         FROM customer_return_lines crl
+         JOIN customer_returns cr ON cr.id = crl.return_id
+         JOIN stock_movements sm ON sm.id = crl.stock_movement_id
+        WHERE cr.created_at >= ? AND cr.created_at < ?
+        GROUP BY date(cr.created_at, 'localtime')`,
+    )
+    .all(fromISO, toExclusiveISO) as Array<{ date: string; netCostPesewas: number }>;
+  for (const row of returnedCostRows) day(row.date).netProfitPesewas += row.netCostPesewas;
+
+  return out;
+}
+
+function shiftDate(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** What a report period is compared with: as many days, straight before it.
+ *  A week or less steps back 7 days so a Saturday is set against a Saturday. */
+function previousPeriod(fromDate: string, days: number): { fromDate: string; toDate: string } {
+  const start = shiftDate(fromDate, -Math.max(7, days));
+  return { fromDate: start, toDate: shiftDate(start, days - 1) };
+}
+
 export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportResult {
   requireReportsActor(db, input.actorWorkerId);
   const { fromISO, toExclusiveISO } = dateRangeToISO(input.fromDate, input.toDate);
@@ -1151,57 +1267,38 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
     });
   }
 
-  const revenueRows = db
+  for (const [date, day] of dailySalesFigures(db, fromISO, toExclusiveISO)) {
+    const d = series.get(date);
+    if (d) Object.assign(d, day);
+  }
+
+  const previousRange = previousPeriod(input.fromDate, days);
+  const previousISO = dateRangeToISO(previousRange.fromDate, previousRange.toDate);
+  const previousDays = dailySalesFigures(db, previousISO.fromISO, previousISO.toExclusiveISO);
+  const previousSeries = Array.from({ length: days }, (_, i) => {
+    const date = shiftDate(previousRange.fromDate, i);
+    const day = previousDays.get(date);
+    return {
+      date,
+      revenuePesewas: day?.revenuePesewas ?? 0,
+      netProfitPesewas: day?.netProfitPesewas ?? 0,
+      numSales: day?.numSales ?? 0,
+    };
+  });
+
+  const busyHours = db
     .prepare(
-      `SELECT date(created_at, 'localtime') AS date,
-              COALESCE(SUM(total_pesewas), 0) AS revenuePesewas,
+      `SELECT CAST(strftime('%w', created_at, 'localtime') AS INTEGER) AS weekday,
+              CAST(strftime('%H', created_at, 'localtime') AS INTEGER) AS hour,
               COUNT(*) AS numSales,
-              COALESCE(SUM(vat_pesewas + nhil_pesewas + getfund_pesewas), 0) AS outputTaxPesewas
+              COALESCE(SUM(total_pesewas), 0) AS revenuePesewas
          FROM sales
         WHERE voided = 0
           AND created_at >= ? AND created_at < ?
-        GROUP BY date(created_at, 'localtime')`,
+        GROUP BY weekday, hour
+        ORDER BY weekday, hour`,
     )
-    .all(fromISO, toExclusiveISO) as Array<{
-      date: string;
-      revenuePesewas: number;
-      numSales: number;
-      outputTaxPesewas: number;
-    }>;
-  for (const row of revenueRows) {
-    const d = series.get(row.date);
-    if (!d) continue;
-    d.revenuePesewas = row.revenuePesewas;
-    d.numSales = row.numSales;
-    d.taxPayablePesewas += row.outputTaxPesewas;
-  }
-
-  const netRevenue = lineNetRevenueSql();
-  const netCogs = lineNetCogsSql();
-  const profitRows = db
-    .prepare(
-      `SELECT date(s.created_at, 'localtime') AS date,
-              COALESCE(SUM(${netRevenue} - ${netCogs}), 0) AS netProfitPesewas,
-              COALESCE(SUM(${LINE_COST_SQL}), 0) AS soldGoodsInclusiveCostPesewas,
-              COALESCE(SUM(${inclusiveBaseSql(LINE_COST_SQL)}), 0) AS soldGoodsTaxableCostPesewas
-         FROM sale_lines sl
-         JOIN sales s ON s.id = sl.sale_id
-        WHERE s.voided = 0
-          AND s.created_at >= ? AND s.created_at < ?
-        GROUP BY date(s.created_at, 'localtime')`,
-    )
-    .all(fromISO, toExclusiveISO) as Array<{
-      date: string;
-      netProfitPesewas: number;
-      soldGoodsInclusiveCostPesewas: number;
-      soldGoodsTaxableCostPesewas: number;
-    }>;
-  for (const row of profitRows) {
-    const d = series.get(row.date);
-    if (!d) continue;
-    d.netProfitPesewas = row.netProfitPesewas;
-    d.taxPayablePesewas -= row.soldGoodsInclusiveCostPesewas - row.soldGoodsTaxableCostPesewas;
-  }
+    .all(fromISO, toExclusiveISO) as GraphsReportResult['busyHours'];
 
   const expenseRows = db
     .prepare(
@@ -1302,52 +1399,64 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
     },
   );
 
-  const productRevenue = lineNetRevenueSql();
-  const productCogs = lineNetCogsSql();
-  const topProductsByProfit = db
+  const previousTotals = previousSeries.reduce(
+    (acc, d) => ({
+      revenuePesewas: acc.revenuePesewas + d.revenuePesewas,
+      netProfitPesewas: acc.netProfitPesewas + d.netProfitPesewas,
+      numSales: acc.numSales + d.numSales,
+    }),
+    { revenuePesewas: 0, netProfitPesewas: 0, numSales: 0 },
+  );
+
+  // Net of returns and in canonical units, like the Margin report.
+  const lineProfitSql = `
+    SELECT p.id AS productId, p.sku, p.name, p.category, p.brand,
+           sl.quantity * COALESCE(pu.conversion_factor, 1) AS unitsSold,
+           ${lineNetRevenueSql()} AS revenuePesewas,
+           ${lineNetCogsSql()} AS cogsPesewas
+      FROM sale_lines sl
+      JOIN sales s ON s.id = sl.sale_id
+      JOIN products p ON p.id = sl.product_id
+      LEFT JOIN product_units pu ON pu.id = sl.applied_unit_id
+     WHERE s.voided = 0
+       AND s.created_at >= ? AND s.created_at < ?
+    UNION ALL
+    ${returnLinesProfitSql()}`;
+  const withMargin = <T extends { revenuePesewas: number; grossProfitPesewas: number }>(row: T) => ({
+    ...row,
+    marginBps: row.revenuePesewas > 0 ? Math.round((row.grossProfitPesewas * 10000) / row.revenuePesewas) : 0,
+  });
+  const topProductsByProfit = (db
     .prepare(
-      `SELECT p.id AS productId, p.sku, p.name, p.category,
-              COALESCE(SUM(sl.quantity), 0) AS unitsSold,
-              COALESCE(SUM(${productRevenue}), 0) AS revenuePesewas,
-              COALESCE(SUM(${productRevenue} - ${productCogs}), 0) AS grossProfitPesewas
-         FROM sale_lines sl
-         JOIN sales s ON s.id = sl.sale_id
-         JOIN products p ON p.id = sl.product_id
-        WHERE s.voided = 0
-          AND s.created_at >= ? AND s.created_at < ?
-        GROUP BY p.id
-        HAVING grossProfitPesewas != 0 OR revenuePesewas > 0
+      `WITH line_profit AS (${lineProfitSql})
+       SELECT productId, sku, name, category,
+              SUM(unitsSold) AS unitsSold,
+              SUM(revenuePesewas) AS revenuePesewas,
+              SUM(revenuePesewas - cogsPesewas) AS grossProfitPesewas
+         FROM line_profit
+        GROUP BY productId
+       HAVING SUM(revenuePesewas) > 0 OR SUM(revenuePesewas - cogsPesewas) != 0
         ORDER BY grossProfitPesewas DESC, revenuePesewas DESC
         LIMIT 10`,
     )
-    .all(fromISO, toExclusiveISO)
-    .map((r) => {
-      const row = r as {
-        productId: string; sku: string; name: string; category: string;
-        unitsSold: number; revenuePesewas: number; grossProfitPesewas: number;
-      };
-      return { ...row, marginBps: row.revenuePesewas > 0 ? Math.round((row.grossProfitPesewas * 10000) / row.revenuePesewas) : 0 };
-    });
+    .all(fromISO, toExclusiveISO, fromISO, toExclusiveISO) as Array<
+      Omit<GraphsReportResult['topProductsByProfit'][number], 'marginBps'>
+    >).map(withMargin);
 
-  const categoryProfit = db
+  const categoryProfit = (db
     .prepare(
-      `SELECT p.category,
-              COALESCE(SUM(${productRevenue}), 0) AS revenuePesewas,
-              COALESCE(SUM(${productRevenue} - ${productCogs}), 0) AS grossProfitPesewas
-         FROM sale_lines sl
-         JOIN sales s ON s.id = sl.sale_id
-         JOIN products p ON p.id = sl.product_id
-        WHERE s.voided = 0
-          AND s.created_at >= ? AND s.created_at < ?
-        GROUP BY p.category
-        HAVING revenuePesewas > 0
+      `WITH line_profit AS (${lineProfitSql})
+       SELECT category,
+              SUM(revenuePesewas) AS revenuePesewas,
+              SUM(revenuePesewas - cogsPesewas) AS grossProfitPesewas
+         FROM line_profit
+        GROUP BY category
+       HAVING SUM(revenuePesewas) > 0
         ORDER BY grossProfitPesewas DESC`,
     )
-    .all(fromISO, toExclusiveISO)
-    .map((r) => {
-      const row = r as { category: string; revenuePesewas: number; grossProfitPesewas: number };
-      return { ...row, marginBps: row.revenuePesewas > 0 ? Math.round((row.grossProfitPesewas * 10000) / row.revenuePesewas) : 0 };
-    });
+    .all(fromISO, toExclusiveISO, fromISO, toExclusiveISO) as Array<
+      Omit<GraphsReportResult['categoryProfit'][number], 'marginBps'>
+    >).map(withMargin);
 
   const slowStock = db
     .prepare(
@@ -1478,9 +1587,11 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
           GROUP BY product_id
        ),
        sales_window AS (
-         SELECT sl.product_id, COALESCE(SUM(sl.quantity), 0) AS unitsSold
+         -- Canonical units, as stock is kept: a crate of 24 is 24 sold.
+         SELECT sl.product_id, COALESCE(SUM(sl.quantity * COALESCE(pu.conversion_factor, 1)), 0) AS unitsSold
            FROM sale_lines sl
            JOIN sales s ON s.id = sl.sale_id
+           LEFT JOIN product_units pu ON pu.id = sl.applied_unit_id
           WHERE s.voided = 0
             AND s.created_at >= ? AND s.created_at < ?
           GROUP BY sl.product_id
@@ -1525,6 +1636,7 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
          JOIN workers w ON w.id = s.worker_id
         WHERE s.closed_at IS NOT NULL
           AND s.cash_variance_pesewas IS NOT NULL
+          AND s.closed_uncounted = 0 -- closed by itself: nobody counted
           AND s.closed_at >= ? AND s.closed_at < ?
         GROUP BY w.id
         ORDER BY totalAbsoluteVariancePesewas DESC, closedShifts DESC
@@ -1574,6 +1686,15 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
     toDate: input.toDate,
     totals,
     series: rows,
+    previous: {
+      ...previousRange,
+      ...previousTotals,
+      revenueChangePct: pctChange(totals.revenuePesewas, previousTotals.revenuePesewas),
+      netProfitChangePct: pctChange(totals.netProfitPesewas, previousTotals.netProfitPesewas),
+      numSalesChangePct: pctChange(totals.numSales, previousTotals.numSales),
+      series: previousSeries.map(({ date, revenuePesewas, netProfitPesewas }) => ({ date, revenuePesewas, netProfitPesewas })),
+    },
+    busyHours,
     topProductsByProfit,
     categoryProfit,
     slowStock,

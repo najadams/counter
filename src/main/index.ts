@@ -256,6 +256,7 @@ app.whenReady().then(async () => {
   handlers.registerCatalogTransferHandlers(registry, db, app, deviceId);
   handlers.registerReceiptConfigHandlers(registry, db, deviceId);
   handlers.registerPaymentSettingsHandlers(registry, db, deviceId);
+  handlers.registerShiftSettingsHandlers(registry, db, deviceId);
   handlers.registerBusinessHandlers(registry, db, deviceId);
   handlers.registerSyncHandlers(registry, db, deviceId);
   handlers.registerPendingOrdersHandlers(registry, db, deviceId);
@@ -316,6 +317,13 @@ app.whenReady().then(async () => {
     log: (m) => log.info(m),
   });
   cloudBackup.startCloudBackups();
+  // Forgotten shifts close at the shop's closing time, if the owner turned
+  // that on (autoCloseShifts.ts). Checks now, then every five minutes.
+  const autoClose = await import('./services/autoCloseShifts.js');
+  autoClose.startAutoCloseShifts({
+    db, deviceId, log: (m) => log.info(m),
+    onClosed: () => { handlers.afterShiftClose(db, app, 'sys-system', deviceId); },
+  });
   updateCheck.startUpdateChecks((u) => log.info(
     `[update] ${u.status}: running ${u.currentVersion}, latest ${u.latestVersion ?? 'unknown'}${u.error ? ` (${u.error})` : ''}`,
   ));

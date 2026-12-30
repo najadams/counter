@@ -5,7 +5,8 @@
 // An owner's own action needs nobody else's eyes. A supervisor's goes on the
 // owner's to-check list (senior_direct_actions, migration 0058) until an owner
 // or founder marks it checked: the approval comes after the fact, so it is
-// never hidden.
+// never hidden. A cashier's edit of one of their own sales goes on the same
+// list (correctSale.ts: quantities only).
 //
 // A direct void or delivery is still recorded as its usual request, approved
 // in the same step by the person who entered it, so every report, sync row
@@ -26,7 +27,7 @@ import {
 const SENIOR_ROLES = new Set(['SUPERVISOR', 'OWNER', 'FOUNDER']);
 const OWNER_ROLES = new Set(['OWNER', 'FOUNDER']);
 
-export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT';
+export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT' | 'SHIFT_AUTO_CLOSED';
 
 export interface DirectActionRow {
   id: string;
@@ -69,7 +70,11 @@ export function recordDirectAction(db: DB, input: {
   reason?: string | null;
   deviceId: string;
 }): void {
-  if (roleOf(db, input.workerId) !== 'SUPERVISOR') return;
+  // A supervisor's direct action, and a cashier's own edit of a sale, wait for
+  // the owner to check them. An owner's or founder's don't.
+  const role = roleOf(db, input.workerId);
+  if (role == null || role === 'OWNER' || role === 'FOUNDER' || role === 'SYSTEM') return;
+  if (role !== 'SUPERVISOR' && input.kind !== 'SALE_EDIT') return;
   db.prepare(
     `INSERT INTO senior_direct_actions
        (id, kind, entity_id, sale_id, worker_id, location_id, summary, amount_pesewas, reason, device_id)

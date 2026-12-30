@@ -61,11 +61,12 @@ interface DebtCollection {
 export type CustomerDetailTab = 'open' | 'history' | 'buys' | 'collection';
 
 export default function CustomerDetailScreen({
-  customerId, onExit, onRecordPayment, initialTab = 'open',
+  customerId, onExit, onRecordPayment, initialTab = 'open', backLabel = 'Back to customers',
 }: {
   customerId: string;
   /** Tab to open on; the Activity view opens on What they buy. */
   initialTab?: CustomerDetailTab;
+  backLabel?: string;
   onExit: () => void;
   onRecordPayment: (c: { customerId: string; displayName: string }) => void;
 }) {
@@ -143,7 +144,7 @@ export default function CustomerDetailScreen({
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle="customer detail" onBack={onExit} backLabel="Back to customers" />
+      <AppHeader subtitle="Customer" onBack={onExit} backLabel={backLabel} />
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-6 flex flex-col gap-5">
         <div className="flex items-baseline justify-between">
           <div>

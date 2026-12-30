@@ -36,8 +36,16 @@ export default function OpenShiftScreen() {
   const isSenior = role === 'SUPERVISOR' || role === 'OWNER' || role === 'FOUNDER';
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // The last shift closed by itself at closing time, with no cash count.
+  const [closedUncountedAt, setClosedUncountedAt] = useState<string | null>(null);
+
   useEffect(() => {
     inputRef.current?.focus();
+    let cancelled = false;
+    void counter.getOpenShift().then((r) => {
+      if (!cancelled && r?.success && !r.data.open) setClosedUncountedAt(r.data.closedUncountedAt ?? null);
+    });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -92,6 +100,12 @@ export default function OpenShiftScreen() {
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="open shift" />
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-12 py-12 flex flex-col gap-6">
+        {closedUncountedAt && (
+          <FeedbackBanner tone="warning" className={FRIENDLY_UI_ENABLED ? 'text-lg' : ''}>
+            Your last shift was left open, so it closed by itself on {new Date(closedUncountedAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+            The cash was not counted. Count the drawer carefully now, and tell the owner.
+          </FeedbackBanner>
+        )}
         {FRIENDLY_UI_ENABLED ? (
           <section className="panel p-5 sm:p-8 flex flex-col gap-5">
             <div className="flex items-center gap-4">

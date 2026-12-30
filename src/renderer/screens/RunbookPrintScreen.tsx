@@ -121,7 +121,7 @@ export function RunbookPrintScreen({ onExit }: { onExit: () => void }) {
         <h3>Receipt printer is silent</h3>
         <ul>
           <li>Finish the sale anyway — the system records it.</li>
-          <li>Tell the supervisor; reprints are queued under Settings → Reprint queue.</li>
+          <li>Tell the supervisor; reprints are queued under Settings → To review → Reprints.</li>
         </ul>
         <h3>I'm locked out</h3>
         <ul>

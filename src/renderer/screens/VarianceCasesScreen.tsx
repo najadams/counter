@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppHeader } from '../components/AppHeader';
+import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { counter } from '../lib/ipc';
 import { useSession } from '../store/session';
@@ -124,7 +125,7 @@ export default function VarianceCasesScreen({ onExit, backLabel }: { onExit: () 
   }
 
   return <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-    <AppHeader subtitle="variance review" onBack={onExit} backLabel={backLabel} />
+    <AppHeader subtitle={FRIENDLY_UI_ENABLED ? "Differences to check" : "variance cases"} onBack={onExit} backLabel={backLabel} />
     <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><div className="eyebrow">Reconciliation control</div><h1 className="text-2xl font-semibold mt-1">Variance cases</h1><p className="text-sm text-text-secondary mt-1">Every material difference gets an owner, evidence, root cause, and auditable resolution.</p></div>

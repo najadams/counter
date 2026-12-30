@@ -22,7 +22,7 @@ import type {
   ManagementShadowResponse,
 } from '../../../shared/types/ipc';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
-import { DateRangePicker, defaultDateRange, type DateRange } from '../../components/DateRangePicker';
+import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { buildCsvFilename, exportRowsAsCsv, pesewasToCsvNumber } from '../../lib/csv';
 import { Button } from '../../components/ui/button';
 import { Textarea } from '../../components/ui/textarea';
@@ -51,7 +51,7 @@ function today(): string {
 }
 
 export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerManagementView; reportAccessToken: string }) {
-  const [range, setRange] = useState<DateRange>(defaultDateRange());
+  const [range, setRange] = useReportRange();
   const [asOfDate, setAsOfDate] = useState(today);
   const [pin, setPin] = useState('');
   const [preset, setPreset] = useState<ManagementDownsideResponse['preset']>('MILD');

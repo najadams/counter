@@ -5,7 +5,7 @@ import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { counter } from '../../lib/ipc';
 import { formatMoney, formatMoneyWithCurrency } from '../../../shared/lib/money';
-import { DateRangePicker, defaultDateRange, type DateRange } from '../../components/DateRangePicker';
+import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { bpsToCsvPercent, buildCsvFilename, exportRowsAsCsv, pesewasToCsvNumber } from '../../lib/csv';
 import type { ReportsMarginResponse } from '../../../shared/types/ipc';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
@@ -18,7 +18,7 @@ type ProductSort = 'margin' | 'revenue' | 'marginBps' | 'units';
 
 export function MarginTab({ reportAccessToken }: { reportAccessToken: string }) {
   const categoryLabel = useCategoryLabel();
-  const [range, setRange] = useState<DateRange>(defaultDateRange());
+  const [range, setRange] = useReportRange();
   const [data, setData] = useState<ReportsMarginResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

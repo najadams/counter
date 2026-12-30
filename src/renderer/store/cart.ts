@@ -31,6 +31,23 @@ export interface CartLine {
   /** A supervisor, owner or founder typed unitPricePesewas. Tiers and channel
    *  changes leave it alone, and the server charges it as it is. */
   priceSet?: boolean;
+  /** Set on a line loaded from the sale being edited: its line id there.
+   *  Its price is the sale's, so tiers and price lists leave it alone. */
+  saleLineId?: string;
+}
+
+/** A rung sale opened on the sale screen to be edited (editSale in main).
+ *  Saving voids it and rings the cart in its place. */
+export interface EditingSale {
+  saleId: string;
+  totalPesewas: number;
+  workerName: string;
+  paymentMethod: string;
+  customerName: string | null;
+  /** The sale's lines as rung, to show what changed and put a removed one back. */
+  originalLines: CartLine[];
+  /** A cashier's edit: quantities only, no added items or price changes. */
+  quantitiesOnly: boolean;
 }
 
 export interface CartCustomer {
@@ -60,6 +77,8 @@ export interface CartState {
   /** Set when a reviewed paper receipt is opened at the till. SaleScreen uses
    *  it after completeSale succeeds to mark that receipt as POSTED. */
   sourcePaperReceiptId: string | null;
+  /** Set while a rung sale is being edited in the cart. */
+  editing: EditingSale | null;
 
   setChannel: (channel: SaleChannel) => void;
   addLine: (line: Partial<CartLine> & { productId: string; sku: string; name: string; unitPricePesewas: number; unitsOnHand: number; unitId?: string | null; unitName?: string; factor?: number }) => void;
@@ -86,6 +105,10 @@ export interface CartState {
   loadLines: (lines: CartLine[], channel?: SaleChannel, customer?: CartCustomer | null) => void;
   setFulfillingOrderId: (orderId: string | null) => void;
   setSourcePaperReceiptId: (draftId: string | null) => void;
+  /** Open a rung sale in the cart for editing, its lines exactly as rung. */
+  startEditing: (sale: Omit<EditingSale, 'originalLines'>, lines: CartLine[], channel: SaleChannel, customer: CartCustomer | null) => void;
+  /** Put a removed line of the edited sale back, as it was rung. */
+  putBackLine: (saleLineId: string) => void;
   clear: () => void;
 
   subtotalPesewas: () => number;
@@ -111,10 +134,16 @@ export const useCart = create<CartState>((set, get) => ({
   discountReason: '',
   fulfillingOrderId: null,
   sourcePaperReceiptId: null,
+  editing: null,
 
   setChannel: (channel) => set({ channel }),
 
   addLine: (line) => set((state) => {
+    // A cashier's edit changes quantities only: nothing new joins the cart.
+    if (state.editing?.quantitiesOnly
+        && !state.lines.some((l) => l.productId === line.productId && l.unitId === (line.unitId ?? null))) {
+      return {};
+    }
     const existing = state.lines.find((l) => l.productId === line.productId && l.unitId === (line.unitId ?? null));
     if (existing) {
       return {
@@ -176,7 +205,7 @@ export const useCart = create<CartState>((set, get) => ({
 
   applyTier: (productId, tier, unitId) => set((state) => ({
     lines: state.lines.map((l) => {
-      if (!matchesLine(l, productId, unitId) || l.priceSet) return l;
+      if (!matchesLine(l, productId, unitId) || l.priceSet || l.saleLineId) return l;
       const tierUnitPrice = tier ? tier.unitPricePesewas * l.factor : null;
       return {
         ...l,
@@ -193,7 +222,7 @@ export const useCart = create<CartState>((set, get) => ({
   repriceLines: (entries) => set((state) => ({
     lines: state.lines.map((l) => {
       const e = entries.find((x) => x.productId === l.productId && (x.unitId ?? null) === (l.unitId ?? null));
-      if (!e) return l;
+      if (!e || l.saleLineId) return l;
       // A typed price stays; only the catalog price behind it moves.
       if (l.priceSet) return { ...l, basePricePesewas: e.unitPricePesewas };
       return {
@@ -214,6 +243,8 @@ export const useCart = create<CartState>((set, get) => ({
       ...source, unitId: unit.id, unitName: unit.unitName, factor: unit.conversionFactor,
       basePricePesewas: unit.pricePesewas, unitPricePesewas: unit.pricePesewas,
       appliedTierId: null, appliedTierMinQuantity: null, priceSet: false,
+      // Another unit is a new line: the sale's own line shows as removed.
+      saleLineId: undefined,
       // Switching units starts at one of the chosen unit. Merge if it is already in the cart.
       quantity: (existing?.quantity ?? 0) + 1,
     };
@@ -236,7 +267,28 @@ export const useCart = create<CartState>((set, get) => ({
     // explicitly, right after calling loadLines, as a deliberate follow-up.
     fulfillingOrderId: null,
     sourcePaperReceiptId: null,
+    editing: null,
   })),
+
+  startEditing: (sale, lines, channel, customer) => set({
+    lines: lines.map((l) => ({ ...l })),
+    channel,
+    customer,
+    paymentMethod: null,
+    paymentReference: '',
+    cashGivenPesewas: null,
+    discountPesewas: 0,
+    discountReason: '',
+    fulfillingOrderId: null,
+    sourcePaperReceiptId: null,
+    editing: { ...sale, originalLines: lines.map((l) => ({ ...l })) },
+  }),
+
+  putBackLine: (saleLineId) => set((state) => {
+    const orig = state.editing?.originalLines.find((l) => l.saleLineId === saleLineId);
+    if (!orig || state.lines.some((l) => l.saleLineId === saleLineId)) return {};
+    return { lines: [...state.lines, { ...orig }] };
+  }),
 
   setFulfillingOrderId: (orderId) => set({ fulfillingOrderId: orderId }),
   setSourcePaperReceiptId: (draftId) => set({ sourcePaperReceiptId: draftId }),
@@ -245,6 +297,7 @@ export const useCart = create<CartState>((set, get) => ({
     lines: [], paymentMethod: null, paymentReference: '',
     cashGivenPesewas: null, customer: null,
     discountPesewas: 0, discountReason: '', fulfillingOrderId: null, sourcePaperReceiptId: null,
+    editing: null,
   }),
 
   subtotalPesewas: () =>

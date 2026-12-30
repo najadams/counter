@@ -28,6 +28,7 @@ const FALLBACK_CONFIG: ReceiptConfigResponse = {
   footerText: 'Thank you. Come again.',
   counterPrinterInterface: null,
   doorPrinterInterface: null,
+  autoPrint: true,
   paperWidthMm: 80,
   sideMarginMm: 2,
   density: 'normal',
