@@ -1131,7 +1131,9 @@ the returns and the cash paid back. Refunds used to be recorded as cash drops
 **Stock and returns guards** (`docs/reviews/2026-09-20-restock-and-return-safety.md`).
 A sale can't take recorded stock below zero unless the cashier ticks **Restock
 not recorded yet** (goods are here, the delivery isn't entered); it's per sale,
-audited as `SALE_UNRECORDED_STOCK`, and Correct offers the same box. A return
+audited as `SALE_UNRECORDED_STOCK`, and Edit offers the same box in its save
+window when the edit needs more pieces than the sale already had. An edit that
+needs no more is never asked: those goods already left (`alreadyTaken`). A return
 names its original sale (`returnLimits.ts`): it can't return more of a product
 than was sold or refund more than is left on the sale; a receipt-less return is
 an explicit, audited exception. Migration 0055 lets valuation go negative until
