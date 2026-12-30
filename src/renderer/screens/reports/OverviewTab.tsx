@@ -10,6 +10,8 @@ import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
+import { TrendLine } from '../../components/chartParts';
+import { weekdayDayMonth } from '../../lib/chartDates';
 
 interface Props {
   reportAccessToken: string;
@@ -45,6 +47,8 @@ export function OverviewTab({
   if (error) return <FeedbackBanner>{error}</FeedbackBanner>;
   if (!data) return <ReportSkeleton label="Loading dashboard…" stats={6} />;
 
+  const recent = data.revenueSparkline.map((d) => d.pesewas);
+
   return (
     <div className="flex flex-col gap-6">
       <div className="text-text-tertiary text-xs">
@@ -59,6 +63,7 @@ export function OverviewTab({
           sub={`${data.revenue.numSalesToday} sale${data.revenue.numSalesToday === 1 ? '' : 's'}`}
           trend={data.revenue.todayChangePct}
           trendLabel="vs yesterday"
+          footer={<TrendLine values={recent.slice(-7)} label="Revenue, last 7 days" />}
           onClick={onOpenSummary}
         />
         <KpiCard
@@ -67,6 +72,7 @@ export function OverviewTab({
           sub={`${data.revenue.numSalesThisWeek} sales`}
           trend={data.revenue.thisWeekChangePct}
           trendLabel="vs last week"
+          footer={<TrendLine values={recent.slice(-14)} label="Revenue, last 14 days" />}
           onClick={onOpenSummary}
         />
         <KpiCard
@@ -75,6 +81,7 @@ export function OverviewTab({
           sub={`${data.revenue.numSalesThisMonth} sales`}
           trend={data.revenue.thisMonthChangePct}
           trendLabel="vs last month"
+          footer={<TrendLine values={recent} label="Revenue, last 30 days" />}
           onClick={onOpenSummary}
         />
 
@@ -380,7 +387,7 @@ function Sparkline({ data }: { data: Array<{ date: string; pesewas: number }> })
               style={{ height: `${Math.max(2, h)}%` }}
             />
             <div className="absolute bottom-full mb-1 hidden group-hover:block bg-bg-elevated border border-border px-2 py-1 text-xs whitespace-nowrap z-10">
-              <div className="font-mono">{d.date}</div>
+              <div>{weekdayDayMonth(d.date)}</div>
               <div className="font-mono tabular-nums">{formatMoneyWithCurrency(d.pesewas)}</div>
             </div>
           </div>

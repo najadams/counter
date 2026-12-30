@@ -73,7 +73,8 @@ import {
   computeAndCloseShift, getOpenShift, listOpenShiftsOnOrBefore, openShift,
   ownerCloseShift, submitClosingCount,
 } from '../services/shifts.js';
-import { completeSale, getShopHeader, searchProducts, topSellingProducts } from '../services/sales.js';
+import { getShiftSettings, setShiftSettings, lastUncountedClose } from '../services/autoCloseShifts.js';
+import { completeSale, receiptPrintRefusal, getShopHeader, searchProducts, topSellingProducts } from '../services/sales.js';
 import {
   createPaperReceiptDraft,
   discardPaperReceiptDraft,
@@ -151,6 +152,62 @@ function requireWorker(): { workerId: string; fullName: string; role: string } {
   const session = currentSession();
   if (!session) throw new Error('Not authenticated. Log in first.');
   return session;
+}
+
+/** The backups that follow every shift close, by a person or by itself. */
+export function afterShiftClose(
+  db: DB, app: { getPath(name: 'userData'): string } | undefined, workerId: string, deviceId: string,
+): ShiftCloseResponse['backup'] {
+  // Auto-backup hook (runs on 'last close of the day'). Returns a
+  // structured result; NEVER throws — a backup failure must not
+  // unwind the shift close, since the close already committed.
+  const userDataDir = app?.getPath('userData') ?? process.cwd();
+  const cfg = getBackupConfig(db);
+  let backup: ShiftCloseResponse['backup'];
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const betterSqlite3Path = require.resolve('better-sqlite3');
+    // Probe the configured target first. If the dir is unwritable (USB
+    // unplugged, network share down, etc.) we fall back to the local
+    // ~/CounterBackups so the cashier never gets stranded without ANY
+    // copy of today's data. The result flags fellBackToDefault so the
+    // UI can warn the owner to plug the USB back in.
+    let target = cfg.targetDir;
+    let fellBackToDefault = false;
+    try {
+      const fsmod = require('node:fs') as typeof import('node:fs');
+      if (!fsmod.existsSync(target)) fsmod.mkdirSync(target, { recursive: true });
+      fsmod.accessSync(target, fsmod.constants.W_OK);
+    } catch {
+      target = defaultBackupTarget();
+      fellBackToDefault = cfg.targetDir !== target;
+    }
+    const raw = maybeRunShiftCloseBackup({ userDataDir, targetDir: target, betterSqlite3Path });
+    backup = fellBackToDefault && raw.ran ? { ...raw, fellBackToDefault: true } : raw;
+    // Audit log for the auto-backup, if it actually ran.
+    if (raw.ran) {
+      logAudit(db, {
+        workerId: workerId,
+        action: raw.ok ? 'BACKUP_RAN_AUTO' : 'BACKUP_FAILED',
+        entityType: 'backup',
+        entityId: 'auto-shift-close',
+        afterValue: raw.ok
+          ? { trigger: 'auto-shift-close', target, dbDest: raw.dbDest, sizeBytes: raw.sizeBytes, fellBackToDefault, configuredTarget: cfg.targetDir }
+          : { trigger: 'auto-shift-close', target, error: raw.error, fellBackToDefault, configuredTarget: cfg.targetDir },
+        deviceId,
+      });
+    }
+  } catch (err) {
+    backup = {
+      ran: true,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    } as const;
+  }
+  // The online copy too, in the background: it must never hold up or
+  // fail a shift close (cloudBackup.ts).
+  void backUpIfDue(DUE_AFTER_SHIFT_CLOSE_MS);
+  return backup;
 }
 
 function requireOpenShift(db: DB): { shiftId: string; locationId: string } {
@@ -272,7 +329,7 @@ export function registerIpcHandlers(
     () => {
       const w = requireWorker();
       const s = getOpenShift(db, w.workerId);
-      if (!s) return { open: false };
+      if (!s) return { open: false, closedUncountedAt: lastUncountedClose(db, w.workerId) };
       return { open: true, shiftId: s.id, openedAt: s.openedAt, openingCashPesewas: s.openingCashPesewas, totalSalesPesewas: s.totalSalesPesewas };
     },
     IPC_CHANNELS.SHIFT_GET_OPEN,
@@ -289,55 +346,7 @@ export function registerIpcHandlers(
       const w = requireWorker();
       const closed = computeAndCloseShift(db, req.shiftId, w.workerId, deviceId);
       refreshExactIntelligenceNonFatal(db, w.workerId, currentDeviceId(deviceId));
-      // Auto-backup hook (runs on 'last close of the day'). Returns a
-      // structured result; NEVER throws — a backup failure must not
-      // unwind the shift close, since the close already committed.
-      const userDataDir = app?.getPath('userData') ?? process.cwd();
-      const cfg = getBackupConfig(db);
-      let backup;
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const betterSqlite3Path = require.resolve('better-sqlite3');
-        // Probe the configured target first. If the dir is unwritable (USB
-        // unplugged, network share down, etc.) we fall back to the local
-        // ~/CounterBackups so the cashier never gets stranded without ANY
-        // copy of today's data. The result flags fellBackToDefault so the
-        // UI can warn the owner to plug the USB back in.
-        let target = cfg.targetDir;
-        let fellBackToDefault = false;
-        try {
-          const fsmod = require('node:fs') as typeof import('node:fs');
-          if (!fsmod.existsSync(target)) fsmod.mkdirSync(target, { recursive: true });
-          fsmod.accessSync(target, fsmod.constants.W_OK);
-        } catch {
-          target = defaultBackupTarget();
-          fellBackToDefault = cfg.targetDir !== target;
-        }
-        const raw = maybeRunShiftCloseBackup({ userDataDir, targetDir: target, betterSqlite3Path });
-        backup = fellBackToDefault && raw.ran ? { ...raw, fellBackToDefault: true } : raw;
-        // Audit log for the auto-backup, if it actually ran.
-        if (raw.ran) {
-          logAudit(db, {
-            workerId: w.workerId,
-            action: raw.ok ? 'BACKUP_RAN_AUTO' : 'BACKUP_FAILED',
-            entityType: 'backup',
-            entityId: 'auto-shift-close',
-            afterValue: raw.ok
-              ? { trigger: 'auto-shift-close', target, dbDest: raw.dbDest, sizeBytes: raw.sizeBytes, fellBackToDefault, configuredTarget: cfg.targetDir }
-              : { trigger: 'auto-shift-close', target, error: raw.error, fellBackToDefault, configuredTarget: cfg.targetDir },
-            deviceId,
-          });
-        }
-      } catch (err) {
-        backup = {
-          ran: true,
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        } as const;
-      }
-      // The online copy too, in the background: it must never hold up or
-      // fail a shift close (cloudBackup.ts).
-      void backUpIfDue(DUE_AFTER_SHIFT_CLOSE_MS);
+      const backup = afterShiftClose(db, app, w.workerId, deviceId);
       return { ...closed, backup };
     },
     IPC_CHANNELS.SHIFT_CLOSE,
@@ -619,7 +628,7 @@ export function registerIpcHandlers(
         originalSaleId: r.originalSaleId, newSaleId: r.newSaleId,
         totalPesewas: r.totalPesewas, deltaPesewas: r.deltaPesewas,
         changePesewas: r.changePesewas, printerFailed: r.printerFailed,
-        printerError: r.printerError, station: r.station,
+        printerError: r.printerError, printSkipped: r.printSkipped, station: r.station,
       };
     },
     IPC_CHANNELS.SALE_CORRECT,
@@ -645,7 +654,7 @@ export function registerIpcHandlers(
         originalSaleId: r.originalSaleId, newSaleId: r.newSaleId,
         totalPesewas: r.totalPesewas, deltaPesewas: r.deltaPesewas,
         changePesewas: r.changePesewas, printerFailed: r.printerFailed,
-        printerError: r.printerError, station: r.station,
+        printerError: r.printerError, printSkipped: r.printSkipped, station: r.station,
         cashBackPesewas: r.cashBackPesewas, creditReducedPesewas: r.creditReducedPesewas,
       };
     },
@@ -1893,12 +1902,10 @@ export function registerSession14ReprintHandlers(
     wrap<SaleReprintRequest, SaleReprintResponse>(
       async (req) => {
         const w = requireWorker();
-        // SUPERVISOR/OWNER/FOUNDER only — cashiers shouldn't spam reprints.
-        if (!['SUPERVISOR', 'OWNER', 'FOUNDER'].includes(w.role)) {
-          throw new Error(
-            `On-demand reprint requires SUPERVISOR or higher — your role is ${w.role}.`,
-          );
-        }
+        // Seniors only, except a cashier's first copy of their own sale when
+        // printing is manual (receiptPrintRefusal).
+        const refusal = receiptPrintRefusal(db, req.saleId, w);
+        if (refusal) throw new Error(refusal);
 
         const receipt = buildSaleReceiptForReprint(db, req.saleId);
         if (!receipt) throw new Error(`sale ${req.saleId} not found`);
@@ -4018,6 +4025,8 @@ export function registerReceiptConfigHandlers(
 
 import {
   IPC_CHANNELS_PAYMENT_SETTINGS,
+  IPC_CHANNELS_SHIFT_SETTINGS,
+  type ShiftSettingsResponse, type ShiftSettingsSetRequest,
   type PaymentSettingsResponse, type PaymentSettingsSetRequest,
 } from '../../shared/types/ipc.js';
 import { getPaymentSettings, setPaymentSettings } from '../services/paymentSettings.js';
@@ -4063,6 +4072,30 @@ export function registerPaymentSettingsHandlers(
       IPC_CHANNELS_PAYMENT_SETTINGS.PAYMENT_SETTINGS_SET,
     ),
   );
+}
+
+// --- Shift settings (closing forgotten shifts by themselves) --------------
+export function registerShiftSettingsHandlers(ipcMain: IpcRegistrar, db: DB, deviceId: string): void {
+  ipcMain.handle(IPC_CHANNELS_SHIFT_SETTINGS.SHIFT_SETTINGS_GET, wrap<void, ShiftSettingsResponse>(
+    () => { requireWorker(); return getShiftSettings(db); },
+    IPC_CHANNELS_SHIFT_SETTINGS.SHIFT_SETTINGS_GET,
+  ));
+  ipcMain.handle(IPC_CHANNELS_SHIFT_SETTINGS.SHIFT_SETTINGS_SET, wrap<ShiftSettingsSetRequest, ShiftSettingsResponse>(
+    (req) => {
+      const w = requireWorker();
+      if (w.role !== 'OWNER' && w.role !== 'FOUNDER') {
+        throw new Error('Only OWNER or FOUNDER can change shift settings.');
+      }
+      const before = getShiftSettings(db);
+      const after = setShiftSettings(db, req);
+      logAudit(db, {
+        workerId: w.workerId, action: 'SHIFT_SETTINGS_CHANGED', entityType: 'device_config',
+        entityId: 'shifts', beforeValue: before, afterValue: after, deviceId,
+      });
+      return after;
+    },
+    IPC_CHANNELS_SHIFT_SETTINGS.SHIFT_SETTINGS_SET,
+  ));
 }
 
 // --- Sync provisioning + status (Phase 3 multi-shop) -----------------------

@@ -41,6 +41,7 @@ export interface DailySummary {
   shiftSummaries: Array<{
     shiftId: string; workerName: string; totalSalesPesewas: number;
     cashVariancePesewas: number | null; closedAt: string | null;
+    cashNotCounted?: boolean;
   }>;
   generatedAt: string;
   whatsappSentAt: string | null;
@@ -266,7 +267,8 @@ export function generateDailySummary(
   // Per-shift breakdown (shifts that opened OR closed this day)
   const shifts = db
     .prepare(
-      `SELECT s.id, s.total_sales_pesewas AS totalSales, s.cash_variance_pesewas AS cashVar,
+      `SELECT s.id, s.total_sales_pesewas AS totalSales, CASE WHEN s.closed_uncounted = 1 THEN NULL ELSE s.cash_variance_pesewas END AS cashVar,
+              s.closed_uncounted AS uncounted,
               s.closed_at AS closedAt, w.full_name AS workerName
          FROM shifts s
          JOIN workers w ON w.id = s.worker_id
@@ -276,12 +278,13 @@ export function generateDailySummary(
          ORDER BY s.opened_at`,
     )
     .all(locationId, dayStart, next, dayStart, next) as Array<{
-      id: string; totalSales: number; cashVar: number | null;
+      id: string; totalSales: number; cashVar: number | null; uncounted: number;
       closedAt: string | null; workerName: string;
     }>;
   const shiftSummaries = shifts.map((s) => ({
     shiftId: s.id, workerName: s.workerName,
     totalSalesPesewas: s.totalSales, cashVariancePesewas: s.cashVar, closedAt: s.closedAt,
+    cashNotCounted: s.uncounted === 1,
   }));
 
   const stocktakeLoss = stocktake?.loss ?? null;

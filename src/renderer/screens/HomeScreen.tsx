@@ -12,11 +12,13 @@
 //   F12  Settings
 
 import { LogOutIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { counter, isDesktopHost } from '../lib/ipc';
+import { useShell } from '../store/shell';
 import { useSession } from '../store/session';
 import { AppHeader } from '../components/AppHeader';
+import { AppShell, navGroups, type ShellView } from '../components/AppShell';
 import { BackupHealthBanner } from '../components/BackupHealthBanner';
 import { SyncHealthBanner } from '../components/SyncHealthBanner';
 import { UpdateBanner } from '../components/UpdateBanner';
@@ -36,6 +38,7 @@ import StocktakeScreen from './StocktakeScreen';
 import DailySummaryScreen from './DailySummaryScreen';
 import CustomersScreen from './CustomersScreen';
 import ReportsScreen from './ReportsScreen';
+import type { ChartDrill } from './reports/GraphsTab';
 import MoneyOutScreen from './MoneyOutScreen';
 import PaperReceiptsScreen from './PaperReceiptsScreen';
 import VoidApprovalsScreen from './VoidApprovalsScreen';
@@ -43,19 +46,19 @@ import VarianceCasesScreen from './VarianceCasesScreen';
 import StockReceiptApprovalsScreen from './StockReceiptApprovalsScreen';
 import SupervisorActionsScreen from './SupervisorActionsScreen';
 import { FeedbackBanner } from '../components/FeedbackBanner';
-import { Kbd } from '../components/ui/kbd';
 import { IntelligenceBriefPanel } from '../components/IntelligenceBriefPanel';
 import IntelligenceScreen from './IntelligenceScreen';
 import { useCart } from '../store/cart';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
-import { FriendlyHomeMenu } from '../components/friendly/FriendlyHomeMenu';
+import { HomeMenu, waitingItems, type HomeCounts } from '../components/HomeMenu';
 import { NumberPad } from '../components/friendly/NumberPad';
 import { TaskIllustration } from '../components/friendly/TaskIllustration';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { useVocabulary } from '../store/business';
 
-type View = 'home' | 'sale' | 'void' | 'voidApprovals' | 'supervisorActions' | 'varianceCases' | 'stockApprovals' | 'breakage' | 'consumption' | 'stock' | 'settings' | 'stocktake' | 'summary' | 'customers' | 'reports' | 'intelligence' | 'pendingOrders' | 'moneyOut' | 'paperReceipts';
+
+type CountName = 'voids' | 'stock' | 'staff' | 'variance' | 'bills' | 'orders';
 
 export default function HomeScreen({ onReactivate }: { onReactivate?: () => void } = {}) {
   const words = useVocabulary();
@@ -65,7 +68,13 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   const logout = useSession((s) => s.logout);
   const workerRole = useSession((s) => s.workerRole);
 
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<ShellView>('home');
+  // Bumped by the sidebar, so choosing the screen you are on starts it afresh
+  // (from a customer's page back to the list, say).
+  const [visit, setVisit] = useState(0);
+  // What a chart opened (a day's sales, a customer). Its Back returns to the
+  // charts; going anywhere else forgets it.
+  const [drill, setDrill] = useState<ChartDrill | null>(null);
   // Which Settings page opens next (Reports links straight to one).
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('workers');
   const [closing, setClosing] = useState(false);
@@ -73,6 +82,13 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   const [pendingReprints, setPendingReprints] = useState<Array<{ id: string; saleId: string; saleTotalPesewas: number; reason: string }>>([]);
   const [reprintAck, setReprintAck] = useState(false);
   const [pendingOrderCount, setPendingOrderCount] = useState(0);
+  const [oldestOrderAt, setOldestOrderAt] = useState<string | null>(null);
+  // Which counts have arrived. Until they all have, zero means "not known yet".
+  const [checks, setChecks] = useState<Partial<Record<CountName, 'ok' | 'failed'>>>({});
+  const noteCheck = (name: CountName, ok: boolean) => setChecks((prev) => {
+    const next = ok || prev[name] === 'ok' ? 'ok' : 'failed';
+    return prev[name] === next ? prev : { ...prev, [name]: next };
+  });
   const [obligationWarnings, setObligationWarnings] = useState<ManagementHomeWarningsResponse | null>(null);
   const [voidCounts, setVoidCounts] = useState({ minePendingCount: 0, reviewablePendingCount: 0, currentShiftPendingCount: 0 });
   const [varianceCounts, setVarianceCounts] = useState({ openCount: 0, overdueCount: 0, unresolvedPesewas: 0 });
@@ -89,7 +105,9 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     let cancelled = false;
     async function refreshVoidCounts() {
       const result = await counter.saleVoidRequestPendingCount();
-      if (!cancelled && result.success) setVoidCounts(result.data);
+      if (cancelled) return;
+      noteCheck('voids', result.success);
+      if (result.success) setVoidCounts(result.data);
     }
     void refreshVoidCounts();
     const interval = window.setInterval(() => void refreshVoidCounts(), 10_000);
@@ -100,7 +118,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
 
   useEffect(() => {
     let cancelled = false;
-    async function refresh() { const result = await counter.stockReceiptRequestPendingCount(); if (!cancelled && result.success) setStockRequestCounts(result.data); }
+    async function refresh() { const result = await counter.stockReceiptRequestPendingCount(); if (cancelled) return; noteCheck('stock', result.success); if (result.success) setStockRequestCounts(result.data); }
     void refresh(); const interval = window.setInterval(() => void refresh(), 10_000);
     const onFocus = () => void refresh(); window.addEventListener('focus', onFocus);
     return () => { cancelled = true; window.clearInterval(interval); window.removeEventListener('focus', onFocus); };
@@ -109,7 +127,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   useEffect(() => {
     if (!isOwner) return;
     let cancelled = false;
-    async function refresh() { const result = await counter.directActionUncheckedCount(); if (!cancelled && result.success) setUncheckedSupervisorActions(result.data.count); }
+    async function refresh() { const result = await counter.directActionUncheckedCount(); if (cancelled) return; noteCheck('staff', result.success); if (result.success) setUncheckedSupervisorActions(result.data.count); }
     void refresh(); const interval = window.setInterval(() => void refresh(), 10_000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [isOwner, view]);
@@ -117,7 +135,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   useEffect(() => {
     if (!isSenior) return;
     let cancelled = false;
-    async function refresh() { const result = await counter.varianceCasePendingCount(); if (!cancelled && result.success) setVarianceCounts(result.data); }
+    async function refresh() { const result = await counter.varianceCasePendingCount(); if (cancelled) return; noteCheck('variance', result.success); if (result.success) setVarianceCounts(result.data); }
     void refresh(); const interval = window.setInterval(() => void refresh(), 10_000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [isSenior, view]);
@@ -127,7 +145,9 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     let cancelled = false;
     async function refresh() {
       const result = await counter.managementHomeWarnings();
-      if (!cancelled && result.success) setObligationWarnings(result.data);
+      if (cancelled) return;
+      noteCheck('bills', result.success);
+      if (result.success) setObligationWarnings(result.data);
     }
     void refresh();
     const interval = window.setInterval(() => void refresh(), 60_000);
@@ -142,7 +162,11 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     let cancelled = false;
     async function refreshPendingOrderCount() {
       const r = await counter.pendingOrdersList();
-      if (!cancelled && r.success) setPendingOrderCount(r.data.orders.length);
+      if (cancelled) return;
+      noteCheck('orders', r.success);
+      if (!r.success) return;
+      setPendingOrderCount(r.data.orders.length);
+      setOldestOrderAt(r.data.orders.reduce<string | null>((min, o) => (min === null || o.receivedAt < min ? o.receivedAt : min), null));
     }
     void refreshPendingOrderCount();
     const interval = window.setInterval(() => void refreshPendingOrderCount(), 20_000);
@@ -216,38 +240,113 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     return () => window.removeEventListener('keydown', onKey);
   }, [view, step]);
 
-  if (view === 'sale') return <SaleScreen onExit={() => setView('home')} />;
-  if (view === 'void') return <VoidSaleScreen onExit={() => setView('home')} onDuplicate={() => setView('sale')} onEdit={() => setView('sale')} />;
-  if (view === 'voidApprovals') return <VoidApprovalsScreen onExit={() => setView('home')} />;
-  if (view === 'supervisorActions') return <SupervisorActionsScreen onExit={() => setView('home')} />;
-  if (view === 'varianceCases') return <VarianceCasesScreen onExit={() => setView('home')} />;
-  if (view === 'stockApprovals') return <StockReceiptApprovalsScreen onExit={() => setView('home')} />;
-  if (view === 'breakage') return <BreakageScreen onExit={() => setView('home')} />;
-  if (view === 'consumption') return <ConsumptionScreen onExit={() => setView('home')} />;
-  if (view === 'stock') return <StockReceiveScreen onExit={() => setView('home')} />;
-  if (view === 'settings') return <SettingsScreen onExit={() => { setView('home'); setSettingsPage('workers'); }} initialPage={settingsPage} />;
-  if (view === 'stocktake') return <StocktakeScreen onExit={() => setView('home')} />;
-  if (view === 'summary') return <DailySummaryScreen onExit={() => setView('home')} />;
-  if (view === 'customers') return <CustomersScreen onExit={() => setView('home')} />;
-  if (view === 'intelligence') return <IntelligenceScreen onExit={() => setView('home')} onNavigate={(destination) => {
+  // This shift may have been closed elsewhere: by itself at closing time, or by
+  // the owner. Leave for Open shift then (the cart is kept), but never while
+  // this screen is closing it, or a screen is saving or holds typed work.
+  const shiftClosingHere = step !== 'idle' || closing;
+  useEffect(() => {
+    if (!shiftId || shiftClosingHere) return;
+    let cancelled = false;
+    async function check() {
+      const r = await counter.getOpenShift();
+      if (cancelled || !r?.success || r.data.open) return;
+      if (useShell.getState().guard) return;
+      clearShift();
+    }
+    const interval = window.setInterval(() => void check(), 60_000);
+    const onFocus = () => void check();
+    window.addEventListener('focus', onFocus);
+    return () => { cancelled = true; window.clearInterval(interval); window.removeEventListener('focus', onFocus); };
+  }, [shiftId, shiftClosingHere, clearShift]);
+
+  function goTo(next: ShellView) {
+    setSettingsPage('workers');
+    setDrill(null);
+    setStep('idle'); setCounted(''); setError(null);
+    setView(next);
+    setVisit((n) => n + 1);
+  }
+  function startClosing() {
+    setDrill(null);
+    setView('home'); setStep('count'); setError(null);
+  }
+  const counts: HomeCounts = {
+    pendingOrders: pendingOrderCount,
+    oldestOrderAt,
+    myVoidRequests: voidCounts.minePendingCount,
+    reviewableVoidRequests: voidCounts.reviewablePendingCount,
+    myStockRequests: stockRequestCounts.minePendingCount,
+    reviewableStockRequests: stockRequestCounts.reviewablePendingCount,
+    openVarianceCases: varianceCounts.openCount,
+    overdueVarianceCases: varianceCounts.overdueCount,
+    unresolvedVariancePesewas: varianceCounts.unresolvedPesewas,
+    uncheckedSupervisorActions,
+  };
+  const needed: CountName[] = ['orders', 'voids', 'stock', ...(isSenior ? ['variance' as const] : []), ...(isOwner ? ['staff' as const, 'bills' as const] : [])];
+  const checkState = needed.some((n) => checks[n] === 'failed') ? 'failed' : needed.every((n) => checks[n]) ? 'done' : 'checking';
+  const shell = (content: ReactNode) => (
+    <AppShell
+      view={view}
+      groups={navGroups({
+        isSenior, isOwner, words, continuing: cartItemCount > 0,
+        counts,
+      })}
+      onNavigate={goTo}
+      onCloseShift={startClosing}
+      closingShift={view === 'home' && step !== 'idle'}
+      // The count is being saved, or the result still has to be read and accepted.
+      locked={closing || step === 'reconciled'}
+    >
+      <Fragment key={`${view}-${visit}`}>{content}</Fragment>
+    </AppShell>
+  );
+
+  if (view === 'sale') return shell(<SaleScreen onExit={() => setView('home')} />);
+  if (view === 'void' && drill?.kind === 'sales') return shell(
+    <VoidSaleScreen
+      startWith={{ from: drill.from, to: drill.to, query: drill.query }}
+      backLabel="Back to reports"
+      onExit={() => setView('reports')}
+      onDuplicate={() => goTo('sale')}
+      onEdit={() => goTo('sale')}
+    />,
+  );
+  if (view === 'customers' && drill?.kind === 'customer') return shell(
+    <CustomersScreen startWith={drill.customerId} backLabel="Back to reports" onExit={() => setView('reports')} />,
+  );
+  if (view === 'void') return shell(<VoidSaleScreen onExit={() => setView('home')} onDuplicate={() => setView('sale')} onEdit={() => setView('sale')} />);
+  if (view === 'voidApprovals') return shell(<VoidApprovalsScreen onExit={() => setView('home')} />);
+  if (view === 'supervisorActions') return shell(<SupervisorActionsScreen onExit={() => setView('home')} />);
+  if (view === 'varianceCases') return shell(<VarianceCasesScreen onExit={() => setView('home')} />);
+  if (view === 'stockApprovals') return shell(<StockReceiptApprovalsScreen onExit={() => setView('home')} />);
+  if (view === 'breakage') return shell(<BreakageScreen onExit={() => setView('home')} />);
+  if (view === 'consumption') return shell(<ConsumptionScreen onExit={() => setView('home')} />);
+  if (view === 'stock') return shell(<StockReceiveScreen onExit={() => setView('home')} />);
+  if (view === 'settings') return shell(<SettingsScreen onExit={() => { setView('home'); setSettingsPage('workers'); }} initialPage={settingsPage} />);
+  if (view === 'stocktake') return shell(<StocktakeScreen onExit={() => setView('home')} />);
+  if (view === 'summary') return shell(<DailySummaryScreen onExit={() => setView('home')} />);
+  if (view === 'customers') return shell(<CustomersScreen onExit={() => setView('home')} />);
+  if (view === 'intelligence') return shell(<IntelligenceScreen onExit={() => setView('home')} onNavigate={(destination) => {
     setView(destination === 'variance' ? 'varianceCases' : destination);
-  }} />;
-  if (view === 'moneyOut' && shiftId) return <MoneyOutScreen shiftId={shiftId} onExit={() => setView('home')} />;
+  }} />);
+  if (view === 'moneyOut' && shiftId) return shell(<MoneyOutScreen shiftId={shiftId} onExit={() => setView('home')} />);
   if (view === 'paperReceipts') {
-    return <PaperReceiptsScreen onExit={() => setView('home')} onOpenAtTill={() => setView('sale')} />;
+    return shell(<PaperReceiptsScreen onExit={() => setView('home')} onOpenAtTill={() => setView('sale')} />);
   }
   if (view === 'pendingOrders') {
-    return (
+    return shell(
       <PendingOrdersScreen
         onExit={() => setView('home')}
         onAccept={() => setView('sale')}
       />
     );
   }
-  if (view === 'reports') return (
+  if (view === 'reports') return shell(
     <ReportsScreen
-      onExit={() => setView('home')}
-      onOpenCustomers={() => setView('customers')}
+      startOnCharts={drill !== null}
+      onDrill={(to) => { setDrill(to); setView(to.kind === 'sales' ? 'void' : 'customers'); }}
+      onExit={() => goTo('home')}
+      onOpenCustomers={() => goTo('customers')}
       onOpenSummary={() => setView('summary')}
       onOpenStocktake={() => setView('stocktake')}
       onOpenSupplierPayments={() => { setSettingsPage('supplier-pay'); setView('settings'); }}
@@ -271,96 +370,29 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     setReconciled(null); setBackupAcked(false); setStep('idle'); setCounted(''); clearShift();
   }
 
-  return (
+  return shell(
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle="home" />
-      <main className={`@container flex-1 ${FRIENDLY_UI_ENABLED ? "max-w-6xl" : "max-w-4xl"} w-full mx-auto px-4 py-6 sm:px-12 sm:py-10 flex flex-col gap-4`}>
+      <AppHeader subtitle={step === 'idle' ? 'Home' : 'Close shift'} />
+      <main className={`@container flex-1 ${step === 'idle' ? 'max-w-6xl' : 'max-w-4xl'} w-full mx-auto px-gutter py-6 flex flex-col gap-section`}>
         {step === 'idle' && (
           <>
             <BackupHealthBanner />
             <SyncHealthBanner />
             <ActivationHealthBanner onReactivate={onReactivate} />
             {isSenior && <UpdateBanner />}
-            {!FRIENDLY_UI_ENABLED && isSenior && <IntelligenceBriefPanel onOpen={() => setView('intelligence')} />}
-            {obligationWarnings
-              && (obligationWarnings.overdueCount > 0
-                || obligationWarnings.dueNext7DaysCount > 0
-                || obligationWarnings.missingDueDateCount > 0) && (
-              <FeedbackBanner>
-                {obligationWarnings.overdueCount > 0
-                  ? `${obligationWarnings.overdueCount} overdue obligation(s), ${formatMoneyWithCurrency(obligationWarnings.overduePesewas)} outstanding. `
-                  : ''}
-                {obligationWarnings.dueNext7DaysCount > 0
-                  ? `${obligationWarnings.dueNext7DaysCount} due within seven days (${formatMoneyWithCurrency(obligationWarnings.dueNext7DaysPesewas)}). `
-                  : ''}
-                {obligationWarnings.missingDueDateCount > 0
-                  ? `${obligationWarnings.missingDueDateCount} open obligation(s) have no due date.`
-                  : ''}
-              </FeedbackBanner>
-            )}
-            {FRIENDLY_UI_ENABLED ? (
-              <>
-                <FriendlyHomeMenu
-                  isSenior={isSenior}
-                  isOwner={isOwner}
-                  cartItemCount={cartItemCount}
-                  counts={{
-                    pendingOrders: pendingOrderCount,
-                    myVoidRequests: voidCounts.minePendingCount,
-                    reviewableVoidRequests: voidCounts.reviewablePendingCount,
-                    myStockRequests: stockRequestCounts.minePendingCount,
-                    reviewableStockRequests: stockRequestCounts.reviewablePendingCount,
-                    openVarianceCases: varianceCounts.openCount,
-                    overdueVarianceCases: varianceCounts.overdueCount,
-                    unresolvedVariancePesewas: varianceCounts.unresolvedPesewas,
-                    uncheckedSupervisorActions,
-                  }}
-                  onNavigate={setView}
-                  onCloseShift={() => { setStep('count'); setError(null); }}
-                />
-                {isSenior && <IntelligenceBriefPanel onOpen={() => setView('intelligence')} />}
-                <LanJoinCard />
-              </>
-            ) : (
-            <>
-            <LanJoinCard />
+            <HomeMenu
+              cartItemCount={cartItemCount}
+              waiting={waitingItems({ isSenior, isOwner, counts, bills: obligationWarnings })}
+              checkState={checkState}
+              onNavigate={setView}
+              aside={<LanJoinCard />}
+            />
+            {isSenior && <IntelligenceBriefPanel onOpen={() => setView('intelligence')} />}
 
-            <ActionRow kind="primary" label="Sale" hot="F1" caption="Search SKUs, build cart, take payment." onClick={() => setView('sale')} />
-            <div className="grid grid-cols-1 @xl:grid-cols-2 gap-4">
-              <ActionRow
-                kind={pendingOrderCount > 0 ? 'warn' : 'default'}
-                label="WhatsApp orders"
-                caption={pendingOrderCount > 0
-                  ? `${pendingOrderCount} order${pendingOrderCount === 1 ? '' : 's'} waiting on your decision.`
-                  : 'Accept or decline orders the agent confirmed with customers.'}
-                onClick={() => setView('pendingOrders')}
-              />
-              <ActionRow label="Money out" hot="F2" caption="Expenses, drawings, supplier payments, tax payments." onClick={() => setView('moneyOut')} />
-              <ActionRow label={words.staffUse} hot="F3" caption="Log worker consumption." onClick={() => setView('consumption')} />
-              <ActionRow label="Stocktake" hot="F4" caption="Physical count + shrinkage measure." onClick={() => setView('stocktake')} />
-              <ActionRow label="Reports" caption="Overview dashboard: revenue, margin, cash, who owes you." onClick={() => setView('reports')} />
-              <ActionRow label="Daily summary" hot="F5" caption="Revenue, margin, shrinkage, alerts." onClick={() => setView('summary')} />
-              <ActionRow label="Customers" hot="F6" caption="Debts, take payments, aging." onClick={() => setView('customers')} />
-              <ActionRow label="Breakage" hot="F7" caption="Report broken/leaked stock with photo." onClick={() => setView('breakage')} />
-              <ActionRow label="Stock receipt" hot="F8" kind={stockRequestCounts.minePendingCount > 0 ? 'warn' : 'default'} caption={stockRequestCounts.minePendingCount > 0 ? `${stockRequestCounts.minePendingCount} of your receipt request(s) await approval.` : isSenior ? 'Record a delivery; it is received straight away.' : 'Record a delivery and submit it for approval.'} onClick={() => setView('stock')} />
-              <ActionRow label="Paper receipts" caption="Review photographed receipts before posting sales." onClick={() => setView('paperReceipts')} />
-              <ActionRow label="Recent sales" hot="F11" kind={voidCounts.minePendingCount > 0 ? 'warn' : 'default'} caption={voidCounts.minePendingCount > 0 ? `${voidCounts.minePendingCount} of your void request(s) await a decision.` : isSenior ? 'Review receipts; void or edit same-day sales.' : 'Review receipts and submit same-day void requests.'} onClick={() => setView('void')} />
-              {isSenior && <ActionRow label="Void approvals" kind={voidCounts.reviewablePendingCount > 0 ? 'warn' : 'default'} caption={voidCounts.reviewablePendingCount > 0 ? `${voidCounts.reviewablePendingCount} request(s) waiting for your decision.` : 'Review pending requests and decision history.'} onClick={() => setView('voidApprovals')} />}
-              {isOwner && <ActionRow label="Staff actions" kind={uncheckedSupervisorActions > 0 ? 'warn' : 'default'} caption={uncheckedSupervisorActions > 0 ? `${uncheckedSupervisorActions} void(s), edit(s) or deliver(ies) to check.` : 'Voids, edits and deliveries staff did without approval.'} onClick={() => setView('supervisorActions')} />}
-              {isSenior && <ActionRow label="Variance cases" kind={varianceCounts.overdueCount > 0 ? 'warn' : 'default'} caption={varianceCounts.openCount > 0 ? `${varianceCounts.openCount} open · ${varianceCounts.overdueCount} overdue · ${formatMoneyWithCurrency(varianceCounts.unresolvedPesewas)} unresolved.` : 'Investigate cash, stock, account, and customer differences.'} onClick={() => setView('varianceCases')} />}
-              {isSenior && <ActionRow label="Stock approvals" kind={stockRequestCounts.reviewablePendingCount > 0 ? 'warn' : 'default'} caption={stockRequestCounts.reviewablePendingCount > 0 ? `${stockRequestCounts.reviewablePendingCount} receipt request(s) waiting for review.` : 'Approve supplier deliveries before inventory and payables change.'} onClick={() => setView('stockApprovals')} />}
-              <ActionRow label="Settings" hot="F12" caption="Workers admin, change PIN." onClick={() => setView('settings')} />
-            </div>
-            <ActionRow kind="warn" label="Close shift" hot="F10" caption="Two-step blind cash count." onClick={() => { setStep('count'); setError(null); }} />
-            </>
-            )}
-
-            <div className="mt-auto pt-6 border-t border-border flex justify-between items-center">
-              {FRIENDLY_UI_ENABLED
-                ? <Button size="xl" className="rounded-xl border-2 border-border text-lg" onClick={() => void logout()}>Sign out</Button>
-                : <Button variant="ghost" size="sm" onClick={() => void logout()}><LogOutIcon aria-hidden="true" />Sign out</Button>}
+            <div className="mt-auto pt-5 flex flex-wrap gap-3 justify-between items-center">
+              <Button size={FRIENDLY_UI_ENABLED ? 'lg' : 'md'} onClick={() => void logout()}><LogOutIcon aria-hidden="true" />Sign out</Button>
               {opening !== null && (
-                <span className={FRIENDLY_UI_ENABLED ? 'text-text-secondary text-base' : 'text-text-tertiary text-xs'}>{FRIENDLY_UI_ENABLED ? 'Money in drawer at start' : 'Opening cash'}: {formatMoneyWithCurrency(opening)}</span>
+                <span className={FRIENDLY_UI_ENABLED ? 'text-text-secondary text-base' : 'text-text-secondary text-sm'}>{FRIENDLY_UI_ENABLED ? 'Money in drawer at start' : 'Opening cash'}: {formatMoneyWithCurrency(opening)}</span>
               )}
             </div>
           </>
@@ -579,35 +611,14 @@ function LanJoinCard() {
   if (!isDesktopHost || !access || !access.exposed || access.urls.length === 0) return null;
   const joinUrl = access.urls[0]!; // length checked above
   return (
-    <div className="panel px-6 py-5 flex items-center gap-5">
-      <div className="bg-white p-2 rounded shrink-0">
-        <QRCodeSVG value={joinUrl} size={96} />
+    <section aria-labelledby="home-phone" className="panel flex w-full items-center gap-4 p-5 @4xl:w-72 @4xl:flex-col @4xl:items-start">
+      <div className="shrink-0 rounded-lg bg-white p-2"><QRCodeSVG value={joinUrl} size={96} /></div>
+      <div className="min-w-0">
+        <h2 id="home-phone" className="text-lg font-semibold">Sell from a phone</h2>
+        <p className="mt-1 text-sm text-text-secondary">Join the shop wi-fi, then scan the code or open this address.</p>
+        <p className="mt-2 font-mono text-sm font-semibold break-all text-text-primary">{access.mdnsUrl ?? joinUrl}</p>
       </div>
-      <div className="text-sm min-w-0">
-        <div className="uppercase tracking-wider text-xs text-text-secondary">Add a phone or tablet</div>
-        <div className="mt-1 text-text-primary">Scan to open the till on another device on this wi-fi.</div>
-        <div className="mt-1 font-mono text-xs text-text-tertiary break-all">{access.mdnsUrl ?? joinUrl}</div>
-      </div>
-    </div>
-  );
-}
-
-function ActionRow({ kind = 'default', label, hot, caption, onClick }: {
-  kind?: 'default' | 'primary' | 'warn'; label: string; hot?: string; caption: string; onClick: () => void;
-}) {
-  const cls =
-    kind === 'primary' ? 'bg-accent text-ink border border-accent hover:bg-accent-light shadow-xs'
-    : kind === 'warn'  ? 'panel border-warning text-warning hover:bg-warning/5'
-    : 'panel text-text-primary hover:border-accent hover:bg-accent/5';
-  return (
-    <button onClick={onClick}
-      className={`flex items-center justify-between px-6 py-5 text-left rounded-xl min-h-24 transition-colors ${cls}`}>
-      <div>
-        <div className={`text-sm font-semibold ${kind === 'primary' ? 'opacity-90' : 'text-text-primary'}`}>{label}</div>
-        <div className={`mt-1 text-base ${kind === 'primary' ? '' : 'text-text-primary'}`}>{caption}</div>
-      </div>
-      {hot && <Kbd onAccent={kind === 'primary'}>{hot}</Kbd>}
-    </button>
+    </section>
   );
 }
 

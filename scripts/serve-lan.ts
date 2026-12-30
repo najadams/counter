@@ -25,7 +25,7 @@ import {
   registerBackupHandlers, registerStatementHandlers, registerCpoHandlers,
   registerReturnsHandlers, registerSupplierPaymentsHandlers,
   registerReportsHandlers, registerCatalogTransferHandlers,
-  registerReceiptConfigHandlers, registerPaymentSettingsHandlers,
+  registerReceiptConfigHandlers, registerPaymentSettingsHandlers, registerShiftSettingsHandlers,
   registerSyncHandlers, registerPendingOrdersHandlers,
   registerActivationHandlers, registerBusinessHandlers,
 } from '../src/main/ipc/handlers.js';
@@ -73,6 +73,7 @@ registerReportsHandlers(r, db, deviceId);
 registerCatalogTransferHandlers(r, db, app, deviceId);
 registerReceiptConfigHandlers(r, db, deviceId);
 registerPaymentSettingsHandlers(r, db, deviceId);
+registerShiftSettingsHandlers(r, db, deviceId);
 registerBusinessHandlers(r, db, deviceId);
 registerSyncHandlers(r, db, deviceId);
 registerPendingOrdersHandlers(r, db, deviceId);

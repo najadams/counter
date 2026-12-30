@@ -27,6 +27,7 @@ import { useSession } from '../store/session';
 import { useCart, type CartLine, type PaymentMethod } from '../store/cart';
 import { Badge } from '../components/ui/badge';
 import { AppHeader } from '../components/AppHeader';
+import { useNavGuard } from '../store/shell';
 import {
   formatMoney, formatMoneyWithCurrency, parseCedisToPesewas,
 } from '../../shared/lib/money';
@@ -157,6 +158,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   // Synchronous guard against a second tap/F2 landing before React re-renders
   // with submitting=true — both would otherwise post the same cart twice.
   const submitLockRef = useRef(false);
+  useNavGuard(submitting);
   const completionTimerRef = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(completionTimerRef.current), []);
   function scheduleCompletionClear() {
@@ -186,6 +188,41 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   // Reset when a new line is added to start the next sale.
   const [lastReceipt, setLastReceipt] = useState<SaleReceipt | null>(null);
   const [showReceiptPrint, setShowReceiptPrint] = useState(false);
+  // Printing set to manual (Settings → Look & printers): the last sale or edit
+  // whose receipt nobody has printed yet. Print receipt then sends it straight
+  // to the receipt printer; otherwise it opens the preview.
+  const [unprinted, setUnprinted] = useState<{ saleId: string; error?: string } | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [printedNote, setPrintedNote] = useState(false);
+  const printLockRef = useRef(false);
+  const latestSaleRef = useRef<string | null>(null);
+  function noteUnprinted(saleId: string | null) {
+    latestSaleRef.current = saleId;
+    setUnprinted(saleId ? { saleId } : null);
+    setPrintedNote(false);
+  }
+  async function printReceipt() {
+    if (!unprinted) { if (lastReceipt) setShowReceiptPrint(true); return; }
+    if (printLockRef.current) return;
+    printLockRef.current = true;
+    setPrinting(true);
+    const { saleId } = unprinted;
+    let error: string | undefined;
+    try {
+      const r = await counter.reprintSaleReceipt(saleId);
+      if (!r.success) error = r.error;
+      else if (!r.data.ok) error = r.data.error ?? 'printer error';
+    } catch {
+      error = 'Counter did not answer';
+    } finally {
+      printLockRef.current = false;
+      setPrinting(false);
+    }
+    // A newer sale may have been rung while the printer was slow to answer.
+    if (latestSaleRef.current !== saleId) return;
+    setUnprinted(error ? { saleId, error } : null);
+    setPrintedNote(!error);
+  }
   const [allowUnrecordedStock, setAllowUnrecordedStock] = useState(false);
   useEffect(() => { if (lines.length === 0) setAllowUnrecordedStock(false); }, [lines.length]);
   const [discountRaw, setDiscountRaw] = useState('');
@@ -419,7 +456,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       else if (e.key === 'F5') { e.preventDefault(); openPayment('MOMO_MTN'); }
       else if (e.key === 'F6') { e.preventDefault(); openPayment('CREDIT'); }
       else if (e.key === 'F2') { e.preventDefault(); if (FRIENDLY_UI_ENABLED) openPayment(paymentMethod ?? 'CASH'); else void submitSale(); }
-      else if (e.key === 'F8') { e.preventDefault(); if (lastReceipt) setShowReceiptPrint(true); }
+      else if (e.key === 'F8') { e.preventDefault(); void printReceipt(); }
       else if (e.key === 'F9') { e.preventDefault(); onExit(); }
       else if (e.key === 'F1') { e.preventDefault(); setShowKeys(true); }
       else if (e.key === 'Escape') {
@@ -431,7 +468,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showPaymentModal, showTouchSheet, showSplit, showCustomerPicker, swapUnitFor, needsDiscountSupervisor, showReceiptPrint, showBarcodeScanner, showEditSave, editing, submitting, paymentMethod, paymentReference, cashGiven, customer, lines.length, lastReceipt, allowUnrecordedStock]);
+  }, [showPaymentModal, showTouchSheet, showSplit, showCustomerPicker, swapUnitFor, needsDiscountSupervisor, showReceiptPrint, showBarcodeScanner, showEditSave, editing, submitting, paymentMethod, paymentReference, cashGiven, customer, lines.length, lastReceipt, unprinted, allowUnrecordedStock]);
 
   useEffect(() => {
     if (!scrollHitIntoView.current) return;
@@ -503,7 +540,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     if (!res.success) { fail(res.error); return; }
     setSubmitting(false);
     setShowSplit(false);
-    const { saleId, changePesewas, printerFailed, printerError, receipt, station } = res.data;
+    const { saleId, changePesewas, printerFailed, printerError, printSkipped, receipt, station } = res.data;
     if (printerFailed) {
       chimeWarning(); flashBody('flash-warning');
       if (station === 'door') alertDoorReceiptFailure(printerError);
@@ -514,6 +551,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     setCompletedToast(toast);
     setCompletedInfo({ changePesewas: changePesewas ?? null, printerFailed, printerError });
     setLastReceipt(receipt);
+    noteUnprinted(printSkipped ? saleId : null);
     void writeBackOrderFulfilment(saleId);
     void writeBackPaperReceiptPosted(saleId);
     clearCart();
@@ -603,7 +641,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     });
     if (!res) return;
     if (!res.success) { setError(res.error); return; }
-    const { saleId, changePesewas, printerFailed, printerError, receipt, station } = res.data;
+    const { saleId, changePesewas, printerFailed, printerError, printSkipped, receipt, station } = res.data;
     if (printerFailed) {
       chimeWarning();
       flashBody('flash-warning');
@@ -618,6 +656,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     setCompletedToast(toast);
     setCompletedInfo({ changePesewas: changePesewas ?? null, printerFailed, printerError });
     setLastReceipt(receipt);
+    noteUnprinted(printSkipped ? saleId : null);
     void writeBackOrderFulfilment(saleId);
     void writeBackPaperReceiptPosted(saleId);
     clearCart();
@@ -738,6 +777,12 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       }}
     />
   );
+  const printStatus = unprinted?.error ? (
+    <div role="alert" className="flex flex-wrap items-center gap-3 text-warning">
+      <span>The receipt did not print ({unprinted.error}). The sale is saved.</span>
+      {lastReceipt && <Button size="sm" onClick={() => setShowReceiptPrint(true)}>Use another printer</Button>}
+    </div>
+  ) : printedNote ? <div role="status" className="text-success">Receipt sent to the printer.</div> : null;
   const receiptDialog = showReceiptPrint && lastReceipt && (
     <ReceiptPrintModal receipt={lastReceipt} onClose={() => setShowReceiptPrint(false)} />
   );
@@ -754,13 +799,13 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
         backDisabled={submitting}
         actions={(FRIENDLY_UI_ENABLED || !isTouch) && (
           <Button
-            size={FRIENDLY_UI_ENABLED ? 'lg' : 'sm'}
+            size="sm"
             shortcut="F1"
-            className={FRIENDLY_UI_ENABLED ? 'hidden sm:inline-flex rounded-xl border-2 text-lg' : 'hidden sm:inline-flex text-text-secondary'}
+            className="hidden min-h-10 text-text-secondary sm:inline-flex"
             onClick={() => setShowKeys(true)}
             title="Keyboard shortcuts (F1)"
           >
-            <KeyboardIcon aria-hidden="true" className={FRIENDLY_UI_ENABLED ? 'size-6' : 'size-4'} />
+            <KeyboardIcon aria-hidden="true" className="size-4" />
             Help
           </Button>
         )}
@@ -1202,19 +1247,21 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                     : <CircleCheckIcon aria-hidden="true" className="size-4 shrink-0" />}
                   {completedToast}
                 </span>
-                {lastReceipt && (
+                {(unprinted || lastReceipt) && (
                   <Button variant="success" size="sm"
                     type="button"
-                    onClick={() => setShowReceiptPrint(true)}>
-                    Print receipt <span className="kbd">F8</span>
+                    disabled={printing}
+                    onClick={() => void printReceipt()}>
+                    {printing ? 'Printing…' : 'Print receipt'} <span className="kbd">F8</span>
                   </Button>
                 )}
               </div>
             )}
-            {!completedToast && lastReceipt && (
-              <Button variant="link" shortcut="F8" onClick={() => setShowReceiptPrint(true)}
+            {!FRIENDLY_UI_ENABLED && printStatus}
+            {!completedToast && (unprinted || lastReceipt) && (
+              <Button variant="link" shortcut="F8" disabled={printing} onClick={() => void printReceipt()}
                 className="self-start text-xs text-text-tertiary no-underline hover:text-text-secondary hover:underline">
-                Reprint last sale #{lastReceipt.receiptId.slice(-8)}
+                {unprinted ? 'Print' : 'Reprint'} last sale #{(unprinted?.saleId ?? lastReceipt!.receiptId).slice(-8)}
               </Button>
             )}
           </div>
@@ -1227,10 +1274,11 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
           editing={editing}
           lines={lines}
           onCancel={() => setShowEditSave(false)}
-          onDone={(msg, printerFailed) => {
+          onDone={(msg, printerFailed, unprintedSaleId) => {
             setShowEditSave(false);
             clearCart();
             setLastReceipt(null);
+            noteUnprinted(unprintedSaleId);
             setError(null);
             setCompletedToast(msg);
             setCompletedInfo({ changePesewas: null, printerFailed, title: 'Sale edited', message: msg });
@@ -1244,7 +1292,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       )}
 
             {FRIENDLY_UI_ENABLED && completedInfo && (
-              <CompletionDialog onPrint={() => { if (lastReceipt) setShowReceiptPrint(true); }} stacked={receiptDialog}>
+              <CompletionDialog onPrint={() => void printReceipt()} stacked={receiptDialog}>
                 <div className="flex items-center gap-3">
                   <TaskIllustration name="check" size={52} />
                   <span className="text-2xl font-bold text-success">{completedInfo.title ?? 'Sale complete'}</span>
@@ -1260,15 +1308,17 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   <div className="text-lg text-warning">The receipt did not print ({completedInfo.printerError ?? 'printer offline'}). The sale is saved. Use Print receipt to try again.</div>
                 )}
                 <Button type="button" variant="primary" size="xl" onClick={nextSale} className="rounded-xl text-xl">Next sale</Button>
-                {lastReceipt && (
+                {printStatus}
+                {(unprinted || lastReceipt) && (
                   <Button
                     type="button"
                     variant="success"
                     size="xl"
                     shortcut="F8"
-                    onClick={() => setShowReceiptPrint(true)}
+                    disabled={printing}
+                    onClick={() => void printReceipt()}
                     className="rounded-xl border-2 text-lg text-text-primary">
-                    Print receipt
+                    {printing ? 'Printing…' : 'Print receipt'}
                   </Button>
                 )}
               </CompletionDialog>

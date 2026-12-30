@@ -270,6 +270,8 @@ export interface CompleteSaleResult {
   changePesewas: number | null;
   printerFailed: boolean;
   printerError?: string;
+  /** Automatic printing is off, so nothing was sent to the printer. */
+  printSkipped: boolean;
   /** Where this sale's receipt was routed ('counter' or 'door'). The renderer
    *  uses it to escalate a door-printer failure into a blocking "send to
    *  counter" alert for the phone cashier. */
@@ -1049,32 +1051,63 @@ export async function completeSale(
   const core = completeSaleCore(db, input);
   const { saleId, receipt, station } = core;
 
-  let printerFailed = false;
-  let printerError: string | undefined;
-  try {
-    const result = await getPrinter(station).print(receipt);
-    if (!result.ok) {
-      printerFailed = true;
-      printerError = `${result.reason}: ${result.message}`;
-    }
-  } catch (err) {
-    printerFailed = true;
-    printerError = err instanceof Error ? err.message : String(err);
-  }
-
-  if (printerFailed) {
-    flagReceiptFailed(db, saleId, station, printerError, input.workerId, input.deviceId);
-  }
+  const printed = await autoPrintReceipt(db, {
+    saleId, receipt, station, workerId: input.workerId, deviceId: input.deviceId,
+  });
 
   return {
     saleId,
     totalPesewas: core.totalPesewas,
     changePesewas: core.changePesewas,
-    printerFailed,
-    printerError,
+    ...printed,
     receipt,
     station,
   };
+}
+
+/**
+ * Print a just-committed sale's receipt, unless the owner has set printing to
+ * manual (Settings → Look & printers): then nothing is sent and no reprint is
+ * queued, because nothing failed. A failure is flagged and queued.
+ */
+export async function autoPrintReceipt(db: DB, input: {
+  saleId: string; receipt: SaleReceipt; station: Station; workerId: string; deviceId: string;
+}): Promise<{ printerFailed: boolean; printerError?: string; printSkipped: boolean }> {
+  if (!getReceiptConfig(db).autoPrint) return { printerFailed: false, printSkipped: true };
+  let printerError: string | undefined;
+  try {
+    const result = await getPrinter(input.station).print(input.receipt);
+    if (result.ok) return { printerFailed: false, printSkipped: false };
+    printerError = `${result.reason}: ${result.message}`;
+  } catch (err) {
+    printerError = err instanceof Error ? err.message : String(err);
+  }
+  flagReceiptFailed(db, input.saleId, input.station, printerError, input.workerId, input.deviceId);
+  return { printerFailed: true, printerError, printSkipped: false };
+}
+
+/**
+ * Why this worker may not print this receipt, or null if they may. Seniors
+ * always may. A cashier may only when printing is manual, and only the first
+ * copy of a sale they rang on their open shift: a second copy could pass for
+ * another sale's receipt at the door.
+ */
+export function receiptPrintRefusal(db: DB, saleId: string, worker: { workerId: string; role: string }): string | null {
+  if (['SUPERVISOR', 'OWNER', 'FOUNDER'].includes(worker.role)) return null;
+  if (getReceiptConfig(db).autoPrint) {
+    return `On-demand reprint requires SUPERVISOR or higher — your role is ${worker.role}.`;
+  }
+  const own = db.prepare(
+    `SELECT 1 FROM sales s JOIN shifts sh ON sh.id = s.shift_id
+      WHERE s.id = ? AND s.worker_id = ? AND s.voided = 0 AND sh.closed_at IS NULL`,
+  ).get(saleId, worker.workerId);
+  if (!own) return 'You can print receipts for your own sales on this shift. Ask a supervisor for this one.';
+  const printed = db.prepare(
+    `SELECT 1 FROM audit_log
+      WHERE entity_type = 'sales' AND entity_id = ? AND action = 'RECEIPT_REPRINTED_ON_DEMAND'
+        AND json_extract(after_value, '$.printed') = 1 LIMIT 1`,
+  ).get(saleId);
+  return printed ? 'This receipt was already printed. Ask a supervisor for another copy.' : null;
 }
 
 /** Convenience: read shop_name / shop_subtitle from device_config. */

@@ -94,8 +94,9 @@ export function EditSaleSaveDialog({ editing, lines, onCancel, onDone }: {
   editing: EditingSale;
   lines: CartLine[];
   onCancel: () => void;
-  /** Saved: the message for the cashier, and whether the receipt failed to print. */
-  onDone: (msg: string, printerFailed: boolean) => void;
+  /** Saved: the message for the cashier, whether the receipt failed to print,
+   *  and the new sale to print when printing is manual (else null). */
+  onDone: (msg: string, printerFailed: boolean, unprintedSaleId: string | null) => void;
 }) {
   const role = useSession((s) => s.workerRole);
   const reasonNeeded = role !== 'OWNER' && role !== 'FOUNDER';
@@ -150,6 +151,7 @@ export function EditSaleSaveDialog({ editing, lines, onCancel, onDone }: {
         + `${d.deltaPesewas < 0 ? ' Put the returned goods back on the shelf.' : ''}`
         + `${d.printerFailed ? ' Receipt failed — send to counter.' : ''}`,
       d.printerFailed,
+      d.printSkipped ? d.newSaleId : null,
     );
   }
 

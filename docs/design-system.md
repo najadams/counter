@@ -95,7 +95,7 @@ for the GPU on a modest PC). `tests/motion.test.tsx` holds these.
 
 | What | How |
 |---|---|
-| **Screen change** | The new screen fades up 6px over 200ms (`screen-in` on `#root > *`). Every screen is a direct child of `#root`, so this plays on each change and never on a re-render. Not the View Transitions API: that applies the change a frame late (after snapshotting the old screen), so F1 then typing could send a key to the old screen, and its overlay blocks clicks while it runs. |
+| **Screen change** | The new screen fades up 6px over 200ms (`screen-in`, on `#root > *` before a shift is open and on `.app-screen > *` inside the app frame, where the sidebar stays still). Each screen is a direct child of one of those, so this plays on each change and never on a re-render. Not the View Transitions API: that applies the change a frame late (after snapshotting the old screen), so F1 then typing could send a key to the old screen, and its overlay blocks clicks while it runs. |
 | **Dialogs, sheets** | Enter: scale from 95% and fade (sheets slide 40px; the Friendly checkout rises from the bottom on a phone). Exit: none. The app unmounts a dialog the moment it is dismissed, so the next key goes to the screen at once; a closing animation would leave it half there while Escape-then-F5 raced it. |
 | **Selects, popovers, tooltips** | Enter and exit (Base UI owns their open state). |
 | **New cart line** | `animate-cart-line-in`: eases down 6px with a brief accent wash, so the cashier sees what the scan or tap added. |
@@ -149,6 +149,10 @@ orange, red, blue, slate, violet, rose), each at least 3:1 against a card —
 grid, axis, label and tooltip colours from the live theme and re-reads them
 when the theme changes. A measure keeps one colour everywhere: revenue is
 the accent, profit green, expenses red. Axis numbers use the mono face.
+
+Rank with sorted bars (`RankedBars`), not a donut. The period before is a dashed
+line in a neutral grey. Say urgency in words as well as red or amber. A mark
+that opens something is a real button. Dates read "5 Dec", never `12/05`.
 
 ## Quick picks (from Market)
 

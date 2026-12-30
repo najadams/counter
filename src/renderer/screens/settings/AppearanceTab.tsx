@@ -328,6 +328,15 @@ function ReceiptSection(): JSX.Element {
               onSetupUsb={() => void setupUsbPrinter()}
               settingUpUsb={settingUpUsb}
             />
+            <RadioRow
+              label="After a sale or an edit"
+              options={[
+                { value: true, label: 'Print by itself', hint: 'Every receipt prints as soon as the sale is saved' },
+                { value: false, label: 'Ask first', hint: 'Nothing prints until staff press Print receipt (F8)' },
+              ]}
+              value={draft.autoPrint}
+              onChange={(v) => patch('autoPrint', v)}
+            />
           </FormGroup>
 
           {/* VAT — only in the VAT build. */}

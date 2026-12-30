@@ -22,6 +22,7 @@ const KIND_LABEL: Record<DirectActionKind, string> = {
   SALE_EDIT: 'Edited a sale',
   SALE_PRICE: 'Changed a price',
   STOCK_RECEIPT: 'Received stock',
+  SHIFT_AUTO_CLOSED: 'Shift closed by itself',
 };
 
 function amountLabel(row: DirectActionRow): string {
@@ -31,6 +32,7 @@ function amountLabel(row: DirectActionRow): string {
     if (row.amountPesewas === 0) return 'Total unchanged';
     return `${row.amountPesewas > 0 ? '+' : '−'}${formatMoneyWithCurrency(Math.abs(row.amountPesewas))}`;
   }
+  if (row.kind === 'SHIFT_AUTO_CLOSED') return `${formatMoneyWithCurrency(row.amountPesewas)} expected`;
   return formatMoneyWithCurrency(row.amountPesewas);
 }
 
@@ -68,13 +70,14 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle="supervisor actions" onBack={onExit} backLabel={backLabel} />
+      <AppHeader subtitle="Staff actions" onBack={onExit} backLabel={backLabel} />
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">Staff actions to check</h2>
             <p className="text-sm text-text-secondary mt-1">
               Supervisors void, edit, change prices and receive without waiting for approval. Look over each one and mark it checked.
+              For a shift that closed by itself, count the drawer against the amount expected.
               Checking doesn't change anything in the books.
             </p>
           </div>
@@ -91,7 +94,7 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
             <TableHeader>
               <TableRow>
                 <TableHead>When</TableHead>
-                <TableHead>Supervisor</TableHead>
+                <TableHead>Worker</TableHead>
                 <TableHead>What</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead></TableHead>
@@ -120,7 +123,7 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
               {!loading && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="px-4 py-6 text-text-tertiary text-center">
-                    {tab === 'UNCHECKED' ? 'Nothing to check.' : 'No supervisor has voided, edited, changed a price or received anything directly yet.'}
+                    {tab === 'UNCHECKED' ? 'Nothing to check.' : 'No staff actions yet.'}
                   </TableCell>
                 </TableRow>
               )}

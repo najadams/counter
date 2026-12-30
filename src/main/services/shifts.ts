@@ -286,6 +286,8 @@ export interface CloseShiftResult {
   variancePesewas: number;
   totalSalesPesewas: number;
   totalBreakageValuePesewas: number;
+  /** True when nobody counted: `counted` is only a copy of `expected`. */
+  uncounted: boolean;
 }
 
 /**
@@ -293,12 +295,18 @@ export interface CloseShiftResult {
  * variance, finalize the shift.
  *
  * Audits SHIFT_CLOSED with full reconciliation snapshot.
+ *
+ * `allowUncounted` is only for the automatic close (autoCloseShifts.ts). With
+ * no count submitted, the shift row takes the expected figure (its CHECK wants
+ * one) and is marked closed_uncounted; no cash_counts row is made up, and
+ * reports must not read its zero variance as "counted and right".
  */
 export function computeAndCloseShift(
   db: DB,
   shiftId: string,
   workerId: string,
   deviceId: string,
+  opts: { allowUncounted?: boolean } = {},
 ): CloseShiftResult {
   const shift = db
     .prepare(
@@ -321,19 +329,21 @@ export function computeAndCloseShift(
     .get(shiftId) as
     | { id: string; counted_pesewas: number; expected_pesewas: number | null }
     | undefined;
-  if (!closeCount) {
+  if (!closeCount && !opts.allowUncounted) {
     throw new Error(
       `computeAndCloseShift: closing count not yet submitted (call submitClosingCount first)`,
     );
   }
-  if (closeCount.expected_pesewas !== null) {
+  if (closeCount && closeCount.expected_pesewas !== null) {
     throw new Error(
       `computeAndCloseShift: shift already reconciled — cannot recompute`,
     );
   }
 
   const expected = expectedCashForShift(db, shiftId, shift.opening_cash_pesewas);
-  const variance = closeCount.counted_pesewas - expected;
+  const uncounted = !closeCount;
+  const counted = closeCount?.counted_pesewas ?? expected;
+  const variance = counted - expected;
 
   // Total breakage value during this shift (negative pesewas in stock_movements).
   const breakageRow = db
@@ -356,7 +366,7 @@ export function computeAndCloseShift(
 
   const tx = db.transaction(() => {
     // Update the cash_counts row with expected + variance.
-    db.prepare(
+    if (closeCount) db.prepare(
       `UPDATE cash_counts
           SET expected_pesewas = ?, variance_pesewas = ?, updated_at = ?
           WHERE id = ?`,
@@ -369,6 +379,7 @@ export function computeAndCloseShift(
               closing_cash_counted_pesewas = ?,
               closing_cash_expected_pesewas = ?,
               cash_variance_pesewas = ?,
+              closed_uncounted = ?,
               total_sales_pesewas = ?,
               total_breakage_value_pesewas = ?,
               updated_at = ?,
@@ -376,9 +387,10 @@ export function computeAndCloseShift(
           WHERE id = ?`,
     ).run(
       now,
-      closeCount.counted_pesewas,
+      counted,
       expected,
       variance,
+      uncounted ? 1 : 0,
       allSalesRow.total,
       breakageRow.total,
       now,
@@ -388,25 +400,25 @@ export function computeAndCloseShift(
 
     logAudit(db, {
       workerId,
-      action: 'SHIFT_CLOSED',
+      action: uncounted ? 'SHIFT_CLOSED_UNCOUNTED' : 'SHIFT_CLOSED',
       entityType: 'shifts',
       entityId: shiftId,
       afterValue: {
-        countedPesewas: closeCount.counted_pesewas,
+        countedPesewas: uncounted ? null : counted,
         expectedPesewas: expected,
-        variancePesewas: variance,
+        variancePesewas: uncounted ? null : variance,
         totalSalesPesewas: allSalesRow.total,
         totalBreakageValuePesewas: breakageRow.total,
       },
       deviceId,
     });
 
-    maybeOpenTillVarianceCase(db, {
+    if (!uncounted) maybeOpenTillVarianceCase(db, {
       shiftId,
       locationId: shift.location_id,
       shiftWorkerId: shift.worker_id,
       expectedPesewas: expected,
-      countedPesewas: closeCount.counted_pesewas,
+      countedPesewas: counted,
       variancePesewas: variance,
       actorWorkerId: workerId,
       deviceId,
@@ -418,11 +430,12 @@ export function computeAndCloseShift(
 
   return {
     shiftId,
-    countedPesewas: closeCount.counted_pesewas,
+    countedPesewas: counted,
     expectedPesewas: expected,
     variancePesewas: variance,
     totalSalesPesewas: allSalesRow.total,
     totalBreakageValuePesewas: breakageRow.total,
+    uncounted,
   };
 }
 

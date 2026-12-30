@@ -10,6 +10,7 @@ import { useMemo } from 'react';
 import { Field } from './ui/field';
 import { Input } from './ui/input';
 import { Segmented } from './ui/segmented';
+import { dayMonth, dayRange } from '../lib/chartDates';
 
 export interface DateRange {
   fromDate: string;
@@ -125,7 +126,8 @@ export function DateRangePicker({ value, onChange }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <Segmented label="Date range" size="sm" className="flex-wrap" value={value.presetKey} onChange={pick}
           options={PRESETS.map((p) => ({ value: p.key, label: p.label }))} />
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex flex-1 basis-md flex-wrap items-end justify-end gap-2">
+          <span className="mr-auto self-end pb-1.5 text-sm text-text-secondary">{summary}</span>
           <Field label="From" className="gap-0.5 text-xs">
             <Input type="date" value={value.fromDate} onChange={(e) => setFrom(e.target.value)}
               className="h-8 px-2 font-mono" />
@@ -136,15 +138,14 @@ export function DateRangePicker({ value, onChange }: Props) {
           </Field>
         </div>
       </div>
-      <div className="text-xs text-text-tertiary">{summary}</div>
     </div>
   );
 }
 
 function formatRangeLabel(r: DateRange): string {
-  if (r.fromDate === r.toDate) return `${r.fromDate} · 1 day`;
+  if (r.fromDate === r.toDate) return `${dayMonth(r.fromDate)} · 1 day`;
   const days = daysBetween(r.fromDate, r.toDate) + 1;
-  return `${r.fromDate} → ${r.toDate} · ${days} days`;
+  return `${dayRange(r.fromDate, r.toDate)} · ${days} days`;
 }
 
 function daysBetween(a: string, b: string): number {

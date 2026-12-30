@@ -32,19 +32,13 @@ vi.mock('../src/renderer/lib/feedback', () => ({ chimeSuccess: vi.fn(), chimeWar
 import { FRIENDLY_UI_ENABLED } from '../src/shared/lib/buildFlags';
 import { NumberPad, applyNumberPadKey } from '../src/renderer/components/friendly/NumberPad';
 import { TaskIllustration } from '../src/renderer/components/friendly/TaskIllustration';
-import { FriendlyHomeMenu, type FriendlyHomeCounts } from '../src/renderer/components/friendly/FriendlyHomeMenu';
+import { HomeMenu } from '../src/renderer/components/HomeMenu';
 import { AppHeader } from '../src/renderer/components/AppHeader';
 import LoginScreen from '../src/renderer/screens/LoginScreen';
 import SaleScreen from '../src/renderer/screens/SaleScreen';
 import { useCart } from '../src/renderer/store/cart';
 import { useSession } from '../src/renderer/store/session';
 import { useBusiness } from '../src/renderer/store/business';
-
-const NO_COUNTS: FriendlyHomeCounts = {
-  pendingOrders: 0, myVoidRequests: 0, reviewableVoidRequests: 0,
-  myStockRequests: 0, reviewableStockRequests: 0,
-  openVarianceCases: 0, overdueVarianceCases: 0, unresolvedVariancePesewas: 0,
-};
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -139,81 +133,33 @@ describe('NumberPad', () => {
   });
 });
 
-describe('FriendlyHomeMenu', () => {
-  it('shows the six main actions with Sell drinks first', () => {
-    render(<FriendlyHomeMenu isSenior={false} cartItemCount={0} counts={NO_COUNTS} onNavigate={vi.fn()} onCloseShift={vi.fn()} />);
-    const main = screen.getByRole('region', { name: 'Main actions' });
-    const labels = within(main).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    expect(labels).toEqual(['Sell drinks', 'Customers', 'Money out', 'Receive stock', 'Recent sales', 'Today’s summary']);
+describe('Home', () => {
+  const home = (cartItemCount = 0, onNavigate = vi.fn()) => {
+    render(<HomeMenu cartItemCount={cartItemCount} waiting={[]} checkState="done" onNavigate={onNavigate} />);
+    return onNavigate;
+  };
+
+  it('leads with Sell drinks, then the four everyday screens', () => {
+    home();
+    const main = within(screen.getByRole('region', { name: 'Main actions' }));
+    expect(main.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      expect.stringMatching(/^Sell drinks/), expect.stringContaining('Recent sales'), expect.stringContaining('Customers'),
+      expect.stringContaining('Money out'), expect.stringContaining('Receive stock'),
+    ]);
   });
 
   it('says items, not drinks, in a shop that sells something else', () => {
     useBusiness.getState().setSettings({ profile: 'HARDWARE', emptiesInUse: false });
-    render(<FriendlyHomeMenu isSenior={false} cartItemCount={0} counts={NO_COUNTS} onNavigate={vi.fn()} onCloseShift={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Sell items' })).toBeInTheDocument();
+    home();
+    expect(screen.getByRole('button', { name: /^Sell items/ })).toBeInTheDocument();
     expect(screen.queryByText(/drink/i)).toBeNull();
   });
 
-  it('keeps extra actions in collapsed groups that open on demand', () => {
-    const onNavigate = vi.fn();
-    render(<FriendlyHomeMenu isSenior={false} cartItemCount={0} counts={NO_COUNTS} onNavigate={onNavigate} onCloseShift={vi.fn()} />);
-    const toggle = screen.getByRole('button', { name: /Stock tools/ });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Count stock' })).toBeNull();
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Count stock' }));
-    expect(onNavigate).toHaveBeenCalledWith('stocktake');
-    for (const name of [/Orders & receipts/, /Manage shop/]) {
-      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'false');
-    }
-  });
-
-  it('hides approval and variance actions from cashiers but shows them to supervisors', () => {
-    const openAll = () => {
-      for (const name of [/Stock tools/, /Orders & receipts/, /Manage shop/]) fireEvent.click(screen.getByRole('button', { name }));
-    };
-    const { unmount } = render(<FriendlyHomeMenu isSenior={false} cartItemCount={0} counts={NO_COUNTS} onNavigate={vi.fn()} onCloseShift={vi.fn()} />);
-    openAll();
-    expect(screen.queryByRole('button', { name: /Approve deliveries/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Review sale cancellations/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Differences to check/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-    unmount();
-    window.localStorage.clear();
-
-    render(<FriendlyHomeMenu isSenior cartItemCount={0} counts={NO_COUNTS} onNavigate={vi.fn()} onCloseShift={vi.fn()} />);
-    openAll();
-    expect(screen.getByRole('button', { name: 'Approve deliveries' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review sale cancellations' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Differences to check' })).toBeInTheDocument();
-  });
-
-  it('carries notification counts on tiles and on the closed group header', () => {
-    render(
-      <FriendlyHomeMenu
-        isSenior
-        cartItemCount={0}
-        counts={{ ...NO_COUNTS, pendingOrders: 2, reviewableVoidRequests: 1, myStockRequests: 3 }}
-        onNavigate={vi.fn()}
-        onCloseShift={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Receive stock, 3 waiting' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Orders & receipts/ })).toHaveTextContent('3');
-  });
-
-  it('offers Continue sale while the cart has items, and keeps Close shift apart', () => {
-    const onNavigate = vi.fn();
-    const onCloseShift = vi.fn();
-    render(<FriendlyHomeMenu isSenior={false} cartItemCount={2} counts={NO_COUNTS} onNavigate={onNavigate} onCloseShift={onCloseShift} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue sale' }));
-    expect(onNavigate).toHaveBeenCalledWith('sale');
+  it('offers Continue sale while the cart has items', () => {
+    const go = home(2);
     expect(screen.getByText('2 items are waiting in the cart.')).toBeInTheDocument();
-    const main = screen.getByRole('region', { name: 'Main actions' });
-    expect(within(main).queryByText('Close shift')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Close shift/ }));
-    expect(onCloseShift).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Continue sale/ }));
+    expect(go).toHaveBeenCalledWith('sale');
   });
 });
 

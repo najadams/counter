@@ -89,8 +89,13 @@ function saleWhen(iso: string): string {
   return `${date} ${time}`;
 }
 
-export default function VoidSaleScreen({ onExit, onDuplicate, onEdit }: {
+export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel, startWith }: {
   onExit: () => void;
+  /** Where Back goes, when it isn't Home. */
+  backLabel?: string;
+  /** Open already filtered: the sales behind a chart. Voided ones are left
+   *  out, as the charts leave them out. */
+  startWith?: { from: string; to: string; query: string };
   onDuplicate?: () => void;
   /** Edit opens the sale on the sale screen; this goes there. */
   onEdit?: () => void;
@@ -113,9 +118,9 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit }: {
     receipt: SaleReceipt; amountPaidPesewas: number; amountOutstandingPesewas: number | null;
   } | null>(null);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
-  const [filters, setFilters] = useState<SaleFilters>(NO_FILTERS);
+  const [filters, setFilters] = useState<SaleFilters>(() => (startWith ? { ...NO_FILTERS, ...startWith, status: 'ACTIVE' } : NO_FILTERS));
   // The search box is debounced; the other filters apply at once.
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(startWith?.query ?? '');
   const [pages, setPages] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -310,7 +315,7 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit }: {
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle="void sale" onBack={onExit} />
+      <AppHeader subtitle="Recent sales" onBack={onExit} backLabel={backLabel} />
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-text-secondary uppercase tracking-wider text-xs">Recent sales</h2>

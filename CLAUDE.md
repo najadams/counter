@@ -228,6 +228,16 @@ Cashiers, and tills with no printer set, get the OS dialog. Product names
 print in regular weight even when the receipt is set to Bold, so they stay
 sharp on thermal paper.
 
+**Printing by itself, or on request.** Settings → Shop → Look & printers →
+*After a sale or an edit* (`autoPrint` in `receipt_config`, on by default). *Print
+by itself* prints as soon as a sale or edit is saved. *Ask first* sends nothing:
+the result says `printSkipped`, which is not a printer failure, so nothing is
+queued for reprint. **Print receipt** (F8) on the Sale complete panel then prints
+it straight to the receipt printer. A cashier may print only the first copy of
+their own sale on their open shift (`receiptPrintRefusal` in `sales.ts`);
+another copy needs a supervisor. Verify with
+`npx vitest --run tests/manual-printing.test.ts tests/print-and-shift-settings-ui.test.tsx`.
+
 If the printer is offline at sale time the receipt is queued in the
 `pending_receipt_reprints` table — see Settings → To review → Reprints.
 
@@ -910,11 +920,7 @@ npm run build:friendly    # dist/ for the LAN preview (scripts/serve-lan.ts)
 
 ### What it changes
 
-- **Home** (`components/friendly/FriendlyHomeMenu.tsx`): six big tiles — Sell
-  drinks (highlighted; becomes *Continue sale* while the cart has items), Customers,
-  Money out, Receive stock, Recent sales, Today's summary — then three expandable
-  groups (Stock tools, Orders & receipts, Manage shop). Close shift sits apart.
-  All F-keys, role gates and notification counts are unchanged.
+- **Home** is the same as the standard build's (§14), in Friendly's wording.
 - **Sign in / open shift / close shift**: "Choose your name", "Enter your PIN",
   "Count the money in the drawer. Enter the amount." with an on-screen
   `NumberPad` that never takes focus from the field, so taps and typing mix.
@@ -924,8 +930,8 @@ npm run build:friendly    # dist/ for the LAN preview (scripts/serve-lan.ts)
   **Take payment** opens the touch checkout on every device (hybrid PCs),
   while F4/F5/F6, Split payment and F2 stay visible. The checkout shows **Total**,
   **Money received**, **Change to give**, and answers to F4/F5/F6/F2/Esc.
-- **Header**: a large **Home** button with a house picture on every screen that
-  returns home; screens that return elsewhere pass `backLabel` (e.g. *Back to
+- **Header**: before a shift is open, a large **Home** button with a house picture
+  (inside the app frame, §14, the sidebar has Home); screens that return elsewhere pass `backLabel` (e.g. *Back to
   customers*, *Back to open shift*). F9 unchanged.
 
 Illustrations are local SVGs in `src/renderer/assets/illustrations/`, inlined by
@@ -957,8 +963,7 @@ restated for whoever draws them in that directory's `README.md`.
 
 ### Verifying
 
-`npx vitest --run tests/friendly-ui.test.tsx` — home groups and role visibility,
-Continue sale, number pad, mixed tap/keyboard sign-in, Home/Back labels, checkout
+`npx vitest --run tests/friendly-ui.test.tsx` — Home's main actions, Continue sale, number pad, mixed tap/keyboard sign-in, Home/Back labels, checkout
 wording, one sale per repeated tap, and inputs kept after a refused sale or split.
 Not yet done: the staff walkthrough (sign in, sell, take payment, go home, find
 stock counting, close shift) without coaching.
@@ -974,8 +979,7 @@ failure asks staff to check Recent sales before retrying because the save outcom
 may be unknown. The app never retries a sale automatically.
 
 The completion panel retains change and printer status until **Next sale**. Print
-receipt retries printing without recording another sale. Friendly home uses six
-compact illustrated tiles with three columns on wide screens. Split payment uses
+receipt retries printing without recording another sale. Split payment uses
 labelled payment cards and shows the amount remaining.
 
 Development and builds:
@@ -1040,6 +1044,24 @@ The sale screen's **quick picks** — the eight best sellers at this shop over
 `topSellingProducts()` in `src/main/services/sales.ts` over
 `product:top-sellers`. They are fetched once per shift, so positions don't
 move mid-shift; a shop with no sales shows no strip.
+
+**The app frame** (`components/AppShell.tsx`, both builds). Once a shift is
+open, every screen sits beside a sidebar: the everyday screens, Stock, Manage,
+and **More** (staff use, paper receipts, and the approval screens by role), with
+Close shift pinned at the bottom. On the sale screen it is a rail of icons;
+below 1024px it opens from the top bar's menu button. Key chips show on Home
+only, since the F-keys navigate from there; elsewhere it shows F9 for Home. A
+screen that is saving, or holds typed work, calls `useNavGuard`
+(`store/shell.ts`): a sale being saved locks the sidebar, and an unsent delivery
+asks before leaving. Add a screen to `navGroups()` with its role gate.
+
+**Home** (`components/HomeMenu.tsx`, both builds): a big Sell button (*Continue
+sale* while the cart has items), four shortcuts, **Waiting for you**, and the
+phone QR card. `waitingItems()` lists orders, approvals, differences, staff
+actions and bills by role; a cashier sees their own requests. It says *Nothing
+is waiting* only once every count has arrived. No sales figures or customer
+analytics here (§20). Verify both with
+`npx vitest --run tests/app-shell-ui.test.tsx`.
 
 Motion is CSS only and never makes the cashier wait: a new screen fades in
 after it is already taking keys, dialogs animate in but close instantly, and
@@ -1395,8 +1417,40 @@ loss and Money are owner-only, except Taxes. All reports share one date range
 cashflow* tabs are gone; their IPC channels remain.
 
 **Settings** has six tabs with a page switch under each (`SettingsScreen.tsx`):
-Shop (Shop type · Payments · Look & printers), Workers, Products (Products · Bulk
+Shop (Shop type · Payments · Shifts · Look & printers), Workers, Products (Products · Bulk
 prices), Suppliers (Suppliers · Supplier payments · Reorder), To review (Breakage ·
 Reprints · Exceptions · Audit log) and This computer (Backups · Import / Export ·
 Sync · Phone access · About). Reports' supplier-payment and reorder links open
 their page directly.
+
+**Overview → Charts** (`GraphsTab.tsx`, parts in `components/chartParts.tsx`) is
+grouped into Sales, Stock, Money and Staff. Sales compares with the same number of
+days before (dashed line, "9% up"), and has a busy-hours grid. Clicking a day or a
+product opens Recent sales filtered to it; a customer opens What they buy; a stock
+bar opens its history. Figures are net of returns and count a crate as its pieces.
+Tax shows only in the VAT build. Verify with
+`npx vitest --run tests/reportsGraphs.test.ts tests/charts-ui.test.tsx`.
+
+## 23. Shifts that close by themselves
+
+Settings → Shop → **Shifts** (OWNER/FOUNDER, off by default, audited
+`SHIFT_SETTINGS_CHANGED`; `src/main/services/autoCloseShifts.ts`). On, the main
+process checks at start-up and every five minutes. It closes a shift once the first
+closing time after it opened has passed **and** its worker has done nothing audited
+for 30 minutes. A shift with a void waiting for approval is left for the next check.
+The app must be running; a PC switched off closes it at the next start.
+
+**The cash is never assumed right.** Nobody counted, so the shift is marked
+`closed_uncounted` (migration 0061). Its counted figure is only a copy of the
+expected one (the table's CHECK wants a number); no `cash_counts` row is made up.
+Such shifts are left out of the cash-difference reports, show as *Cash not counted*
+in the daily summary, and go on the owner's **Staff actions** list with the cash the
+drawer should hold. The worker is told at Open shift. If they had already typed a
+count, that count is used and the shift closes as normal. Any query over
+`cash_variance_pesewas` must exclude `closed_uncounted = 1`.
+
+A till left on another screen goes to Open shift within a minute; its cart is kept.
+The usual shift-close backups run. With no shift open, a waiting update can install
+(§16).
+
+Verify with `npx vitest --run tests/auto-close-shifts.test.ts tests/print-and-shift-settings-ui.test.tsx`.

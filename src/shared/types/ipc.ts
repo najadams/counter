@@ -303,7 +303,12 @@ export interface ShiftOpenRequest {
 export interface ShiftOpenResponse { shiftId: string }
 export type ShiftGetOpenResponse =
   | { open: true; shiftId: string; openedAt: string; openingCashPesewas: number; totalSalesPesewas: number }
-  | { open: false };
+  | {
+    open: false;
+    /** When this worker's last shift closed by itself without a cash count;
+     *  null if they (or the owner) counted it. */
+    closedUncountedAt?: string | null;
+  };
 export interface ShiftSubmitCountRequest { shiftId: string; countedPesewas: number }
 export interface ShiftSubmitCountResponse { cashCountId: string }
 /**
@@ -414,6 +419,8 @@ export interface SaleCompleteResponse {
   changePesewas: number | null;
   printerFailed: boolean;
   printerError?: string;
+  /** Printing is set to manual: nothing was sent to the printer. */
+  printSkipped?: boolean;
   /** Print station this sale routed to ('door' = phone/LAN, 'counter' = desktop).
    *  The renderer escalates a door-printer failure into a blocking alert. */
   station: 'counter' | 'door';
@@ -683,6 +690,8 @@ export interface SaleCorrectResponse {
   changePesewas: number | null;
   printerFailed: boolean;
   printerError?: string;
+  /** Printing is set to manual: nothing was sent to the printer. */
+  printSkipped?: boolean;
   station: 'counter' | 'door';
 }
 
@@ -707,7 +716,7 @@ export interface SaleEditResponse extends SaleCorrectResponse {
 
 // --- supervisors' direct actions (owner's to-check list) ------------------
 
-export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT';
+export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT' | 'SHIFT_AUTO_CLOSED';
 export interface DirectActionRow {
   id: string; kind: DirectActionKind; entityId: string; saleId: string | null;
   workerId: string; workerName: string; summary: string; amountPesewas: number;
@@ -973,7 +982,9 @@ export interface DailySummaryGenerateResponse {
   topSkus: Array<{ sku: string; name: string; revenuePesewas: number; unitsSold: number }>;
   reorderAlerts: Array<{ sku: string; name: string; unitsOnHand: number; reorderThreshold: number }>;
   shiftSummaries: Array<{ shiftId: string; workerName: string;
-    totalSalesPesewas: number; cashVariancePesewas: number | null; closedAt: string | null }>;
+    totalSalesPesewas: number; cashVariancePesewas: number | null; closedAt: string | null;
+    /** Closed by itself at closing time: nobody counted the cash. */
+    cashNotCounted?: boolean }>;
   generatedAt: string;
   whatsappSentAt: string | null;
 }
@@ -2268,6 +2279,8 @@ export interface ReceiptConfigResponse {
   counterPrinterInterface: string | null;
   /** node-thermal-printer interface used by phone/LAN sales at the door. */
   doorPrinterInterface: string | null;
+  /** Print every sale's receipt by itself. Off: staff press Print receipt. */
+  autoPrint: boolean;
   paperWidthMm: ReceiptPaperWidth;
   sideMarginMm: number;
   density: ReceiptDensity;
@@ -2286,6 +2299,20 @@ export type ReceiptSetConfigRequest = ReceiptConfigResponse;
 export interface ReceiptTestPrinterRequest {
   station: 'counter' | 'door';
 }
+
+// --- Shift settings (closing forgotten shifts by themselves) --------------
+
+export const IPC_CHANNELS_SHIFT_SETTINGS = {
+  SHIFT_SETTINGS_GET: 'shift-settings:get',
+  SHIFT_SETTINGS_SET: 'shift-settings:set',
+} as const;
+
+export interface ShiftSettingsResponse {
+  autoCloseEnabled: boolean;
+  /** Local closing time, 24-hour "HH:MM". */
+  autoCloseTime: string;
+}
+export type ShiftSettingsSetRequest = ShiftSettingsResponse;
 
 // --- Payment settings (which ways of moving money the shop uses) ---------
 
@@ -2783,6 +2810,21 @@ export interface ReportsGraphsResponse {
     drawingsPesewas: number;
     numSales: number;
   }>;
+  /** The same number of days just before (a week back for 7 days or fewer).
+   *  Its series lines up with `series` by position. */
+  previous: {
+    fromDate: string;
+    toDate: string;
+    revenuePesewas: number;
+    netProfitPesewas: number;
+    numSales: number;
+    revenueChangePct: number | null;
+    netProfitChangePct: number | null;
+    numSalesChangePct: number | null;
+    series: Array<{ date: string; revenuePesewas: number; netProfitPesewas: number }>;
+  };
+  /** Sales by local weekday (0 = Sunday) and hour. */
+  busyHours: Array<{ weekday: number; hour: number; numSales: number; revenuePesewas: number }>;
   topProductsByProfit: Array<{
     productId: string;
     sku: string;

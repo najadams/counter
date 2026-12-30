@@ -30,15 +30,21 @@ const BUCKET_LABEL: Record<string, string> = {
   bucket0_30: '0–30 days', bucket31_60: '31–60', bucket61_90: '61–90', bucket90_plus: '90+',
 };
 
-export default function CustomersScreen({ onExit }: { onExit: () => void }) {
+export default function CustomersScreen({ onExit, startWith, backLabel }: {
+  onExit: () => void;
+  /** Open one customer's What they buy; closing it leaves this screen. */
+  startWith?: string;
+  /** Where that customer's Back goes. */
+  backLabel?: string;
+}) {
   const [rows, setRows] = useState<Row[]>([]);
   const [aging, setAging] = useState<Aging | null>(null);
   const [filter, setFilter] = useState('');
   const [bucket, setBucket] = useState<Row['oldestUnpaidBucket'] | null>(null);
   const [includeBlocked, setIncludeBlocked] = useState(false);
   const [includeZero, setIncludeZero] = useState(false);
-  const [selectedCustomer, setSelectedCustomer] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<CustomerDetailTab>('open');
+  const [selectedCustomer, setSelectedCustomer] = useState<string | null>(startWith ?? null);
+  const [detailTab, setDetailTab] = useState<CustomerDetailTab>(startWith ? 'buys' : 'open');
   const [view, setView] = useState<'owes' | 'chase' | 'activity'>('owes');
   const [chase, setChase] = useState<DebtChaseList['counts'] | null>(null);
   const [paidCount, setPaidCount] = useState(0);
@@ -57,13 +63,18 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
     if (c.success) setChase(c.data.counts);
   }
 
+  function closeCustomer() {
+    if (startWith) { onExit(); return; }
+    setSelectedCustomer(null);
+  }
+
   useEffect(() => {
     void refresh();
     function onKey(e: KeyboardEvent) {
       if (e.key === 'F9' || e.key === 'Escape') {
         e.preventDefault();
-        if (selectedCustomer) setSelectedCustomer(null);
-        else if (showPay) setShowPay(null);
+        if (showPay) setShowPay(null);
+        else if (selectedCustomer) closeCustomer();
         else onExit();
       }
     }
@@ -72,14 +83,29 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCustomer, showPay, onExit, bucket, includeBlocked, includeZero]);
 
+  const paymentModal = showPay && (
+    <RecordPaymentModal
+      customerId={showPay.customerId}
+      customerName={showPay.displayName}
+      onCancel={() => setShowPay(null)}
+      onDone={() => { setShowPay(null); setPaidCount((n) => n + 1); void refresh(); }}
+    />
+  );
+
   if (selectedCustomer) {
     return (
-      <CustomerDetailScreen
-        customerId={selectedCustomer}
-        initialTab={detailTab}
-        onExit={() => { setSelectedCustomer(null); void refresh(); }}
-        onRecordPayment={(c) => setShowPay(c)}
-      />
+      <>
+        <CustomerDetailScreen
+          // A payment changes everything on the page: load it again.
+          key={paidCount}
+          customerId={selectedCustomer}
+          initialTab={detailTab}
+          backLabel={backLabel}
+          onExit={() => { closeCustomer(); void refresh(); }}
+          onRecordPayment={(c) => setShowPay(c)}
+        />
+        {paymentModal}
+      </>
     );
   }
 
@@ -96,7 +122,7 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle={view === 'owes' ? 'customers — credit' : view === 'chase' ? 'customers — money owed' : 'customers — activity'} onBack={onExit} />
+      <AppHeader subtitle="Customers" onBack={onExit} />
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-12 py-6 flex flex-col gap-5">
         <div className="flex items-center justify-between gap-3">
           <Segmented label="Customers view" value={view} onChange={setView}
@@ -232,14 +258,7 @@ export default function CustomersScreen({ onExit }: { onExit: () => void }) {
         </>)}
       </main>
 
-      {showPay && (
-        <RecordPaymentModal
-          customerId={showPay.customerId}
-          customerName={showPay.displayName}
-          onCancel={() => setShowPay(null)}
-          onDone={() => { setShowPay(null); setPaidCount((n) => n + 1); void refresh(); }}
-        />
-      )}
+      {paymentModal}
 
       {showAdd && (
         <CustomerCreateModal

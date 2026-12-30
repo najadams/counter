@@ -1,547 +1,478 @@
-import { RefreshCwIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+// Reports → Overview → Charts. Four groups, one question each: Sales (how is
+// it going, when, what), Stock (what runs out, what sits), Money (where does
+// it go, who owes) and Staff. A day, product, stock line or customer opens
+// what is behind it; `onDrill` is absent where there is nowhere to go (Reports
+// opened before a shift), and then those are plain charts.
+
+import { VAT_ENABLED } from '../../../shared/lib/vat';
+import { ArrowRightIcon, RefreshCwIcon } from 'lucide-react';
+import { Children, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  Cell,
-  Pie,
-  PieChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
+  Area, Bar, BarChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
+import { create } from 'zustand';
 import { counter } from '../../lib/ipc';
 import { formatMoneyWithCurrency } from '../../../shared/lib/money';
 import type { ReportsGraphsResponse } from '../../../shared/types/ipc';
+import { BusyHours, ChartCard, EmptyChart, FigureCard, RankedBars, SeriesLegend } from '../../components/chartParts';
 import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
+import { ReportSkeleton } from '../../components/ReportSkeleton';
+import { StockHistoryModal } from '../../components/StockHistoryModal';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
+import { Segmented } from '../../components/ui/segmented';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { dayMonth, dayRange, weekdayDayMonth } from '../../lib/chartDates';
 import { useChartTheme, type ChartTheme } from '../../lib/chartTheme';
-import { ReportSkeleton } from '../../components/ReportSkeleton';
 
-/** Which themed series colour each measure uses, so it keeps one colour
- *  across every chart (revenue is always the accent, profit always green). */
-function seriesColors(t: ChartTheme) {
-  const [teal, green, orange, red, blue, slate, violet, rose] = t.series as [string, string, string, string, string, string, string, string];
-  return {
-    revenue: teal, profit: green, tax: orange, expenses: red, drawings: blue,
-    sales: slate, stock: teal, credit: rose, supplier: violet, amber: orange,
-  };
-}
+/** Where a chart leads: the sales behind it, or a customer. */
+export type ChartDrill =
+  | { kind: 'sales'; from: string; to: string; query: string }
+  | { kind: 'customer'; customerId: string };
 
-type GraphRow = ReportsGraphsResponse['series'][number] & {
-  label: string;
-  revenue: number;
-  profit: number;
-  tax: number;
-  taxDue: number;
-  taxCredit: number;
-  expenses: number;
-  drawings: number;
-};
+type Group = 'sales' | 'stock' | 'money' | 'staff';
+type Measure = 'revenue' | 'profit';
+const GROUPS: Array<{ value: Group; label: string }> = [
+  { value: 'sales', label: 'Sales' }, { value: 'stock', label: 'Stock' },
+  { value: 'money', label: 'Money' }, { value: 'staff', label: 'Staff' },
+];
 
-function toCedis(pesewas: number): number {
-  return Math.round(pesewas) / 100;
-}
+/** Kept while the app is open, so coming back from a day's sales returns here. */
+const useChartsView = create<{ group: Group; measure: Measure }>(() => ({ group: 'sales', measure: 'revenue' }));
 
-function cedisAxis(value: number): string {
-  const abs = Math.abs(value);
-  if (abs >= 1000) return `GHS ${(value / 1000).toFixed(abs >= 10000 ? 0 : 1)}k`;
-  return `GHS ${value.toFixed(0)}`;
-}
+const money = formatMoneyWithCurrency;
 
-function cedisTooltip(value: unknown, name: unknown): [string, string] {
-  const n = typeof value === 'number' ? value : Number(value ?? 0);
-  return [formatMoneyWithCurrency(Math.round(n * 100)), String(name)];
-}
-
-function netTaxTooltip(value: unknown, name: unknown): [string, string] {
-  const n = typeof value === 'number' ? value : Number(value ?? 0);
-  if (String(name) === 'Net tax' && n < 0) {
-    return [formatMoneyWithCurrency(Math.round(Math.abs(n) * 100)), 'Tax credit'];
-  }
-  return [formatMoneyWithCurrency(Math.round(Math.abs(n) * 100)), String(name)];
-}
-
-function shortDate(date: string): string {
-  const [, month, day] = date.split('-');
-  return `${month}/${day}`;
+function moneyAxis(pesewas: number): string {
+  const cedis = pesewas / 100;
+  const abs = Math.abs(cedis);
+  return abs >= 1000 ? `${(cedis / 1000).toFixed(abs >= 10_000 ? 0 : 1)}k` : cedis.toFixed(0);
 }
 
 function labelize(value: string): string {
-  return value.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  return value.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 }
 
-export function GraphsTab({ reportAccessToken }: { reportAccessToken: string }) {
+function count(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+}
+
+function changePct(now: number, before: number): number | null {
+  return before > 0 ? ((now - before) / before) * 100 : null;
+}
+
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function GraphsTab({ reportAccessToken, onDrill }: {
+  reportAccessToken: string; onDrill?: (to: ChartDrill) => void;
+}) {
   const [range, setRange] = useReportRange();
+  const { group, measure } = useChartsView();
   const [data, setData] = useState<ReportsGraphsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const t = useChartTheme();
-  const COLORS = seriesColors(t);
-  const CATEGORY_COLORS = t.series;
-  const axisText = { fill: t.label, fontSize: 12 };
-  // Axis numbers are money, counts and dates: mono, like every figure.
-  const axisNum = { ...axisText, fontFamily: t.fontMono };
-  const legendStyle = { color: t.reference, fontSize: 12 };
-  const tooltipStyle = t.tooltip;
+  const [stockOf, setStockOf] = useState<{ id: string; name: string } | null>(null);
+  const theme = useChartTheme();
+  // Presets clicked quickly can answer out of order; keep the newest.
+  const seq = useRef(0);
 
   async function load() {
+    const mine = ++seq.current;
     setLoading(true);
     const r = await counter.reportsGraphs({ fromDate: range.fromDate, toDate: range.toDate, reportAccessToken });
+    if (mine !== seq.current) return;
     setLoading(false);
-    if (!r.success) { setError(r.error); return; }
-    setData(r.data);
-    setError(null);
+    // Never leave the last period's charts under the new dates.
+    setData(r.success ? r.data : null);
+    setError(r.success ? null : r.error);
   }
-
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [range.fromDate, range.toDate, reportAccessToken]);
 
-  const rows: GraphRow[] = useMemo(() => (data?.series ?? []).map((r) => ({
-    ...r,
-    label: shortDate(r.date),
-    revenue: toCedis(r.revenuePesewas),
-    profit: toCedis(r.netProfitPesewas),
-    tax: toCedis(r.taxPayablePesewas),
-    taxDue: toCedis(Math.max(0, r.taxPayablePesewas)),
-    taxCredit: toCedis(Math.max(0, -r.taxPayablePesewas)),
-    expenses: toCedis(r.expensesPesewas),
-    drawings: toCedis(r.drawingsPesewas),
-  })), [data]);
-  const topProducts = useMemo(() => (data?.topProductsByProfit ?? []).map((r) => ({
-    ...r,
-    shortName: r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name,
-    revenue: toCedis(r.revenuePesewas),
-    profit: toCedis(r.grossProfitPesewas),
-  })), [data]);
-  const categoryProfit = useMemo(() => (data?.categoryProfit ?? []).map((r) => ({
-    ...r,
-    categoryLabel: labelize(r.category),
-    revenue: toCedis(r.revenuePesewas),
-    profit: toCedis(r.grossProfitPesewas),
-  })), [data]);
-  const slowStock = useMemo(() => (data?.slowStock ?? []).map((r) => ({
-    ...r,
-    shortName: r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name,
-    stockValue: toCedis(r.stockValuePesewas),
-  })), [data]);
-  const customerValue = useMemo(() => (data?.customerValue ?? []).map((r) => ({
-    ...r,
-    shortName: r.name.length > 20 ? `${r.name.slice(0, 19)}…` : r.name,
-    revenue: toCedis(r.revenuePesewas),
-  })), [data]);
-  const creditAging = useMemo(() => (data?.creditAging ?? []).map((r) => ({
-    ...r,
-    amount: toCedis(r.amountPesewas),
-  })), [data]);
-  const expensesByCategory = useMemo(() => (data?.expensesByCategory ?? []).map((r) => ({
-    ...r,
-    categoryLabel: labelize(r.category),
-    amount: toCedis(r.amountPesewas),
-  })), [data]);
-  const drawingsByCategory = useMemo(() => (data?.drawingsByCategory ?? []).map((r) => ({
-    ...r,
-    categoryLabel: labelize(r.category),
-    amount: toCedis(r.amountPesewas),
-  })), [data]);
-  const moneyOut = useMemo(() => (data?.moneyOut ?? []).map((r) => ({
-    ...r,
-    amount: toCedis(r.amountPesewas),
-  })), [data]);
-  const stockoutForecast = useMemo(() => (data?.stockoutForecast ?? []).map((r) => ({
-    ...r,
-    shortName: r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name,
-    cover: r.daysCover ?? 0,
-    stockValue: toCedis(r.stockValuePesewas),
-  })), [data]);
-  const cashVarianceByWorker = useMemo(() => (data?.cashVarianceByWorker ?? []).map((r) => ({
-    ...r,
-    shortName: r.workerName.length > 20 ? `${r.workerName.slice(0, 19)}…` : r.workerName,
-    netVariance: toCedis(r.netVariancePesewas),
-    totalAbsoluteVariance: toCedis(r.totalAbsoluteVariancePesewas),
-    avgAbsoluteVariance: toCedis(r.avgAbsoluteVariancePesewas),
-  })), [data]);
-  const deliveryByDay = useMemo(() => (data?.deliveryByDay ?? []).map((r) => ({
-    ...r,
-    label: shortDate(r.date),
-    fee: toCedis(r.deliveryFeePesewas),
-    cost: toCedis(r.deliveryCostPesewas),
-    profit: toCedis(r.deliveryProfitPesewas),
-  })), [data]);
-  const deliveryByDriver = useMemo(() => (data?.deliveryByDriver ?? []).map((r) => ({
-    ...r,
-    shortName: r.driverName.length > 20 ? `${r.driverName.slice(0, 19)}…` : r.driverName,
-    fee: toCedis(r.deliveryFeePesewas),
-    cost: toCedis(r.deliveryCostPesewas),
-    profit: toCedis(r.deliveryProfitPesewas),
-  })), [data]);
+  const openStock = (row: { productId: string; name: string }) => setStockOf({ id: row.productId, name: row.name });
 
   return (
     <div className="flex flex-col gap-5">
-      <Card className="flex-row flex-wrap items-end justify-between gap-3 p-4">
+      <Card className="gap-4 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmented label="Chart group" value={group} onChange={(g) => useChartsView.setState({ group: g })} options={GROUPS} />
+          <Button className="min-h-10" onClick={() => void load()} disabled={loading}>
+            <RefreshCwIcon aria-hidden="true" className={loading ? 'animate-spin' : undefined} />
+            {loading ? 'Loading…' : 'Refresh'}
+          </Button>
+        </div>
         <DateRangePicker value={range} onChange={setRange} />
-        <Button onClick={() => void load()} disabled={loading}>
-          <RefreshCwIcon aria-hidden="true" className={loading ? 'animate-spin' : undefined} />
-          {loading ? 'Loading…' : 'Refresh'}
-        </Button>
       </Card>
 
       {error && <FeedbackBanner>{error}</FeedbackBanner>}
-      {loading && !data && <ReportSkeleton stats={6} />}
+      {loading && !data && <ReportSkeleton stats={4} />}
 
-      {data && (
-        <>
-          <section className="grid grid-cols-2 @4xl:grid-cols-6 gap-3">
-            <Stat label="Revenue" value={formatMoneyWithCurrency(data.totals.revenuePesewas)} />
-            <Stat label="Gross profit" value={formatMoneyWithCurrency(data.totals.netProfitPesewas)}
-              tone={data.totals.netProfitPesewas < 0 ? 'danger' : 'success'} />
-            <Stat
-              label={data.totals.taxPayablePesewas < 0 ? 'Tax credit' : 'Tax to pay'}
-              value={formatMoneyWithCurrency(Math.abs(data.totals.taxPayablePesewas))}
-              tone={data.totals.taxPayablePesewas < 0 ? 'success' : 'warning'}
-            />
-            <Stat label="Credit open" value={formatMoneyWithCurrency(data.totals.creditOutstandingPesewas)} tone={data.totals.creditOutstandingPesewas > 0 ? 'danger' : undefined} />
-            <Stat label="Stock at cost" value={formatMoneyWithCurrency(data.totals.stockAtCostPesewas)} />
-            <Stat label="Supplier paid" value={formatMoneyWithCurrency(data.totals.supplierPaymentsPesewas)} />
-          </section>
+      {data && group === 'sales' && <SalesCharts data={data} theme={theme} measure={measure} onDrill={onDrill} />}
+      {data && group === 'stock' && <StockCharts data={data} theme={theme} onOpen={openStock} />}
+      {data && group === 'money' && <MoneyCharts data={data} theme={theme} />}
+      {data && group === 'staff' && <StaffCharts data={data} theme={theme} />}
 
-          <section className="grid grid-cols-2 @4xl:grid-cols-4 gap-3">
-            <Stat label="Expenses" value={formatMoneyWithCurrency(data.totals.expensesPesewas)} />
-            <Stat label="Drawings" value={formatMoneyWithCurrency(data.totals.drawingsPesewas)} />
-            <Stat label="Tax paid" value={formatMoneyWithCurrency(data.totals.taxPaidPesewas)} />
-            <Stat label="Sales" value={String(data.totals.numSales)} />
-          </section>
+      {stockOf && <StockHistoryModal productId={stockOf.id} productName={stockOf.name} onClose={() => setStockOf(null)} />}
+    </div>
+  );
+}
 
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <ChartCard title="Revenue vs gross profit">
-              <ResponsiveContainer width="100%" height={320}>
-                <AreaChart data={rows} margin={{ top: 16, right: 20, bottom: 8, left: 8 }}>
-                  <defs>
-                    <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={COLORS.revenue} stopOpacity={0.26} />
-                      <stop offset="95%" stopColor={COLORS.revenue} stopOpacity={0.03} />
-                    </linearGradient>
-                    <linearGradient id="profitFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={COLORS.profit} stopOpacity={0.24} />
-                      <stop offset="95%" stopColor={COLORS.profit} stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke={t.grid} strokeDasharray="4 4" vertical={false} />
-                  <XAxis dataKey="label" tick={axisNum} tickLine={false} axisLine={{ stroke: t.axis }} />
-                  <YAxis tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} width={74} />
-                  <Tooltip formatter={netTaxTooltip} labelFormatter={(_, payload) => payload?.[0]?.payload?.date ?? ''} contentStyle={tooltipStyle} />
-                  <Legend iconType="circle" wrapperStyle={legendStyle} />
-                  <Area type="monotone" dataKey="revenue" name="Revenue" stroke={COLORS.revenue} fill="url(#revenueFill)" strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                  <Area type="monotone" dataKey="profit" name="Gross profit" stroke={COLORS.profit} fill="url(#profitFill)" strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                  <ReferenceLine y={0} stroke={t.reference} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </ChartCard>
+const MEASURES = {
+  revenue: { label: 'Revenue', field: 'revenuePesewas', series: 0 },
+  profit: { label: 'Gross profit', field: 'netProfitPesewas', series: 1 },
+} as const;
 
-            <ChartCard title="Money leaving the business">
-              <ResponsiveContainer width="100%" height={320}>
-                <LineChart data={rows} margin={{ top: 16, right: 20, bottom: 8, left: 8 }}>
-                  <CartesianGrid stroke={t.grid} strokeDasharray="4 4" vertical={false} />
-                  <XAxis dataKey="label" tick={axisNum} tickLine={false} axisLine={{ stroke: t.axis }} />
-                  <YAxis tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} width={74} />
-                  <Tooltip formatter={cedisTooltip} labelFormatter={(_, payload) => payload?.[0]?.payload?.date ?? ''} contentStyle={tooltipStyle} />
-                  <Legend iconType="circle" wrapperStyle={legendStyle} />
-                  <Line type="monotone" dataKey="tax" name="Net tax" stroke={COLORS.tax} strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                  <Line type="monotone" dataKey="expenses" name="Expenses" stroke={COLORS.expenses} strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                  <Line type="monotone" dataKey="drawings" name="Drawings" stroke={COLORS.drawings} strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                  <ReferenceLine y={0} stroke={t.reference} />
-                </LineChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          </section>
+function SalesCharts({ data, theme, measure, onDrill }: {
+  data: ReportsGraphsResponse; theme: ChartTheme; measure: Measure; onDrill?: (to: ChartDrill) => void;
+}) {
+  const { totals, previous } = data;
+  const days = data.series.length;
+  const { label, field, series } = MEASURES[measure];
+  const color = theme.series[series]!;
+  // Up to a week compares with the same weekdays a week before.
+  const against = days === 1 ? 'the same day last week' : days <= 7 ? 'the same days last week' : `the ${days} days before`;
+  const average = totals.numSales > 0 ? Math.round(totals.revenuePesewas / totals.numSales) : 0;
+  const averageBefore = previous.numSales > 0 ? previous.revenuePesewas / previous.numSales : 0;
+  const rows = useMemo(() => data.series.map((d, i) => ({
+    ...d, value: d[field], beforeDate: previous.series[i]?.date ?? '', before: previous.series[i]?.[field] ?? 0,
+  })), [data, previous, field]);
+  const best = rows.reduce<(typeof rows)[number] | null>((a, b) => (b.numSales > 0 && (!a || b.value > a.value) ? b : a), null);
+  const openDay = onDrill && ((date: string) => onDrill({ kind: 'sales', from: date, to: date, query: '' }));
 
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <ChartCard title="Stockout forecast">
-              {stockoutForecast.length > 0 ? (
-                <ResponsiveContainer width="100%" height={360}>
-                  <BarChart data={stockoutForecast} layout="vertical" margin={{ top: 12, right: 24, bottom: 8, left: 84 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" horizontal={false} />
-                    <XAxis type="number" tick={axisNum} tickLine={false} axisLine={false} />
-                    <YAxis dataKey="shortName" type="category" tick={axisText} tickLine={false} axisLine={false} width={110} />
-                    <Tooltip
-                      formatter={(value, name) => [String(value), String(name)]}
-                      contentStyle={tooltipStyle}
-                    />
-                    <Bar dataKey="cover" name="Days cover" fill={COLORS.amber} radius={[0, 4, 4, 0]} maxBarSize={20} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-
-            <ChartCard title="Cash variance by cashier">
-              {cashVarianceByWorker.length > 0 ? (
-                <ResponsiveContainer width="100%" height={360}>
-                  <BarChart data={cashVarianceByWorker} layout="vertical" margin={{ top: 12, right: 24, bottom: 8, left: 84 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" horizontal={false} />
-                    <XAxis type="number" tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} />
-                    <YAxis dataKey="shortName" type="category" tick={axisText} tickLine={false} axisLine={false} width={110} />
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Legend iconType="circle" wrapperStyle={legendStyle} />
-                    <Bar dataKey="totalAbsoluteVariance" name="Total variance" fill={COLORS.credit} radius={[0, 4, 4, 0]} maxBarSize={18} />
-                    <Bar dataKey="avgAbsoluteVariance" name="Avg variance" fill={COLORS.sales} radius={[0, 4, 4, 0]} maxBarSize={18} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-          </section>
-
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <ChartCard title="Delivery profit by day">
-              {deliveryByDay.length > 0 ? (
-                <ResponsiveContainer width="100%" height={320}>
-                  <LineChart data={deliveryByDay} margin={{ top: 16, right: 20, bottom: 8, left: 8 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" vertical={false} />
-                    <XAxis dataKey="label" tick={axisNum} tickLine={false} axisLine={{ stroke: t.axis }} />
-                    <YAxis tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} width={74} />
-                    <Tooltip formatter={cedisTooltip} labelFormatter={(_, payload) => payload?.[0]?.payload?.date ?? ''} contentStyle={tooltipStyle} />
-                    <Legend iconType="circle" wrapperStyle={legendStyle} />
-                    <Line type="monotone" dataKey="fee" name="Fees" stroke={COLORS.drawings} strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                    <Line type="monotone" dataKey="cost" name="Costs" stroke={COLORS.expenses} strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                    <Line type="monotone" dataKey="profit" name="Profit" stroke={COLORS.profit} strokeWidth={3} dot={false} activeDot={{ r: 5 }} />
-                    <ReferenceLine y={0} stroke={t.reference} />
-                  </LineChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-
-            <ChartCard title="Delivery profit by driver">
-              {deliveryByDriver.length > 0 ? (
-                <ResponsiveContainer width="100%" height={320}>
-                  <BarChart data={deliveryByDriver} layout="vertical" margin={{ top: 12, right: 24, bottom: 8, left: 84 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" horizontal={false} />
-                    <XAxis type="number" tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} />
-                    <YAxis dataKey="shortName" type="category" tick={axisText} tickLine={false} axisLine={false} width={110} />
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Bar dataKey="profit" name="Delivery profit" fill={COLORS.profit} radius={[0, 4, 4, 0]} maxBarSize={20} />
-                    <ReferenceLine x={0} stroke={t.reference} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-          </section>
-
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <ChartCard title="Top products by profit">
-              {topProducts.length > 0 ? (
-                <ResponsiveContainer width="100%" height={360}>
-                  <BarChart data={topProducts} layout="vertical" margin={{ top: 12, right: 24, bottom: 8, left: 84 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" horizontal={false} />
-                    <XAxis type="number" tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} />
-                    <YAxis dataKey="shortName" type="category" tick={axisText} tickLine={false} axisLine={false} width={110} />
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Legend iconType="circle" wrapperStyle={legendStyle} />
-                    <Bar dataKey="profit" name="Gross profit" fill={COLORS.profit} radius={[0, 4, 4, 0]} maxBarSize={18} />
-                    <Bar dataKey="revenue" name="Revenue" fill={COLORS.revenue} radius={[0, 4, 4, 0]} maxBarSize={18} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-
-            <ChartCard title="Category revenue and profit">
-              {categoryProfit.length > 0 ? (
-                <ResponsiveContainer width="100%" height={360}>
-                  <BarChart data={categoryProfit} margin={{ top: 16, right: 20, bottom: 8, left: 8 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" vertical={false} />
-                    <XAxis dataKey="categoryLabel" tick={axisText} tickLine={false} axisLine={{ stroke: t.axis }} />
-                    <YAxis tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} width={74} />
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Legend iconType="circle" wrapperStyle={legendStyle} />
-                    <Bar dataKey="revenue" name="Revenue" fill={COLORS.revenue} radius={[4, 4, 0, 0]} maxBarSize={34} />
-                    <Bar dataKey="profit" name="Gross profit" fill={COLORS.profit} radius={[4, 4, 0, 0]} maxBarSize={34} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-          </section>
-
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <ChartCard title="Slow stock value">
-              {slowStock.length > 0 ? (
-                <ResponsiveContainer width="100%" height={360}>
-                  <BarChart data={slowStock} layout="vertical" margin={{ top: 12, right: 24, bottom: 8, left: 84 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" horizontal={false} />
-                    <XAxis type="number" tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} />
-                    <YAxis dataKey="shortName" type="category" tick={axisText} tickLine={false} axisLine={false} width={110} />
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Bar dataKey="stockValue" name="Stock value" fill={COLORS.stock} radius={[0, 4, 4, 0]} maxBarSize={20} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-
-            <ChartCard title="Customer value">
-              {customerValue.length > 0 ? (
-                <ResponsiveContainer width="100%" height={360}>
-                  <BarChart data={customerValue} layout="vertical" margin={{ top: 12, right: 24, bottom: 8, left: 84 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" horizontal={false} />
-                    <XAxis type="number" tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} />
-                    <YAxis dataKey="shortName" type="category" tick={axisText} tickLine={false} axisLine={false} width={110} />
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Bar dataKey="revenue" name="Revenue" fill={COLORS.supplier} radius={[0, 4, 4, 0]} maxBarSize={20} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-          </section>
-
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <ChartCard title="Credit aging">
-              {creditAging.length > 0 ? (
-                <ResponsiveContainer width="100%" height={320}>
-                  <BarChart data={creditAging} margin={{ top: 16, right: 20, bottom: 8, left: 8 }}>
-                    <CartesianGrid stroke={t.grid} strokeDasharray="4 4" vertical={false} />
-                    <XAxis dataKey="bucket" tick={axisText} tickLine={false} axisLine={{ stroke: t.axis }} />
-                    <YAxis tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} width={74} />
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Bar dataKey="amount" name="Outstanding" fill={COLORS.credit} radius={[4, 4, 0, 0]} maxBarSize={44} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-
-            <ChartCard title="Money leaving mix">
-              {moneyOut.length > 0 ? (
-                <ResponsiveContainer width="100%" height={320}>
-                  <PieChart>
-                    <Tooltip formatter={cedisTooltip} contentStyle={tooltipStyle} />
-                    <Legend iconType="circle" wrapperStyle={legendStyle} />
-                    <Pie data={moneyOut} dataKey="amount" nameKey="kind" innerRadius={68} outerRadius={112} paddingAngle={2}>
-                      {moneyOut.map((_, idx) => (
-                        <Cell key={idx} fill={CATEGORY_COLORS[idx % CATEGORY_COLORS.length]} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : <EmptyChart />}
-            </ChartCard>
-          </section>
-
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <ChartCard title="Daily net tax">
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={rows} margin={{ top: 16, right: 20, bottom: 8, left: 8 }}>
-                  <CartesianGrid stroke={t.grid} strokeDasharray="4 4" vertical={false} />
-                  <XAxis dataKey="label" tick={axisNum} tickLine={false} axisLine={{ stroke: t.axis }} />
-                  <YAxis tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} width={74} />
-                  <Tooltip formatter={cedisTooltip} labelFormatter={(_, payload) => payload?.[0]?.payload?.date ?? ''} contentStyle={tooltipStyle} />
-                  <Legend iconType="circle" wrapperStyle={legendStyle} />
-                  <Bar dataKey="taxDue" name="Tax to pay" fill={COLORS.tax} radius={[4, 4, 0, 0]} maxBarSize={42} />
-                  <Bar dataKey="taxCredit" name="Tax credit" fill={COLORS.profit} radius={[4, 4, 0, 0]} maxBarSize={42} />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-
-            <ChartCard title="Expenses and drawings">
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={rows} margin={{ top: 16, right: 20, bottom: 8, left: 8 }}>
-                  <CartesianGrid stroke={t.grid} strokeDasharray="4 4" vertical={false} />
-                  <XAxis dataKey="label" tick={axisNum} tickLine={false} axisLine={{ stroke: t.axis }} />
-                  <YAxis tickFormatter={cedisAxis} tick={axisNum} tickLine={false} axisLine={false} width={74} />
-                  <Tooltip formatter={cedisTooltip} labelFormatter={(_, payload) => payload?.[0]?.payload?.date ?? ''} contentStyle={tooltipStyle} />
-                  <Legend iconType="circle" wrapperStyle={legendStyle} />
-                  <Bar dataKey="expenses" name="Expenses" fill={COLORS.expenses} radius={[4, 4, 0, 0]} maxBarSize={36} />
-                  <Bar dataKey="drawings" name="Drawings" fill={COLORS.drawings} radius={[4, 4, 0, 0]} maxBarSize={36} />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          </section>
-
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <BreakdownTable
-              title="Expenses by category"
-              rows={expensesByCategory.map((row) => ({
-                label: row.categoryLabel,
-                value: formatMoneyWithCurrency(row.amountPesewas),
-              }))}
-            />
-            <BreakdownTable
-              title="Drawings by category"
-              rows={drawingsByCategory.map((row) => ({
-                label: row.categoryLabel,
-                value: formatMoneyWithCurrency(row.amountPesewas),
-              }))}
-            />
-          </section>
-
-          <section className="grid grid-cols-1 @6xl:grid-cols-2 gap-5">
-            <BreakdownTable
-              title="Stockout watchlist"
-              rows={stockoutForecast.map((row) => ({
-                label: row.name,
-                value: row.daysCover == null ? 'No recent sales' : `${row.daysCover.toFixed(1)} days`,
-              }))}
-            />
-            <BreakdownTable
-              title="Delivery outcomes"
-              rows={deliveryByDriver.map((row) => ({
-                label: row.driverName,
-                value: `${row.deliveredCount} delivered · ${row.failedCount} failed · ${formatMoneyWithCurrency(row.deliveryProfitPesewas)}`,
-              }))}
-            />
-          </section>
-        </>
+  return (
+    <>
+      <section aria-label="Totals" className="grid grid-cols-2 gap-3 @4xl:grid-cols-4">
+        <FigureCard label="Revenue" value={money(totals.revenuePesewas)} change={previous.revenueChangePct} against={against} />
+        <FigureCard label="Gross profit" value={money(totals.netProfitPesewas)} change={previous.netProfitChangePct} against={against}
+          tone={totals.netProfitPesewas < 0 ? 'danger' : undefined} />
+        <FigureCard label="Sales" value={totals.numSales.toLocaleString('en-GB')} change={previous.numSalesChangePct} against={against} />
+        <FigureCard label="Average sale" value={money(average)} change={changePct(average, averageBefore)} against={against} />
+      </section>
+      {data.toDate >= localToday() && (
+        <p className="-mt-2 text-sm text-text-secondary">Today isn’t over yet, so its figures are still growing.</p>
       )}
-    </div>
-  );
-}
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: 'success' | 'warning' | 'danger' }) {
-  const color = tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : tone === 'danger' ? 'text-danger' : '';
-  return (
-    <Card className="gap-1 p-4">
-      <div className="eyebrow">{label}</div>
-      <div className={`font-mono tnum text-lg ${color}`}>{value}</div>
-    </Card>
-  );
-}
-
-function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <Card role="group" aria-label={title} className="min-h-[380px] gap-3 p-4">
-      <h3 className="text-sm font-semibold text-text-secondary">{title}</h3>
-      {children}
-    </Card>
-  );
-}
-
-function EmptyChart() {
-  return (
-    <div className="h-[280px] flex items-center justify-center text-text-tertiary text-sm">
-      No data in this period.
-    </div>
-  );
-}
-
-function BreakdownTable({ title, rows }: { title: string; rows: Array<{ label: string; value: string }> }) {
-  return (
-    <Card className="gap-0 overflow-hidden py-0">
-      <div className="px-4 py-3 border-b border-border-subtle">
-        <h3 className="text-sm font-semibold text-text-secondary">{title}</h3>
-      </div>
-      <div className="divide-y divide-border-subtle">
-        {rows.length > 0 ? rows.map((row) => (
-          <div key={row.label} className="px-4 py-3 flex items-center justify-between gap-4 text-sm">
-            <span className="text-text-secondary">{row.label}</span>
-            <span className="font-mono tnum text-text-primary">{row.value}</span>
-          </div>
-        )) : (
-          <div className="px-4 py-6 text-center text-text-tertiary text-sm">No data in this period.</div>
+      <ChartCard
+        title={`${label} by day`}
+        caption={days > 1 ? `Dashed line: ${dayRange(previous.fromDate, previous.toDate)}` : undefined}
+        actions={<Segmented label="Show" size="sm" value={measure} onChange={(m) => useChartsView.setState({ measure: m })}
+          options={[{ value: 'revenue', label: 'Revenue' }, { value: 'profit', label: 'Gross profit' }]} />}
+      >
+        {days > 1 && (
+          <ResponsiveContainer width="100%" height={280}>
+            <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
+              className={openDay ? '[&_.recharts-surface]:cursor-pointer' : undefined}
+              onClick={(state) => {
+                const i = state?.activeTooltipIndex;
+                const row = i == null ? undefined : rows[Number(i)];
+                if (row) openDay?.(row.date);
+              }}>
+              <CartesianGrid stroke={theme.grid} vertical={false} />
+              <XAxis dataKey="date" tickFormatter={dayMonth} minTickGap={28} tick={{ fill: theme.label, fontSize: 12 }} tickLine={false} axisLine={{ stroke: theme.axis }} />
+              <YAxis tickFormatter={moneyAxis} tick={{ fill: theme.label, fontSize: 12, fontFamily: theme.fontMono }} tickLine={false} axisLine={false} width={48} />
+              <Tooltip cursor={{ stroke: theme.axis }} content={({ active, payload }) => {
+                const row = payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                if (!active || !row) return null;
+                return (
+                  <TooltipBox theme={theme} title={weekdayDayMonth(row.date)} hint={openDay ? 'Click to see these sales' : undefined} lines={[
+                    [label, money(row.value)], ['Sales', String(row.numSales)], [weekdayDayMonth(row.beforeDate), money(row.before)],
+                  ]} />
+                );
+              }} />
+              <ReferenceLine y={0} stroke={theme.axis} />
+              <Line type="linear" dataKey="before" stroke={theme.label} strokeWidth={1.5} strokeDasharray="5 4" dot={false} activeDot={false} isAnimationActive={false} />
+              <Area type="linear" dataKey="value" stroke={color} strokeWidth={2} fill={color} fillOpacity={0.1} dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
         )}
-      </div>
-    </Card>
+        {best ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-secondary">
+            <span>
+              {days > 1 ? 'Best day: ' : ''}<strong className="text-text-primary">{weekdayDayMonth(best.date)}</strong>,{' '}
+              <span className="font-mono tnum">{money(best.value)}</span>
+            </span>
+            {openDay && (
+              <Button variant="secondary" onClick={() => openDay(best.date)}>
+                See these sales <ArrowRightIcon aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        ) : <EmptyChart>No sales in this period.</EmptyChart>}
+        {best && days > 1 && (
+          <details className="text-sm">
+            <summary className="w-fit cursor-pointer rounded py-1 text-text-secondary outline-none hover:text-text-primary focus-visible:ring-3 focus-visible:ring-accent/40">Every day as a list</summary>
+            <div className="mt-2 max-h-80 overflow-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Day</TableHead>
+                    <TableHead className="text-right">Revenue</TableHead>
+                    <TableHead className="text-right">Gross profit</TableHead>
+                    <TableHead className="text-right">Sales</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <TableRow key={row.date}>
+                      <TableCell>
+                        {openDay && row.numSales > 0
+                          ? <Button variant="link" className="min-h-8 px-0" onClick={() => openDay(row.date)}>{weekdayDayMonth(row.date)}</Button>
+                          : weekdayDayMonth(row.date)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono tnum">{money(row.revenuePesewas)}</TableCell>
+                      <TableCell className="text-right font-mono tnum">{money(row.netProfitPesewas)}</TableCell>
+                      <TableCell className="text-right font-mono tnum">{row.numSales}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </details>
+        )}
+      </ChartCard>
+
+      <Columns>
+        <ChartCard title="Busy hours" caption={days > 7 ? 'Average sales in each hour. Shaded with no number: less than one.' : 'Sales in each hour of the day'}>
+          <BusyHours hours={data.busyHours} dates={data.series.map((d) => d.date)} />
+        </ChartCard>
+        <ChartCard title="Best products by profit" caption={onDrill ? 'Choose one to see its sales' : undefined}>
+          <RankedBars label="Best products by profit" color={theme.series[1]!} rows={data.topProductsByProfit.map((p) => ({
+            key: p.productId, label: p.name, amount: p.grossProfitPesewas, value: money(p.grossProfitPesewas),
+            detail: `${money(p.revenuePesewas)} revenue`,
+            action: 'See its sales',
+            onSelect: onDrill && (() => onDrill({ kind: 'sales', from: data.fromDate, to: data.toDate, query: p.sku })),
+          }))} />
+        </ChartCard>
+        <ChartCard title="Categories by revenue">
+          <RankedBars label="Categories by revenue" color={theme.series[0]!} rows={[...data.categoryProfit]
+            .sort((a, b) => b.revenuePesewas - a.revenuePesewas)
+            .map((c) => ({
+              key: c.category, label: labelize(c.category), amount: c.revenuePesewas, value: money(c.revenuePesewas),
+              detail: `${money(c.grossProfitPesewas)} gross profit`,
+            }))} />
+        </ChartCard>
+        <ChartCard title="Best customers" caption={onDrill ? 'Choose one to see what they buy' : undefined}>
+          <RankedBars label="Best customers" color={theme.series[0]!} rows={data.customerValue.map((c) => ({
+            key: c.customerId, label: c.name, amount: c.revenuePesewas, value: money(c.revenuePesewas),
+            detail: count(c.numSales, 'sale'),
+            action: 'See what they buy',
+            onSelect: onDrill && (() => onDrill({ kind: 'customer', customerId: c.customerId })),
+          }))} />
+        </ChartCard>
+      </Columns>
+    </>
+  );
+}
+
+/** Only what needs a decision: stock that lasts longer isn't running out, and
+ *  something sold this week isn't slow. */
+const RUNNING_OUT_DAYS = 30;
+const SLOW_DAYS = 7;
+
+function StockCharts({ data, theme, onOpen }: {
+  data: ReportsGraphsResponse; theme: ChartTheme; onOpen: (row: { productId: string; name: string }) => void;
+}) {
+  const running = data.stockoutForecast.filter((r) => r.daysCover != null && r.daysCover <= RUNNING_OUT_DAYS);
+  const slow = data.slowStock.filter((r) => r.daysSinceLastSale == null || r.daysSinceLastSale >= SLOW_DAYS);
+  return (
+    <Columns>
+      <ChartCard title="Running out" caption="Lasts 30 days or less at the speed it sells now. Choose one for its stock history.">
+        <RankedBars label="Running out" color={theme.series[0]!} rows={running.map((r) => {
+          const days = r.daysCover!;
+          const urgent = days < 3;
+          return {
+            key: r.productId, label: r.name, amount: Math.max(0, days),
+            value: r.unitsOnHand <= 0 ? 'Out of stock' : days < 1 ? 'Under 1 day' : count(Math.floor(days), 'day'),
+            detail: `${urgent ? 'Order now · ' : days < 7 ? 'Order soon · ' : ''}${Math.max(0, r.unitsOnHand).toLocaleString('en-GB')} left, sells ${r.avgDailyUnitsSold.toFixed(1)} a day`,
+            color: urgent ? 'var(--color-danger)' : days < 7 ? 'var(--color-warning)' : undefined,
+            action: 'See its stock history', onSelect: () => onOpen(r),
+          };
+        })} />
+      </ChartCard>
+      <ChartCard title="Money sitting in slow stock"
+        caption={<>Not sold for a week or more, out of <span className="font-mono tnum">{money(data.totals.stockAtCostPesewas)}</span> of stock at cost</>}>
+        <RankedBars label="Money sitting in slow stock" color={theme.series[0]!} rows={slow.map((r) => ({
+          key: r.productId, label: r.name, amount: r.stockValuePesewas, value: money(r.stockValuePesewas),
+          detail: r.daysSinceLastSale == null ? 'Never sold' : `Last sold ${r.daysSinceLastSale === 0 ? 'today' : `${count(r.daysSinceLastSale, 'day')} ago`}`,
+          action: 'See its stock history', onSelect: () => onOpen(r),
+        }))} />
+      </ChartCard>
+    </Columns>
+  );
+}
+
+type OutKey = 'expensesPesewas' | 'drawingsPesewas';
+
+function MoneyCharts({ data, theme }: { data: ReportsGraphsResponse; theme: ChartTheme }) {
+  const { totals } = data;
+  const red = theme.series[3]!;
+  const blue = theme.series[4]!;
+  const [hidden, setHidden] = useState<ReadonlySet<OutKey>>(new Set());
+  const outSeries: Array<{ key: OutKey; label: string; color: string }> = [
+    { key: 'expensesPesewas', label: 'Expenses', color: red },
+    { key: 'drawingsPesewas', label: 'Drawings', color: blue },
+  ];
+  const totalOut = data.moneyOut.reduce((sum, r) => sum + r.amountPesewas, 0);
+  // A no-VAT shop charges no tax; its supplier prices would otherwise read as a
+  // tax credit it can't claim.
+  const hasTax = VAT_ENABLED && data.series.some((d) => d.taxPayablePesewas !== 0);
+  const hasDelivery = data.deliveryByDay.length > 0;
+  const axes = (
+    <>
+      <CartesianGrid stroke={theme.grid} vertical={false} />
+      <XAxis dataKey="date" tickFormatter={dayMonth} minTickGap={28} tick={{ fill: theme.label, fontSize: 12 }} tickLine={false} axisLine={{ stroke: theme.axis }} />
+      <YAxis tickFormatter={moneyAxis} tick={{ fill: theme.label, fontSize: 12, fontFamily: theme.fontMono }} tickLine={false} axisLine={false} width={48} />
+      <ReferenceLine y={0} stroke={theme.axis} />
+    </>
+  );
+  const margin = { top: 8, right: 12, bottom: 0, left: 0 };
+
+  return (
+    <>
+      <section aria-label="Totals" className="grid grid-cols-2 gap-3 @4xl:grid-cols-4">
+        <FigureCard label="Money out" value={money(totalOut)} />
+        <FigureCard label="Expenses" value={money(totals.expensesPesewas)} />
+        <FigureCard label="Drawings" value={money(totals.drawingsPesewas)} />
+        <FigureCard label="Customers owe now" value={money(totals.creditOutstandingPesewas)} />
+        {hasTax && (
+          <FigureCard label={totals.taxPayablePesewas < 0 ? 'Tax credit' : 'Tax to pay'} value={money(Math.abs(totals.taxPayablePesewas))} />
+        )}
+      </section>
+      <Columns>
+        <ChartCard title="Where the money went">
+          <RankedBars label="Where the money went" color={red} rows={[...data.moneyOut]
+            .sort((a, b) => b.amountPesewas - a.amountPesewas)
+            .map((r) => ({
+              key: r.kind, label: r.kind, amount: r.amountPesewas, value: money(r.amountPesewas),
+              detail: `${Math.round((r.amountPesewas / totalOut) * 100)}% of money out`,
+            }))} />
+        </ChartCard>
+        <ChartCard title="Expenses and drawings by day"
+          actions={<SeriesLegend items={outSeries} hidden={hidden} onToggle={(key) => setHidden((h) => {
+            const next = new Set(h);
+            if (!next.delete(key)) next.add(key);
+            return next;
+          })} />}>
+          {totals.expensesPesewas + totals.drawingsPesewas === 0 ? <EmptyChart /> : (
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={data.series} margin={margin} barGap={2}>
+                {axes}
+                <Tooltip cursor={{ fill: theme.grid, fillOpacity: 0.4 }} content={({ active, payload }) => {
+                  const row = payload?.[0]?.payload as ReportsGraphsResponse['series'][number] | undefined;
+                  if (!active || !row) return null;
+                  return <TooltipBox theme={theme} title={weekdayDayMonth(row.date)}
+                    lines={outSeries.filter((s) => !hidden.has(s.key)).map((s) => [s.label, money(row[s.key])])} />;
+                }} />
+                {outSeries.filter((s) => !hidden.has(s.key)).map((s) => (
+                  <Bar key={s.key} dataKey={s.key} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </ChartCard>
+        <ChartCard title="Expenses by type">
+          <RankedBars label="Expenses by type" color={red} rows={data.expensesByCategory.map((r) => ({
+            key: r.category, label: labelize(r.category), amount: r.amountPesewas, value: money(r.amountPesewas),
+          }))} />
+        </ChartCard>
+        <ChartCard title="Drawings by type">
+          <RankedBars label="Drawings by type" color={blue} rows={data.drawingsByCategory.map((r) => ({
+            key: r.category, label: labelize(r.category), amount: r.amountPesewas, value: money(r.amountPesewas),
+          }))} />
+        </ChartCard>
+        <ChartCard title="How long customers have owed" caption="As of now, whatever dates you choose">
+          <RankedBars label="How long customers have owed" color={theme.series[7]!} rows={data.creditAging.map((r) => ({
+            key: r.bucket, label: r.bucket, amount: r.amountPesewas, value: money(r.amountPesewas), detail: count(r.customerCount, 'customer'),
+          }))} />
+        </ChartCard>
+        {hasTax && (
+          <ChartCard title="Tax by day" caption="Below the line is a tax credit">
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={data.series} margin={margin}>
+                {axes}
+                <Tooltip cursor={{ fill: theme.grid, fillOpacity: 0.4 }} content={({ active, payload }) => {
+                  const row = payload?.[0]?.payload as ReportsGraphsResponse['series'][number] | undefined;
+                  if (!active || !row) return null;
+                  const tax = row.taxPayablePesewas;
+                  return <TooltipBox theme={theme} title={weekdayDayMonth(row.date)} lines={[[tax < 0 ? 'Tax credit' : 'Tax to pay', money(Math.abs(tax))]]} />;
+                }} />
+                <Bar dataKey="taxPayablePesewas" fill={theme.series[2]!} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+        )}
+        {hasDelivery && (
+          <ChartCard title="Delivery profit by day" caption="Fees charged, less what the deliveries cost">
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={data.deliveryByDay} margin={margin}>
+                {axes}
+                <Tooltip cursor={{ fill: theme.grid, fillOpacity: 0.4 }} content={({ active, payload }) => {
+                  const row = payload?.[0]?.payload as ReportsGraphsResponse['deliveryByDay'][number] | undefined;
+                  if (!active || !row) return null;
+                  return <TooltipBox theme={theme} title={weekdayDayMonth(row.date)} lines={[
+                    ['Fees', money(row.deliveryFeePesewas)], ['Costs', money(row.deliveryCostPesewas)], ['Profit', money(row.deliveryProfitPesewas)],
+                  ]} />;
+                }} />
+                <Bar dataKey="deliveryProfitPesewas" fill={theme.series[1]!} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartCard>
+        )}
+      </Columns>
+    </>
+  );
+}
+
+function StaffCharts({ data, theme }: { data: ReportsGraphsResponse; theme: ChartTheme }) {
+  return (
+    <Columns>
+      <ChartCard title="Cash differences when closing" caption="Short and over added together, for each worker">
+        <RankedBars label="Cash differences when closing" color={theme.series[7]!} rows={data.cashVarianceByWorker.map((w) => {
+          const net = w.netVariancePesewas;
+          return {
+            key: w.workerId, label: w.workerName, amount: w.totalAbsoluteVariancePesewas, value: money(w.totalAbsoluteVariancePesewas),
+            detail: `${count(w.closedShifts, 'shift')} closed · ${net === 0 ? 'evens out' : `${money(Math.abs(net))} ${net < 0 ? 'short' : 'over'} overall`}`,
+          };
+        })} />
+      </ChartCard>
+      {data.deliveryByDriver.length > 0 && (
+        <ChartCard title="Delivery profit by driver">
+          <RankedBars label="Delivery profit by driver" color={theme.series[1]!} rows={data.deliveryByDriver.map((d) => ({
+            key: d.driverId, label: d.driverName, amount: d.deliveryProfitPesewas, value: money(d.deliveryProfitPesewas),
+            detail: `${d.deliveredCount} delivered · ${d.failedCount} failed`,
+          }))} />
+        </ChartCard>
+      )}
+    </Columns>
+  );
+}
+
+/** Cards dealt left, right, left… into two stacks, so a short card never
+ *  leaves a hole beside a tall one. One stack on a narrow screen. */
+function Columns({ children }: { children: ReactNode }) {
+  const cards = Children.toArray(children);
+  if (cards.length === 1) return <>{cards}</>;
+  return (
+    <section className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-2">
+      {[0, 1].map((side) => (
+        <div key={side} className="flex min-w-0 flex-col gap-5">{cards.filter((_, i) => i % 2 === side)}</div>
+      ))}
+    </section>
+  );
+}
+
+function TooltipBox({ theme, title, lines, hint }: {
+  theme: ChartTheme; title: string; lines: Array<[string, string]>; hint?: string;
+}) {
+  return (
+    <div style={{ ...theme.tooltip, padding: '8px 12px' }}>
+      <div className="font-semibold">{title}</div>
+      {lines.map(([name, value]) => (
+        <div key={name} className="flex justify-between gap-4"><span>{name}</span><span className="font-mono tnum">{value}</span></div>
+      ))}
+      {hint && <div className="mt-1 text-text-secondary">{hint}</div>}
+    </div>
   );
 }

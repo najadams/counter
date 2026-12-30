@@ -17,6 +17,8 @@ export interface ReceiptConfig {
   footerText: string;
   counterPrinterInterface: string | null;
   doorPrinterInterface: string | null;
+  /** Print every sale's receipt by itself. Off: staff press Print receipt. */
+  autoPrint: boolean;
   paperWidthMm: ReceiptPaperWidth;
   sideMarginMm: number;
   density: ReceiptDensity;
@@ -36,6 +38,7 @@ export const DEFAULT_RECEIPT_CONFIG: Omit<ReceiptConfig, 'shopName' | 'shopSubti
   footerText: 'Thank you. Come again.',
   counterPrinterInterface: null,
   doorPrinterInterface: null,
+  autoPrint: true,
   paperWidthMm: 80,
   sideMarginMm: 2,
   density: 'normal',
@@ -76,6 +79,7 @@ export function getReceiptConfig(db: DB): ReceiptConfig {
       : DEFAULT_RECEIPT_CONFIG.footerText,
     counterPrinterInterface: normalizeOptional(stored.counterPrinterInterface) ?? DEFAULT_RECEIPT_CONFIG.counterPrinterInterface,
     doorPrinterInterface: normalizeOptional(stored.doorPrinterInterface) ?? DEFAULT_RECEIPT_CONFIG.doorPrinterInterface,
+    autoPrint: stored.autoPrint !== false,
     paperWidthMm: stored.paperWidthMm === 58 || stored.paperWidthMm === 80
       ? stored.paperWidthMm
       : DEFAULT_RECEIPT_CONFIG.paperWidthMm,
@@ -98,6 +102,8 @@ export interface ReceiptConfigInput {
   footerText: string;
   counterPrinterInterface: string | null;
   doorPrinterInterface: string | null;
+  /** Print every sale's receipt by itself. Off: staff press Print receipt. */
+  autoPrint: boolean;
   paperWidthMm: ReceiptPaperWidth;
   sideMarginMm: number;
   density: ReceiptDensity;
@@ -141,6 +147,7 @@ export function setReceiptConfig(db: DB, input: ReceiptConfigInput): ReceiptConf
     footerText,
     counterPrinterInterface,
     doorPrinterInterface,
+    autoPrint: input.autoPrint !== false,
     paperWidthMm: input.paperWidthMm,
     sideMarginMm,
     density: input.density,

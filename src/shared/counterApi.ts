@@ -614,6 +614,12 @@ export function createCounterApi(invoke: Invoke) {
     receiptSetupUsbPrinter: () =>
       invoke<ipc.ReceiptSetupUsbPrinterResponse>(ipc.IPC_CHANNELS_RECEIPT.RECEIPT_SETUP_USB_PRINTER, {}),
 
+    // --- Shift settings (closing forgotten shifts by themselves) ---
+    shiftSettingsGet: () =>
+      invoke<ipc.ShiftSettingsResponse>(ipc.IPC_CHANNELS_SHIFT_SETTINGS.SHIFT_SETTINGS_GET, {}),
+    shiftSettingsSet: (req: ipc.ShiftSettingsSetRequest) =>
+      invoke<ipc.ShiftSettingsResponse>(ipc.IPC_CHANNELS_SHIFT_SETTINGS.SHIFT_SETTINGS_SET, req),
+
     // --- Payment settings (does the shop use a bank?) ---
     paymentSettingsGet: () =>
       invoke<ipc.PaymentSettingsResponse>(ipc.IPC_CHANNELS_PAYMENT_SETTINGS.PAYMENT_SETTINGS_GET, {}),

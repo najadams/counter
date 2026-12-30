@@ -1,6 +1,6 @@
 // SettingsScreen: six tabs, each with a small switch for its pages.
 //
-//   Shop           Shop type · Payments · Look & printers
+//   Shop           Shop type · Payments · Shifts · Look & printers
 //   Workers
 //   Products       Products · Bulk prices (pricing tiers)
 //   Suppliers      Suppliers · Supplier payments · Reorder
@@ -16,6 +16,7 @@ import { PricingTiersTab } from './settings/PricingTiersTab';
 import { SuppliersTab } from './settings/SuppliersTab';
 import { SupplierPaymentsTab } from './settings/SupplierPaymentsTab';
 import { PaymentsTab } from './settings/PaymentsTab';
+import { ShiftsTab } from './settings/ShiftsTab';
 import { AuditLogTab } from './settings/AuditLogTab';
 import { BreakageReviewTab } from './settings/BreakageReviewTab';
 import { ReprintQueueTab } from './settings/ReprintQueueTab';
@@ -32,11 +33,11 @@ import { Button } from '../components/ui/button';
 import { NavTab } from '../components/ui/nav-tab';
 import { Segmented } from '../components/ui/segmented';
 
-export type SettingsPage = 'workers' | 'shop' | 'products' | 'tiers' | 'suppliers' | 'supplier-pay' | 'payments' | 'audit' | 'breakage' | 'reprints' | 'exceptions' | 'reorder' | 'appearance' | 'backups' | 'transfer' | 'sync' | 'phone' | 'about';
+export type SettingsPage = 'workers' | 'shop' | 'products' | 'tiers' | 'suppliers' | 'supplier-pay' | 'payments' | 'shifts' | 'audit' | 'breakage' | 'reprints' | 'exceptions' | 'reorder' | 'appearance' | 'backups' | 'transfer' | 'sync' | 'phone' | 'about';
 
 const GROUPS: Array<{ label: string; pages: Array<{ value: SettingsPage; label: string }> }> = [
   { label: 'Shop', pages: [
-    { value: 'shop', label: 'Shop type' }, { value: 'payments', label: 'Payments' }, { value: 'appearance', label: 'Look & printers' },
+    { value: 'shop', label: 'Shop type' }, { value: 'payments', label: 'Payments' }, { value: 'shifts', label: 'Shifts' }, { value: 'appearance', label: 'Look & printers' },
   ] },
   { label: 'Workers', pages: [{ value: 'workers', label: 'Workers' }] },
   { label: 'Products', pages: [{ value: 'products', label: 'Products' }, { value: 'tiers', label: 'Bulk prices' }] },
@@ -118,6 +119,7 @@ export default function SettingsScreen({ onExit, initialPage = 'workers' }: { on
           {tab === 'suppliers' && <SuppliersTab />}
           {tab === 'supplier-pay' && <SupplierPaymentsTab />}
           {tab === 'payments' && <PaymentsTab />}
+          {tab === 'shifts' && <ShiftsTab />}
           {tab === 'audit' && <AuditLogTab />}
           {tab === 'breakage' && <BreakageReviewTab />}
           {tab === 'reprints' && <ReprintQueueTab />}

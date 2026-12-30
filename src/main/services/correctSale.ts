@@ -32,10 +32,10 @@
 import type { Database as DB } from 'better-sqlite3';
 import { logAudit } from '../db/audit.js';
 import { assertNotSealed } from './periods.js';
-import { getPrinter, type Station } from '../printer/printer.js';
+import { type Station } from '../printer/printer.js';
 import { loadSaleOutflows, voidSaleCore } from './voids.js';
 import {
-  completeSaleCore, flagReceiptFailed,
+  completeSaleCore, autoPrintReceipt,
   type CompleteSaleLine, type SalePaymentInput, type SaleChannel,
 } from './sales.js';
 import type { SaleReceipt } from '../printer/receipt.js';
@@ -85,6 +85,8 @@ export interface CorrectSaleResult {
   changePesewas: number | null;
   printerFailed: boolean;
   printerError?: string;
+  /** Automatic printing is off, so nothing was sent to the printer. */
+  printSkipped: boolean;
   receipt: SaleReceipt;
   station: Station;
 }
@@ -489,18 +491,9 @@ async function replaceSale(db: DB, args: {
 
   // --- print the replacement receipt (after commit) --------------------------
   const station = core.station;
-  let printerFailed = false;
-  let printerError: string | undefined;
-  try {
-    const result = await getPrinter(station).print(core.receipt);
-    if (!result.ok) { printerFailed = true; printerError = `${result.reason}: ${result.message}`; }
-  } catch (err) {
-    printerFailed = true;
-    printerError = err instanceof Error ? err.message : String(err);
-  }
-  if (printerFailed) {
-    flagReceiptFailed(db, core.saleId, station, printerError, args.workerId, args.deviceId);
-  }
+  const printed = await autoPrintReceipt(db, {
+    saleId: core.saleId, receipt: core.receipt, station, workerId: args.workerId, deviceId: args.deviceId,
+  });
 
   return {
     originalSaleId: orig.id,
@@ -508,8 +501,7 @@ async function replaceSale(db: DB, args: {
     totalPesewas: core.totalPesewas,
     deltaPesewas: core.totalPesewas - orig.totalPesewas,
     changePesewas: core.changePesewas,
-    printerFailed,
-    printerError,
+    ...printed,
     receipt: core.receipt,
     station,
   };

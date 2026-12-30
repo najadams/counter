@@ -149,7 +149,7 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle="whatsapp orders" onBack={onExit} />
+      <AppHeader subtitle="WhatsApp orders" onBack={onExit} />
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-text-secondary uppercase tracking-wider text-xs">

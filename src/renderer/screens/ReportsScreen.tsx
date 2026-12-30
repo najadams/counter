@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AppHeader } from '../components/AppHeader';
 import { OverviewTab } from './reports/OverviewTab';
 import { SalesTab } from './reports/SalesTab';
-import { GraphsTab } from './reports/GraphsTab';
+import { GraphsTab, type ChartDrill } from './reports/GraphsTab';
 import { MarginTab } from './reports/MarginTab';
 import { InventoryTab } from './reports/InventoryTab';
 import { DrawingsTab } from './reports/DrawingsTab';
@@ -29,7 +29,6 @@ import { FeedbackBanner } from '../components/FeedbackBanner';
 import { useSession } from '../store/session';
 import { useReportAccess } from '../store/reportAccess';
 import { Button } from '../components/ui/button';
-import { Badge } from '../components/ui/badge';
 import { NavTab } from '../components/ui/nav-tab';
 import { Input } from '../components/ui/input';
 import { Segmented } from '../components/ui/segmented';
@@ -74,14 +73,18 @@ interface Props {
   onOpenStocktake?: () => void;
   onOpenSupplierPayments?: () => void;
   onOpenReorder?: () => void;
+  /** A chart was clicked: go to the sales or the customer behind it. */
+  onDrill?: (to: ChartDrill) => void;
+  /** Open on Charts: coming back from what a chart opened. */
+  startOnCharts?: boolean;
 }
 
 export default function ReportsScreen({
   onExit, onOpenCustomers, onOpenSummary, onOpenStocktake,
-  onOpenSupplierPayments, onOpenReorder,
+  onOpenSupplierPayments, onOpenReorder, onDrill, startOnCharts = false,
 }: Props) {
   const [tab, setTabState] = useState<Tab>('overview');
-  const [view, setView] = useState<View>('summary');
+  const [view, setView] = useState<View>(startOnCharts ? 'charts' : 'summary');
   const workerRole = useSession((state) => state.workerRole);
   const isOwner = workerRole === 'OWNER' || workerRole === 'FOUNDER';
   const accessToken = useReportAccess((state) => state.accessToken);
@@ -137,7 +140,7 @@ export default function ReportsScreen({
           onOpenReorder={onOpenReorder}
         />
       )}
-      {view === 'charts' && <GraphsTab reportAccessToken={t} />}
+      {view === 'charts' && <GraphsTab reportAccessToken={t} onDrill={onDrill} />}
       {view === 'sales' && <SalesTab reportAccessToken={t} />}
       {view === 'customers' && <CustomerIntelligenceTab reportAccessToken={t} />}
       {view === 'prices' && <PriceIntelligenceTab reportAccessToken={t} />}
@@ -210,7 +213,7 @@ export default function ReportsScreen({
 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
-      <AppHeader subtitle={`reports — ${TAB_LABELS[tab].toLowerCase()}`} onBack={onExit} />
+      <AppHeader subtitle="Reports" onBack={onExit} />
       <main className="@container flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 flex flex-col gap-5">
         {!accessToken ? (
           <form onSubmit={(event) => void unlockReports(event)} className="panel max-w-xl p-6 sm:p-8 flex flex-col gap-5">
@@ -230,21 +233,20 @@ export default function ReportsScreen({
             </div>
           </form>
         ) : <>
-        <div className="panel px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Badge tone="success">Reports unlocked</Badge>
-            <span className="text-xs text-text-secondary">
-              {remainingMs <= 60_000 ? `Locks in ${Math.max(1, Math.ceil(remainingMs / 1000))}s` : 'Locks after 5 minutes of inactivity'}
-            </span>
-          </div>
-          <Button variant="secondary" onClick={() => void lockReports('MANUAL')}>Lock now</Button>
-        </div>
         <div className="panel p-3 flex flex-col gap-3">
-          <nav aria-label="Reports" className="flex overflow-x-auto">
-            {(Object.keys(TAB_LABELS) as Tab[]).map((key) => (
-              <TabBtn key={key} active={tab === key} onClick={() => setTab(key)}>{TAB_LABELS[key]}</TabBtn>
-            ))}
-          </nav>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <nav aria-label="Reports" className="flex min-w-0 overflow-x-auto overflow-y-hidden">
+              {(Object.keys(TAB_LABELS) as Tab[]).map((key) => (
+                <TabBtn key={key} active={tab === key} onClick={() => setTab(key)}>{TAB_LABELS[key]}</TabBtn>
+              ))}
+            </nav>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-text-secondary">
+                {remainingMs <= 60_000 ? `Locks in ${Math.max(1, Math.ceil(remainingMs / 1000))}s` : 'Locks after 5 minutes of inactivity'}
+              </span>
+              <Button variant="secondary" className="min-h-10" onClick={() => void lockReports('MANUAL')}>Lock now</Button>
+            </div>
+          </div>
           {views.length > 1 && (
             <div className="overflow-x-auto">
               <Segmented label={`${TAB_LABELS[tab]} views`} value={view} onChange={setView} options={views} />

@@ -124,6 +124,10 @@
 #root > * {
   animation: screen-in var(--duration-base) var(--ease-standard);
 }
+/* Inside the app frame only the screen fades in; the sidebar stays still. */
+.app-screen > * {
+  animation: screen-in var(--duration-base) var(--ease-standard);
+}
 
 @keyframes cart-line-in {
   from { opacity: 0; translate: 0 -6px; background-color: rgb(var(--c-accent) / 0.16); }
