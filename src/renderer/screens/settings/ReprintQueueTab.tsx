@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { formatDateTime } from '../../lib/dates';
 
 interface Reprint {
   id: string; saleId: string; reason: string;
@@ -60,7 +61,7 @@ export function ReprintQueueTab() {
   if (!isQueueRole) {
     return (
       <div className="bg-bg-elevated border border-border-subtle p-6 rounded text-text-tertiary">
-        Reprint queue is restricted to SUPERVISOR, OWNER, and FOUNDER roles.
+        Reprint queue is for supervisors, owners and founders only.
       </div>
     );
   }
@@ -104,7 +105,7 @@ export function ReprintQueueTab() {
               <TableRow key={r.id}>
                 <TableCell className="px-3 py-2 font-mono text-xs">
                   {r.saleId.slice(-8)}
-                  <div className="text-text-tertiary">{new Date(r.saleCreatedAt).toLocaleString()}</div>
+                  <div className="text-text-tertiary">{formatDateTime(r.saleCreatedAt)}</div>
                 </TableCell>
                 <TableCell className="px-3 py-2">{r.saleWorkerName}</TableCell>
                 <TableCell className="px-3 py-2 text-right tabular-nums">{formatMoneyWithCurrency(r.saleTotalPesewas)}</TableCell>

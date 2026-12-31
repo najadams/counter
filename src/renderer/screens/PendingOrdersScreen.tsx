@@ -17,6 +17,8 @@ import { FeedbackBanner } from '../components/FeedbackBanner';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatTime } from '../lib/dates';
+import { channelLabel } from '../lib/labels';
 
 export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () => void; onAccept: () => void }) {
   const loadLines = useCart((s) => s.loadLines);
@@ -150,15 +152,14 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="WhatsApp orders" onBack={onExit} />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-4">
         <div className="flex items-baseline justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">
+          <h2 className="text-base font-semibold text-text-primary">
             Awaiting a decision {orders.length > 0 && `(${orders.length})`}
           </h2>
-          <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
         </div>
 
-        {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+        {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
         {error && !selectedId && <FeedbackBanner>{error}</FeedbackBanner>}
 
         <div className="panel overflow-y-auto" style={{ maxHeight: '55vh' }}>
@@ -177,11 +178,11 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
               {orders.map((o) => (
                 <TableRow key={o.id}>
                   <TableCell className="px-4 py-3 font-mono tnum">
-                    {new Date(o.receivedAt).toLocaleTimeString()}
+                    {formatTime(o.receivedAt)}
                     <span className="text-text-tertiary ml-2">#{o.id.slice(-6)}</span>
                   </TableCell>
                   <TableCell className="px-4 py-3">{o.customerName ?? o.customerPhone}</TableCell>
-                  <TableCell className="px-4 py-3">{o.channel}</TableCell>
+                  <TableCell className="px-4 py-3">{channelLabel(o.channel)}</TableCell>
                   <TableCell className="px-4 py-3 text-right font-mono tnum">{o.lineCount}</TableCell>
                   <TableCell className="px-4 py-3 text-right font-mono tnum">{formatMoney(o.totalPesewas)}</TableCell>
                   <TableCell className="px-4 py-3 text-right">
@@ -200,7 +201,7 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
 
         <div className="panel overflow-y-auto" style={{ maxHeight: '35vh' }}>
           <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-            <h3 className="text-text-secondary uppercase tracking-wider text-xs">Delivery operations</h3>
+            <h3 className="text-base font-semibold text-text-primary">Delivery operations</h3>
             <span className="text-text-tertiary text-xs">{deliveryOrders.length}</span>
           </div>
           <Table>
@@ -248,7 +249,7 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
         {detail && !rejecting && (
           <div className="panel p-6 flex flex-col gap-4">
             <div className="flex items-baseline justify-between">
-              <h3 className="text-text-secondary uppercase tracking-wider text-xs">
+              <h3 className="text-base font-semibold text-text-primary">
                 Order #{detail.id.slice(-8)}
               </h3>
               <span className="text-text-tertiary text-xs">via WhatsApp agent</span>
@@ -257,7 +258,7 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
               {detail.customerName ?? 'Unnamed customer'} · {detail.customerPhone} · {detail.channel}
             </div>
 
-            <div className="border border-border divide-y divide-border">
+            <div className="rounded-lg border border-border divide-y divide-border">
               {detail.lines.map((l, i) => (
                 <div key={i} className="flex items-center justify-between px-4 py-2 text-sm">
                   <span>{l.quantity} × {l.productName} {l.unitId && <span className="text-text-tertiary">({l.unitName})</span>}</span>
@@ -267,7 +268,7 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
             </div>
 
             <div className="flex items-center justify-between text-base">
-              <span className="text-text-secondary uppercase tracking-wider text-xs">Total</span>
+              <span className="text-text-secondary text-sm">Total</span>
               <span className="font-mono tnum font-semibold">{formatMoneyWithCurrency(detail.totalPesewas)}</span>
             </div>
 
@@ -293,10 +294,10 @@ export default function PendingOrdersScreen({ onExit, onAccept }: { onExit: () =
 
         {detail && rejecting && (
           <div className="panel p-6 flex flex-col gap-4">
-            <h3 className="text-text-secondary uppercase tracking-wider text-xs">
+            <h3 className="text-base font-semibold text-text-primary">
               Decline order #{detail.id.slice(-8)}
             </h3>
-            <label className="text-text-secondary text-xs uppercase tracking-wider">Reason (required)</label>
+            <label className="text-text-secondary text-sm">Reason (required)</label>
             <Input className="h-12 px-4"
               autoFocus value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. out of stock, closing early, can't deliver to that area" />

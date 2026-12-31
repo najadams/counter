@@ -21,7 +21,7 @@ export function FeedbackBanner({
   return (
     <div
       role={tone === 'error' ? 'alert' : 'status'}
-      className={`border px-4 py-3 text-sm leading-relaxed ${TONE_CLASSES[tone]} ${className}`}
+      className={`rounded-xl border px-4 py-3 text-sm leading-relaxed ${TONE_CLASSES[tone]} ${className}`}
     >
       {children}
     </div>

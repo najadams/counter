@@ -19,6 +19,8 @@ import { DebtFollowUpForm } from '../components/DebtFollowUpForm';
 import { DebtReminderDialog } from '../components/DebtReminderDialog';
 import { NativeSelect } from '../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDate, formatDateTime } from '../lib/dates';
+import { codeLabel, paymentLabel } from '../lib/labels';
 
 interface Overview {
   id: string; displayName: string; phone: string; customerType: string;
@@ -145,12 +147,12 @@ export default function CustomerDetailScreen({
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="Customer" onBack={onExit} backLabel={backLabel} />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-6 flex flex-col gap-5">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
         <div className="flex items-baseline justify-between">
           <div>
             <div className="text-2xl font-semibold">{overview.displayName}</div>
             <div className="text-text-tertiary text-sm font-mono tnum">
-              {overview.phone} · {overview.customerType}{overview.cashOnly ? ' · cash-only' : ''}
+              {overview.phone} · {codeLabel(overview.customerType)}{overview.cashOnly ? ' · cash-only' : ''}
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
@@ -168,9 +170,6 @@ export default function CustomerDetailScreen({
             </Button>
             <Button onClick={() => setShowReturn(true)}>
               Record return
-            </Button>
-            <Button onClick={onExit}>
-              Back <span className="kbd">F9</span>
             </Button>
           </div>
         </div>
@@ -193,14 +192,14 @@ export default function CustomerDetailScreen({
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div className="panel p-4">
-            <div className="text-text-secondary uppercase tracking-wider text-xs">Owed to us</div>
+            <div className="text-text-secondary text-sm">Owed to us</div>
             <div className="font-mono tnum text-3xl text-accent mt-1">{formatMoneyWithCurrency(overview.trueBalancePesewas)}</div>
             <div className="text-text-tertiary text-xs mt-1">
               {overview.ageOfOldestUnpaidDays === null ? 'no open sales' : `oldest ${overview.ageOfOldestUnpaidDays} days old`}
             </div>
           </div>
           <div className="panel p-4">
-            <div className="text-text-secondary uppercase tracking-wider text-xs">Credit limit</div>
+            <div className="text-text-secondary text-sm">Credit limit</div>
             <div className="font-mono tnum text-3xl mt-1">
               {overview.creditLimitPesewas > 0 ? formatMoneyWithCurrency(overview.creditLimitPesewas) : '—'}
             </div>
@@ -214,7 +213,7 @@ export default function CustomerDetailScreen({
             )}
           </div>
           <div className="panel p-4">
-            <div className="text-text-secondary uppercase tracking-wider text-xs">Aging</div>
+            <div className="text-base font-semibold text-text-primary">Aging</div>
             <ul className="text-sm font-mono tnum mt-1 space-y-1">
               <li className="flex justify-between"><span className="text-text-secondary">0–30</span><span>{formatMoney(overview.agingBuckets.bucket0_30)}</span></li>
               <li className="flex justify-between"><span className="text-warning">31–60</span><span>{formatMoney(overview.agingBuckets.bucket31_60)}</span></li>
@@ -257,7 +256,7 @@ export default function CustomerDetailScreen({
                     title="View receipt"
                   >
                     <TableCell className="px-4 py-2 font-mono tnum">
-                      {new Date(s.createdAt).toLocaleString()}
+                      {formatDateTime(s.createdAt)}
                       <span className="text-text-tertiary ml-2">#{s.saleId.slice(-6)}</span>
                       {loadingReceiptId === s.saleId && <span className="text-text-tertiary ml-2 text-xs">loading…</span>}
                     </TableCell>
@@ -282,7 +281,7 @@ export default function CustomerDetailScreen({
         {tab === 'history' && (
           <div className="grid grid-cols-2 gap-4">
             <div className="panel">
-              <div className="px-4 py-3 text-text-secondary uppercase tracking-wider text-xs border-b border-border">Recent sales</div>
+              <div className="text-base font-semibold text-text-primary px-4 py-3 border-b border-border">Recent sales</div>
               <ul className="divide-y divide-border text-sm">
                 {overview.recentSales.map((s) => (
                   <li
@@ -292,7 +291,7 @@ export default function CustomerDetailScreen({
                     title={s.voided ? 'Voided sale' : 'View receipt'}
                   >
                     <span className="font-mono tnum text-xs text-text-tertiary">
-                      {new Date(s.createdAt).toLocaleDateString()}
+                      {formatDate(s.createdAt)}
                       <span className="ml-2">#{s.id.slice(-6)}</span>
                       {loadingReceiptId === s.id && <span className="ml-2">loading…</span>}
                     </span>
@@ -303,12 +302,12 @@ export default function CustomerDetailScreen({
               </ul>
             </div>
             <div className="panel">
-              <div className="px-4 py-3 text-text-secondary uppercase tracking-wider text-xs border-b border-border">Recent payments</div>
+              <div className="text-base font-semibold text-text-primary px-4 py-3 border-b border-border">Recent payments</div>
               <ul className="divide-y divide-border text-sm">
                 {overview.recentPayments.map((p) => (
                   <li key={p.id} className="px-4 py-2 flex justify-between">
                     <span className="font-mono tnum text-xs text-text-tertiary">
-                      {new Date(p.receivedAt).toLocaleDateString()} · {p.paymentMethod}
+                      {formatDate(p.receivedAt)} · {paymentLabel(p.paymentMethod)}
                       {p.paymentReference ? ` · ${p.paymentReference}` : ''}
                     </span>
                     <span className="font-mono tnum text-success">{formatMoney(p.amountPesewas)}</span>
@@ -326,7 +325,7 @@ export default function CustomerDetailScreen({
           <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-4">
             <div className="panel">
               <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-                <div className="text-text-secondary uppercase tracking-wider text-xs">Recovery ledger</div>
+                <div className="text-base font-semibold text-text-primary">Recovery ledger</div>
                 <div className="text-text-tertiary text-xs">
                   {debt.oldestOverdueDays == null ? 'nothing overdue' : `oldest overdue ${debt.oldestOverdueDays}d`}
                 </div>
@@ -348,7 +347,7 @@ export default function CustomerDetailScreen({
                           #{s.saleId.slice(-6)}
                         </Button>
                         <div className="text-text-tertiary text-xs">
-                          {new Date(s.createdAt).toLocaleDateString()} · credit {formatMoney(s.creditPesewas)} · open {formatMoney(s.outstandingPesewas)}
+                          {formatDate(s.createdAt)} · credit {formatMoney(s.creditPesewas)} · open {formatMoney(s.outstandingPesewas)}
                         </div>
                       </TableCell>
                       <TableCell className="px-4 py-3 text-right font-mono tnum">
@@ -362,7 +361,7 @@ export default function CustomerDetailScreen({
                           value={s.debtStatus}
                           onChange={(e) => void setDebtStatus(s.saleId, e.target.value as DebtStatus)}>
                           {(['CURRENT', 'OVERDUE', 'PROMISED', 'RECOVERABLE', 'DOUBTFUL', 'DEAD'] as DebtStatus[]).map((st) => (
-                            <option key={st} value={st}>{st}</option>
+                            <option key={st} value={st}>{codeLabel(st)}</option>
                           ))}
                         </NativeSelect>
                         {s.openPromise && (
@@ -373,7 +372,7 @@ export default function CustomerDetailScreen({
                       </TableCell>
                       <TableCell className="px-4 py-3 text-xs">
                         <div>{s.nextFollowUpAt ?? '—'}</div>
-                        {s.lastFollowUpAt && <div className="text-text-tertiary">last {new Date(s.lastFollowUpAt).toLocaleDateString()}</div>}
+                        {s.lastFollowUpAt && <div className="text-text-tertiary">last {formatDate(s.lastFollowUpAt)}</div>}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -403,19 +402,19 @@ export default function CustomerDetailScreen({
               />
 
               <div className="panel">
-                <div className="px-4 py-3 text-text-secondary uppercase tracking-wider text-xs border-b border-border">Promises</div>
+                <div className="text-base font-semibold text-text-primary px-4 py-3 border-b border-border">Promises</div>
                 <ul className="divide-y divide-border text-sm">
                   {debt.promises.map((p) => (
                     <li key={p.id} className="px-4 py-3">
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <div className="font-mono tnum">{formatMoney(p.promisedAmountPesewas)} by {p.promiseDueDate}</div>
-                          <div className="text-text-tertiary text-xs">{p.status}{p.saleId ? ` · #${p.saleId.slice(-6)}` : ''}</div>
+                          <div className="text-text-tertiary text-xs">{codeLabel(p.status)}{p.saleId ? ` · #${p.saleId.slice(-6)}` : ''}</div>
                         </div>
                         <NativeSelect className="text-xs h-8 px-2"
                           value={p.status}
                           onChange={(e) => void updatePromise(p.id, e.target.value as 'OPEN' | 'KEPT' | 'BROKEN' | 'CANCELLED')}>
-                          {(['OPEN', 'KEPT', 'BROKEN', 'CANCELLED'] as const).map((st) => <option key={st} value={st}>{st}</option>)}
+                          {(['OPEN', 'KEPT', 'BROKEN', 'CANCELLED'] as const).map((st) => <option key={st} value={st}>{codeLabel(st)}</option>)}
                         </NativeSelect>
                       </div>
                       {p.notes && <div className="text-text-tertiary text-xs mt-1">{p.notes}</div>}
@@ -426,13 +425,13 @@ export default function CustomerDetailScreen({
               </div>
 
               <div className="panel">
-                <div className="px-4 py-3 text-text-secondary uppercase tracking-wider text-xs border-b border-border">Recent follow-ups</div>
+                <div className="text-base font-semibold text-text-primary px-4 py-3 border-b border-border">Recent follow-ups</div>
                 <ul className="divide-y divide-border text-sm">
                   {debt.recentFollowUps.map((f) => (
                     <li key={f.id} className="px-4 py-3">
                       <div className="flex justify-between gap-3">
                         <span>{f.contactMethod} · {f.outcome}</span>
-                        <span className="text-text-tertiary text-xs">{new Date(f.createdAt).toLocaleDateString()}</span>
+                        <span className="text-text-tertiary text-xs">{formatDate(f.createdAt)}</span>
                       </div>
                       <div className="text-text-tertiary text-xs">
                         {f.workerName}{f.saleId ? ` · #${f.saleId.slice(-6)}` : ''}{f.nextFollowUpAt ? ` · next ${f.nextFollowUpAt}` : ''}

@@ -130,6 +130,26 @@ for the GPU on a modest PC). `tests/motion.test.tsx` holds these.
   of hints under the search. Buttons still show their own key chips
   (F4 Cash, F2 Complete) where the key does what the button does.
 
+### Inside a screen
+
+- The top bar already names the screen and the sidebar shows F9, so a screen
+  doesn't repeat either. Start with the work.
+- Page width is `max-w-7xl px-gutter py-6`; a single form (Receive stock 5xl,
+  Damaged stock and Staff use 4xl) is narrower.
+- No all-caps text. A section heading is `text-base font-semibold`, a field or
+  figure label `text-sm text-text-secondary`, a table heading comes from
+  `TableHead`. Only printed pages (PIN cards, handbook, statement) keep capitals.
+- Status is a `Badge` with a capital first letter, not coloured text. Row
+  actions are `size="sm"` buttons: ghost for the quiet ones.
+- Boxes with a border are rounded; messages use `FeedbackBanner`.
+- Never show a stored code. `lib/labels.ts` has `roleLabel`, `channelLabel`,
+  `paymentLabel` and `codeLabel` (SALE_COMPLETED → "Sale completed"). A
+  `<select>` still sends the code: always give `<option>` its `value`.
+- Dates come from `lib/dates.ts` ("30 Dec 2026, 14:05") or `lib/chartDates.ts`
+  ("5 Dec"), never `toLocaleString()`, which follows the PC's locale.
+- In Counter Friendly, standard buttons and fields are 48px and row buttons
+  44px; `size="lg"` and up stay 56px.
+
 ## Icons
 
 Lucide (`lucide-react`), `currentColor`, always beside a word or with an

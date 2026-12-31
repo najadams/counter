@@ -61,7 +61,7 @@ export function ShopTab() {
       {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
       <section>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">What the shop sells</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-3">What the shop sells</h2>
         <div className="grid grid-cols-2 @4xl:grid-cols-3 gap-3" role="radiogroup" aria-label="What the shop sells">
           {BUSINESS_PROFILES.map((p) => {
             const def = BUSINESS_PROFILE_DEFS[p];
@@ -92,7 +92,7 @@ export function ShopTab() {
       </section>
 
       <section>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">Prices</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-3">Prices</h2>
         <label className="flex items-start gap-3 text-sm">
           <Checkbox
             checked={priceListsInUse}
@@ -111,7 +111,7 @@ export function ShopTab() {
       </section>
 
       <section>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">Empties</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-3">Empties</h2>
         <label className="flex items-start gap-3 text-sm">
           <Checkbox
             checked={emptiesInUse}
@@ -129,7 +129,7 @@ export function ShopTab() {
       </section>
 
       <section>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">Product categories</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-3">Product categories</h2>
         <div className="panel overflow-hidden">
           <Table>
             <TableHeader>

@@ -58,7 +58,7 @@ describe('setting a price on the sale screen', () => {
 
     expect(useCart.getState().lines[0]).toMatchObject({ unitPricePesewas: 650, priceSet: true, basePricePesewas: 800 });
     expect(useCart.getState().totalPesewas()).toBe(1300);
-    expect(screen.getByText('price changed')).toBeInTheDocument();
+    expect(screen.getByText('Price changed')).toBeInTheDocument();
   });
 
   it('Esc in the price box cancels the typing and keeps the cart', async () => {

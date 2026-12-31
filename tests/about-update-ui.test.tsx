@@ -75,7 +75,7 @@ describe('automatic updates in Settings → About', () => {
     sessionRole.role = 'CASHIER';
     counterMock.appAbout.mockResolvedValue({ success: true, data: { ...base, autoUpdate: auto({ status: 'READY', version: '0.4.2' }) } });
     render(<AboutTab />);
-    expect(await screen.findByText('Only OWNER or FOUNDER can change this.')).toBeInTheDocument();
+    expect(await screen.findByText('Only an owner or founder can change this.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install now and restart' })).toBeNull();
   });
 

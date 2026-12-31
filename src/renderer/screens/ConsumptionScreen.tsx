@@ -91,32 +91,28 @@ export default function ConsumptionScreen({ onExit }: { onExit: () => void }) {
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle={words.staffUse.toLowerCase()} onBack={onExit} />
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-5">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Worker consumption</h2>
-          <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
-        </div>
+      <main className="flex-1 max-w-4xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
 
         {usage && (
-          <div className={`border px-5 py-3 flex items-center justify-between ${pillClass()}`}>
-            <span className="uppercase tracking-wider text-xs">This month</span>
+          <div className={`rounded-lg border px-5 py-3 flex items-center justify-between ${pillClass()}`}>
+            <span className="text-sm">This month</span>
             <span className="font-mono tnum">
               {usage.unitsUsed} used · {usage.unitsRemaining} of {usage.unitsAllowed} free remaining
             </span>
           </div>
         )}
 
-        {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+        {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
 
         <Input className="h-12 px-4"
           ref={searchRef} type="text" value={query} onChange={(e) => setQuery(e.target.value)}
           placeholder="Search product…" />
-        <ul className="panel max-h-48 overflow-y-auto">
+        <ul className="panel max-h-80 divide-y divide-border overflow-y-auto">
           {hits.map((p) => (
             <li key={p.id}>
               <button
                 onClick={() => setSelected(p)}
-                className={`w-full text-left px-4 py-2 flex justify-between border-b border-border ${selected?.id === p.id ? 'bg-accent/10' : 'hover:bg-bg-surface'}`}>
+                className={`w-full text-left px-4 py-2 flex items-center justify-between gap-3 ${selected?.id === p.id ? 'bg-accent/10' : 'hover:bg-bg-surface'}`}>
                 <span>{p.name} <span className="text-text-tertiary text-xs">{p.sku}</span></span>
                 <span className="text-text-tertiary text-sm">price {formatMoney(p.unitPricePesewas)} · {p.unitsOnHand} on hand</span>
               </button>
@@ -129,13 +125,13 @@ export default function ConsumptionScreen({ onExit }: { onExit: () => void }) {
           <div className="panel p-5 flex flex-col gap-4">
             <div className="text-text-primary">{selected.name}</div>
             <div className="flex items-center gap-3">
-              <span className="text-text-secondary text-xs uppercase tracking-wider">Quantity</span>
+              <span className="text-text-secondary text-sm">Quantity</span>
               <Button onClick={() => setQuantity((q) => Math.max(1, q - 1))}>−</Button>
               <span className="font-mono tnum text-2xl w-12 text-center">{quantity}</span>
               <Button onClick={() => setQuantity((q) => q + 1)}>+</Button>
             </div>
             {willCrossThreshold && (
-              <div className="bg-bg-deep border border-warning px-4 py-2 text-warning text-sm">
+              <div className="rounded-lg bg-bg-deep border border-warning px-4 py-2 text-warning text-sm">
                 {usage && quantity > usage.unitsRemaining
                   ? `${quantity - usage.unitsRemaining} unit(s) over allowance — supervisor approval will be required, ${formatMoneyWithCurrency((quantity - usage.unitsRemaining) * selected.unitPricePesewas)} deducted from wages.`
                   : null}

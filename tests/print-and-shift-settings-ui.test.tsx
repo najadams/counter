@@ -97,7 +97,7 @@ it('Shifts: an owner turns it on and sets the time; others only see it', async (
   unmount();
   useSession.setState({ workerRole: 'SUPERVISOR' as never });
   render(<ShiftsTab />);
-  expect(await screen.findByText(/Only OWNER or FOUNDER/)).toBeInTheDocument();
+  expect(await screen.findByText(/Only an owner or founder/)).toBeInTheDocument();
   expect(screen.getByLabelText('Closing time')).toBeDisabled();
 });
 

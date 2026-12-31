@@ -12,6 +12,7 @@ import { Field } from './ui/field';
 import { Input } from './ui/input';
 import { NativeSelect } from './ui/native-select';
 import { Textarea } from './ui/textarea';
+import { roleLabel } from '../lib/labels';
 
 const CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'STAFF_WAGES', label: 'Staff wages' },
@@ -156,7 +157,7 @@ export function ExpenseModal({
 
         {needsSupervisor && !cashierIsSupervisor && (
           <div className="space-y-2 border-t border-border-subtle pt-3">
-            <div className="text-xs font-semibold text-warning uppercase tracking-wider">Supervisor approval required (≥ ₵100)</div>
+            <div className="text-sm font-semibold text-warning">Supervisor approval required (≥ ₵100)</div>
             <div className="grid grid-cols-2 gap-3">
               <NativeSelect
                 aria-label="Supervisor"
@@ -164,7 +165,7 @@ export function ExpenseModal({
                 onChange={(e) => setSupervisorWorkerId(e.target.value)}
                 onFocus={() => void ensureSupervisors()}>
                 {supervisors.length === 0 && <option value="">— pick supervisor —</option>}
-                {supervisors.map((s) => <option key={s.id} value={s.id}>{s.fullName} ({s.role})</option>)}
+                {supervisors.map((s) => <option key={s.id} value={s.id}>{s.fullName} ({roleLabel(s.role)})</option>)}
               </NativeSelect>
               <Input
                 aria-label="Supervisor PIN"

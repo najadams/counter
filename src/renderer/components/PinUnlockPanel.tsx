@@ -4,6 +4,7 @@ import { FeedbackBanner } from './FeedbackBanner';
 import type { WorkerVerifyCurrentPinResponse } from '../../shared/types/ipc';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { formatDateTime } from '../lib/dates';
 
 interface Props {
   title: string;
@@ -56,7 +57,7 @@ export function PinUnlockPanel({
       className={`panel p-5 flex flex-col gap-4 ${className}`}
     >
       <div>
-        <div className="text-text-secondary uppercase tracking-wider text-xs">{title}</div>
+        <div className="text-text-secondary text-sm">{title}</div>
         <p className="text-text-tertiary text-sm mt-2 max-w-2xl">{description}</p>
       </div>
       {error && <FeedbackBanner>{error}</FeedbackBanner>}
@@ -86,7 +87,7 @@ function pinError(result: FailedPinResponse): string {
     case 'INVALID_PIN':
       return `Wrong PIN. ${result.attemptsRemaining} attempt${result.attemptsRemaining === 1 ? '' : 's'} remaining.`;
     case 'LOCKED_OUT':
-      return `Account locked until ${new Date(result.lockedUntil).toLocaleString()}.`;
+      return `Account locked until ${formatDateTime(result.lockedUntil)}.`;
     case 'UNKNOWN_WORKER':
       return 'This worker account is no longer active.';
     case 'SYSTEM_ROLE_REJECTED':

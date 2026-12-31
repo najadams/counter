@@ -19,6 +19,8 @@ import { Field } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { channelLabel } from '../../lib/labels';
+import { Badge } from '../../components/ui/badge';
 
 interface AdminProduct {
   id: string; sku: string; barcode: string | null; name: string;
@@ -96,18 +98,18 @@ export function ProductsTab() {
             placeholder="Filter by name or SKU…" />
           <label className="flex items-center gap-2 text-text-secondary text-sm">
             <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} />
-            show inactive
+            Show inactive
           </label>
         </div>
         <Button variant="primary"
           onClick={() => isAdmin && setShowAdd(true)}
           disabled={!isAdmin}
-          title={isAdmin ? '' : 'OWNER or FOUNDER role required to add products'}>
+          title={isAdmin ? '' : 'Only an owner or founder can add products'}>
           + Add product
         </Button>
       </div>
 
-      {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+      {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
       {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
       <div className="panel overflow-hidden">
@@ -149,18 +151,18 @@ export function ProductsTab() {
                   <TableCell className="px-3 py-2 text-right font-mono tnum text-text-tertiary">
                     {p.reorderThreshold > 0 ? `≤ ${p.reorderThreshold}` : '—'}
                   </TableCell>
-                  <TableCell className="px-3 py-2">{p.active ? <span className="text-success">active</span> : <span className="text-text-tertiary">inactive</span>}</TableCell>
-                  <TableCell className="px-3 py-2 text-right space-x-2">
-                    <Button variant="link" className="text-text-tertiary hover:text-accent no-underline hover:underline text-xs" onClick={() => setHistoryFor(p)}>history</Button>
+                  <TableCell className="px-3 py-2">{p.active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}</TableCell>
+                  <TableCell className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                    <Button size="sm" variant="ghost" onClick={() => setHistoryFor(p)}>History</Button>
                     {isAdmin ? (
                       <>
-                        <Button variant="link" className="text-text-tertiary hover:text-accent no-underline hover:underline text-xs" onClick={() => setEditing(p)}>edit</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(p)}>Edit</Button>
                         {p.active
-                          ? <Button variant="link" className="text-text-tertiary hover:text-warning no-underline hover:underline text-xs" onClick={() => deactivate(p.id)}>deactivate</Button>
-                          : <Button variant="link" className="text-text-tertiary hover:text-success no-underline hover:underline text-xs" onClick={() => reactivate(p.id)}>reactivate</Button>}
+                          ? <Button size="sm" variant="ghost" onClick={() => deactivate(p.id)}>Deactivate</Button>
+                          : <Button size="sm" variant="ghost" onClick={() => reactivate(p.id)}>Reactivate</Button>}
                       </>
                     ) : (
-                      <span className="text-text-tertiary text-xs" title="OWNER or FOUNDER role required to edit or deactivate">edit/deactivate: admin only</span>
+                      <span className="text-text-tertiary text-xs" title="Only an owner or founder can edit or deactivate">Owner only</span>
                     )}
                   </TableCell>
                 </TableRow>
@@ -846,9 +848,9 @@ function PricingTiersEditor({ productId, onError }: { productId: string; onError
   }
 
   return (
-    <div className="border border-border bg-bg-deep p-4 flex flex-col gap-3">
+    <div className="rounded-lg border border-border bg-bg-deep p-4 flex flex-col gap-3">
       <div>
-        <h4 className="text-text-secondary uppercase tracking-wider text-xs mb-1.5">Volume tiers</h4>
+        <h4 className="text-base font-semibold text-text-primary mb-1.5">Volume tiers</h4>
         <div className="text-text-tertiary text-xs">
           Apply automatically when cart line quantity meets the threshold.
           Channel ALL applies to walk-in, wholesale, and route.
@@ -868,15 +870,15 @@ function PricingTiersEditor({ productId, onError }: { productId: string; onError
         <TableBody>
           {tiers.map((t) => (
             <TableRow key={t.id}>
-              <TableCell className="px-3 py-2">{t.channel}</TableCell>
+              <TableCell className="px-3 py-2">{channelLabel(t.channel)}</TableCell>
               <TableCell className="px-3 py-2 text-text-tertiary text-xs">{unitName(t.appliesToUnitId)}</TableCell>
               <TableCell className="text-right font-mono tnum px-3 py-2">{t.minQuantity}</TableCell>
               <TableCell className="text-right font-mono tnum px-3 py-2">{formatMoney(t.unitPricePesewas)}</TableCell>
-              <TableCell className="px-3 py-2">{t.active ? <span className="text-success">active</span> : <span className="text-text-tertiary">inactive</span>}</TableCell>
+              <TableCell className="px-3 py-2">{t.active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}</TableCell>
               <TableCell className="text-right px-3 py-2">
                 {t.active
-                  ? <Button variant="link" className="text-text-tertiary hover:text-warning no-underline hover:underline text-xs" onClick={() => void deactivate(t)}>deactivate</Button>
-                  : <Button variant="link" className="text-text-tertiary hover:text-success no-underline hover:underline text-xs" onClick={() => void reactivate(t)}>reactivate</Button>}
+                  ? <Button size="sm" variant="ghost" onClick={() => void deactivate(t)}>Deactivate</Button>
+                  : <Button size="sm" variant="ghost" onClick={() => void reactivate(t)}>Reactivate</Button>}
               </TableCell>
             </TableRow>
           ))}
@@ -888,13 +890,13 @@ function PricingTiersEditor({ productId, onError }: { productId: string; onError
       <div className="flex flex-col gap-3 border-t border-border pt-3">
         <div className="grid grid-cols-4 gap-3">
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Channel</span>
+            <span className="text-text-secondary text-sm">Channel</span>
             <NativeSelect value={draftChannel} onChange={(e) => setDraftChannel(e.target.value as TierRow['channel'])}>
-              {(['ALL', 'WALK_IN', 'WHOLESALE', 'ROUTE'] as const).map((c) => <option key={c}>{c}</option>)}
+              {(['ALL', 'WALK_IN', 'WHOLESALE', 'ROUTE'] as const).map((c) => <option key={c} value={c}>{c === 'ALL' ? 'All price lists' : channelLabel(c)}</option>)}
             </NativeSelect>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Applies to</span>
+            <span className="text-text-secondary text-sm">Applies to</span>
             <NativeSelect value={draftUnitId} onChange={(e) => setDraftUnitId(e.target.value)}>
               <option value="">any unit</option>
               {units.map((u) => (
@@ -903,12 +905,12 @@ function PricingTiersEditor({ productId, onError }: { productId: string; onError
             </NativeSelect>
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Min qty</span>
+            <span className="text-text-secondary text-sm">Min qty</span>
             <Input className="font-mono tnum text-right" value={draftMinQty} onChange={(e) => setDraftMinQty(e.target.value.replace(/\D/g, ''))}
               placeholder="e.g. 12" />
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Unit price (cedis)</span>
+            <span className="text-text-secondary text-sm">Unit price (cedis)</span>
             <Input className="font-mono tnum text-right" value={draftPrice} onChange={(e) => setDraftPrice(e.target.value)}
               placeholder="e.g. 14.50" />
           </div>
@@ -1058,9 +1060,9 @@ function ProductUnitsEditor({
   }
 
   return (
-    <div className="border border-border bg-bg-deep p-4 flex flex-col gap-3">
+    <div className="rounded-lg border border-border bg-bg-deep p-4 flex flex-col gap-3">
       <div>
-        <h4 className="text-text-secondary uppercase tracking-wider text-xs mb-1.5">Sellable / purchasable units</h4>
+        <h4 className="text-base font-semibold text-text-primary mb-1.5">Sellable / purchasable units</h4>
         <div className="text-text-tertiary text-xs leading-relaxed">
           Every size this product is sold or bought in — PIECE, CRATE, BAG_50KG.
           Stock is counted in pieces, so each size says how many pieces it holds
@@ -1099,7 +1101,7 @@ function ProductUnitsEditor({
                 <TableCell className="text-center px-2 py-1.5">
                   <input type="checkbox" checked={editPurchase} onChange={(e) => setEditPurchase(e.target.checked)} />
                 </TableCell>
-                <TableCell className="px-3 py-1.5">{u.active ? <span className="text-success">active</span> : <span className="text-text-tertiary">inactive</span>}</TableCell>
+                <TableCell className="px-3 py-1.5">{u.active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}</TableCell>
                 <TableCell className="text-right px-3 py-1.5 whitespace-nowrap">
                   <Button variant="link" className="text-accent hover:text-accent-light no-underline hover:underline text-xs" onClick={() => void saveEdit(u)}>save</Button>
                   <Button variant="link" className="text-text-tertiary hover:text-text-primary ml-3 no-underline hover:underline text-xs" onClick={cancelEdit}>cancel</Button>
@@ -1112,9 +1114,9 @@ function ProductUnitsEditor({
               <TableCell className="text-right font-mono tnum px-3 py-2">{formatMoney(u.pricePesewas)}</TableCell>
               <TableCell className="text-center px-3 py-2"><YesNo value={u.isSaleUnit} /></TableCell>
               <TableCell className="text-center px-3 py-2"><YesNo value={u.isPurchaseUnit} /></TableCell>
-              <TableCell className="px-3 py-2">{u.active ? <span className="text-success">active</span> : <span className="text-text-tertiary">inactive</span>}</TableCell>
+              <TableCell className="px-3 py-2">{u.active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}</TableCell>
               <TableCell className="text-right px-3 py-2 whitespace-nowrap">
-                <Button variant="link" className="text-text-tertiary hover:text-text-primary no-underline hover:underline text-xs" onClick={() => startEdit(u)}>edit</Button>
+                <Button size="sm" variant="ghost" onClick={() => startEdit(u)}>Edit</Button>
                 {u.active
                   ? <Button variant="link" className="text-text-tertiary hover:text-warning ml-3 no-underline hover:underline text-xs" onClick={() => void deactivate(u)}>deactivate</Button>
                   : <Button variant="link" className="text-text-tertiary hover:text-success ml-3 no-underline hover:underline text-xs" onClick={() => void reactivate(u)}>reactivate</Button>}
@@ -1130,12 +1132,12 @@ function ProductUnitsEditor({
       <div className="flex flex-col gap-3 border-t border-border pt-3">
         <div className="grid grid-cols-[1fr_7rem_9rem] gap-3">
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Unit name</span>
+            <span className="text-text-secondary text-sm">Unit name</span>
             <Input className="font-mono" value={draftName} onChange={(e) => setDraftName(e.target.value.toUpperCase())}
               placeholder="BOX, PACK, BAG_50KG…" />
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Pieces in one</span>
+            <span className="text-text-secondary text-sm">Pieces in one</span>
             <Input className="font-mono tnum text-right" value={draftFactor} onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, '');
                 setDraftFactor(digits);
@@ -1144,7 +1146,7 @@ function ProductUnitsEditor({
               placeholder="24" />
           </div>
           <div className="flex flex-col gap-1">
-            <span className="text-text-secondary text-xs uppercase tracking-wider">Price (cedis)</span>
+            <span className="text-text-secondary text-sm">Price (cedis)</span>
             <Input className="font-mono tnum text-right" value={draftPrice} onChange={(e) => { setDraftPrice(e.target.value); setDraftPriceTyped(e.target.value.trim() !== ''); }}
               placeholder="180.00" />
           </div>
@@ -1168,14 +1170,14 @@ function ProductUnitsEditor({
 
       {units.length > 0 && (
         <div className="border-t border-border pt-3 mt-1 flex flex-col gap-2">
-          <div className="text-text-secondary uppercase tracking-wider text-xs">Default units</div>
+          <div className="text-base font-semibold text-text-primary">Default units</div>
           <div className="text-text-tertiary text-xs">
             Pick which unit shows up first at the till (sale) and on the stock-receive screen
             (purchase). These are display defaults — cashiers can still pick any unit at the moment.
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
-              <span className="text-text-secondary text-xs uppercase tracking-wider">Default at the till</span>
+              <span className="text-text-secondary text-sm">Default at the till</span>
               <NativeSelect value={primarySaleUnitId} onChange={(e) => setPrimarySaleUnitId(e.target.value)}>
                 <option value="">— smallest (canonical)</option>
                 {units.filter((u) => u.isSaleUnit && u.active).map((u) => (
@@ -1186,7 +1188,7 @@ function ProductUnitsEditor({
               </NativeSelect>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-text-secondary text-xs uppercase tracking-wider">Default on receive</span>
+              <span className="text-text-secondary text-sm">Default on receive</span>
               <NativeSelect value={primaryPurchaseUnitId} onChange={(e) => setPrimaryPurchaseUnitId(e.target.value)}>
                 <option value="">— smallest (canonical)</option>
                 {units.filter((u) => u.isPurchaseUnit && u.active).map((u) => (

@@ -5,6 +5,7 @@ import type { IntelligenceBrief, IntelligenceItem } from '../../shared/types/ipc
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { severityTone } from '../lib/tones';
+import { formatDateTime } from '../lib/dates';
 
 export function IntelligenceBriefPanel({ onOpen }: { onOpen: () => void }) {
   const [brief, setBrief] = useState<IntelligenceBrief | null>(null);
@@ -66,7 +67,7 @@ export function IntelligenceBriefPanel({ onOpen }: { onOpen: () => void }) {
       )}
       <div className="px-4 py-2 text-[11px] text-text-tertiary flex justify-between gap-3">
         <span>Advice only — Counter never changes business records from this brief.</span>
-        <span>{brief.lastRefreshAt ? `Refreshed ${new Date(brief.lastRefreshAt).toLocaleString()}` : 'Awaiting first refresh'}</span>
+        <span>{brief.lastRefreshAt ? `Refreshed ${formatDateTime(brief.lastRefreshAt)}` : 'Awaiting first refresh'}</span>
       </div>
     </section>
   );

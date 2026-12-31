@@ -16,6 +16,7 @@ import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
+import { formatDate } from '../../lib/dates';
 
 const PLATFORM_NAMES: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
 
@@ -114,7 +115,7 @@ export function AboutTab() {
             <div className="flex flex-col gap-3">
               <p className="text-base font-semibold">
                 Version <span className="font-mono tnum">{update.latestVersion}</span> is available
-                {update.releasedAt ? ` (released ${new Date(update.releasedAt).toLocaleDateString([], { dateStyle: 'medium' })})` : ''}.
+                {update.releasedAt ? ` (released ${formatDate(update.releasedAt)})` : ''}.
                 This till runs <span className="font-mono tnum">{update.currentVersion}</span>.
               </p>
               <ol className="list-decimal space-y-1 pl-5 text-sm text-text-secondary">
@@ -227,7 +228,7 @@ function AutoUpdatePanel({ auto, isOwner, onShopPc, onToggle, onInstallNow }: {
       : null;
   }
   return (
-    <div className="flex flex-col gap-3 border border-border-subtle p-3">
+    <div className="rounded-lg flex flex-col gap-3 border border-border-subtle p-3">
       <label className="flex items-start gap-3 text-sm">
         <Checkbox className="mt-0.5" checked={auto.enabled} disabled={!isOwner}
           onCheckedChange={(checked) => onToggle(checked === true)} />
@@ -238,7 +239,7 @@ function AutoUpdatePanel({ auto, isOwner, onShopPc, onToggle, onInstallNow }: {
           </small>
         </span>
       </label>
-      {!isOwner && <p className="text-xs text-text-tertiary">Only OWNER or FOUNDER can change this.</p>}
+      {!isOwner && <p className="text-xs text-text-tertiary">Only an owner or founder can change this.</p>}
       {auto.enabled && auto.status === 'DOWNLOADING' && (
         <p className="text-sm">Downloading version <span className="font-mono tnum">{auto.version}</span>
           {auto.percent != null ? ` (${auto.percent}%)` : ''}…</p>

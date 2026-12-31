@@ -23,6 +23,8 @@ import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { formatDate } from '../../lib/dates';
+import { paymentLabel } from '../../lib/labels';
 
 interface AdminSupplier {
   id: string;
@@ -98,7 +100,7 @@ export function SupplierPaymentsTab() {
         <Button variant="primary"
           onClick={() => isAdmin && setShowRecord({})}
           disabled={!isAdmin}
-          title={isAdmin ? '' : 'OWNER or FOUNDER role required to record payments'}>
+          title={isAdmin ? '' : 'Only an owner or founder can record payments'}>
           + Record payment
         </Button>
       </div>
@@ -108,7 +110,7 @@ export function SupplierPaymentsTab() {
 
       {/* Statements: who do we owe? */}
       <section>
-        <h3 className="text-xs uppercase tracking-wider text-text-tertiary mb-2">Supplier balances</h3>
+        <h3 className="text-base font-semibold text-text-primary mb-2">Supplier balances</h3>
         <div className="bg-bg-elevated rounded border border-border-subtle overflow-hidden">
           <Table>
             <TableHeader>
@@ -154,13 +156,13 @@ export function SupplierPaymentsTab() {
                       <span className={r.overdueInvoiceCount > 0 ? 'text-danger' : 'text-text-secondary'}>
                         {r.openInvoiceCount}
                       </span>
-                      {r.nextDueDate && <div className="text-xs text-text-tertiary">next {new Date(r.nextDueDate).toLocaleDateString()}</div>}
+                      {r.nextDueDate && <div className="text-xs text-text-tertiary">next {formatDate(r.nextDueDate)}</div>}
                     </TableCell>
                     <TableCell className="px-4 py-3 text-text-tertiary text-xs">
-                      {r.lastReceiptAt ? new Date(r.lastReceiptAt).toLocaleDateString() : '—'}
+                      {r.lastReceiptAt ? formatDate(r.lastReceiptAt) : '—'}
                     </TableCell>
                     <TableCell className="px-4 py-3 text-text-tertiary text-xs">
-                      {r.lastPaidAt ? new Date(r.lastPaidAt).toLocaleDateString() : '—'}
+                      {r.lastPaidAt ? formatDate(r.lastPaidAt) : '—'}
                     </TableCell>
                     <TableCell className="px-4 py-3 text-right">
                       <Button size="sm"
@@ -183,7 +185,7 @@ export function SupplierPaymentsTab() {
       </section>
 
       <section>
-        <h3 className="text-xs uppercase tracking-wider text-text-tertiary mb-2">Open supplier invoices</h3>
+        <h3 className="text-base font-semibold text-text-primary mb-2">Open supplier invoices</h3>
         <div className="bg-bg-elevated rounded border border-border-subtle overflow-hidden">
           <Table>
             <TableHeader>
@@ -210,7 +212,7 @@ export function SupplierPaymentsTab() {
                     <TableCell className="px-4 py-3 font-mono">{inv.invoiceNumber}</TableCell>
                     <TableCell className="px-4 py-3">{inv.supplierName}</TableCell>
                     <TableCell className={`px-4 py-3 ${overdue ? 'text-danger' : 'text-text-secondary'}`}>
-                      {inv.dueDate ? new Date(inv.dueDate).toLocaleDateString() : '—'}
+                      {inv.dueDate ? formatDate(inv.dueDate) : '—'}
                     </TableCell>
                     <TableCell className="px-4 py-3 text-right tabular-nums">{formatMoneyWithCurrency(inv.totalPesewas)}</TableCell>
                     <TableCell className="px-4 py-3 text-right tabular-nums text-text-secondary">{formatMoneyWithCurrency(inv.totalPaidPesewas)}</TableCell>
@@ -229,7 +231,7 @@ export function SupplierPaymentsTab() {
       {/* Recent payments log */}
       <section>
         <div className="flex items-end justify-between mb-2">
-          <h3 className="text-xs uppercase tracking-wider text-text-tertiary">Recent payments</h3>
+          <h3 className="text-base font-semibold text-text-primary">Recent payments</h3>
           <label className="block">
             <span className="block text-xs text-text-tertiary mb-1">Filter by supplier</span>
             <NativeSelect className="min-w-56 h-9" value={filterSupplier} onChange={(e) => setFilterSupplier(e.target.value)}>
@@ -272,7 +274,7 @@ export function SupplierPaymentsTab() {
                   <TableCell className="px-4 py-3 text-right tabular-nums">
                     {formatMoneyWithCurrency(p.amountPesewas)}
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-text-secondary">{p.paymentMethod}</TableCell>
+                  <TableCell className="px-4 py-3 text-text-secondary">{paymentLabel(p.paymentMethod)}</TableCell>
                   <TableCell className="px-4 py-3 text-text-secondary">{p.paymentReference ?? '—'}</TableCell>
                   <TableCell className="px-4 py-3 text-text-secondary">{p.approvedByName}</TableCell>
                   <TableCell className="px-4 py-3 text-text-tertiary text-xs">

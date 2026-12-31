@@ -44,7 +44,7 @@ export function DrawingsTab({ reportAccessToken }: { reportAccessToken: string }
     <div className="flex flex-col gap-4">
       <div className="panel p-4 flex flex-wrap items-end gap-3">
         <label>
-          <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Group</span>
+          <span className="block text-text-secondary text-sm mb-1">Group</span>
           <NativeSelect value={period} onChange={(e) => setPeriod(e.target.value as Period)}>
             <option value="DAILY">Daily</option>
             <option value="WEEKLY">Weekly</option>
@@ -52,11 +52,11 @@ export function DrawingsTab({ reportAccessToken }: { reportAccessToken: string }
           </NativeSelect>
         </label>
         <label>
-          <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">From</span>
+          <span className="block text-text-secondary text-sm mb-1">From</span>
           <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
         </label>
         <label>
-          <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">To</span>
+          <span className="block text-text-secondary text-sm mb-1">To</span>
           <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
         </label>
         <Button onClick={() => void refresh()}>
