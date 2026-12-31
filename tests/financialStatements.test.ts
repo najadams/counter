@@ -189,7 +189,10 @@ describe('financial statement math', () => {
     expect(report.assets.inventoryAtCostPesewas).toBe(12000);
     expect(report.assets.customerReceivablesPesewas).toBe(600);
     expect(report.assets.openTillCashPesewas).toBe(8900);
-    expect(report.assets.taxCreditPesewas).toBe(700);
+    // No VAT in this build: neither the cost of goods sold nor the GHS 3 tax
+    // payment turns into a tax credit.
+    expect(report.assets.taxCreditPesewas).toBe(0);
+    expect(report.assets.lines.map((l) => l.label)).not.toContain('Tax credit');
     expect(report.liabilities.supplierPayablesPesewas).toBe(3000);
     expect(report.liabilities.taxPayablePesewas).toBe(0);
     expect(report.equity.totalPesewas).toBe(report.assets.totalPesewas - report.liabilities.totalPesewas);

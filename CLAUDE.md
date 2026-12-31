@@ -753,9 +753,14 @@ flip VAT on in Settings; you install the matching binary.
 - Settings → Receipt gains a **VAT registration number** field (stored in
   `device_config` via `receiptConfig.ts`), shown only in the VAT build.
 - The checkout screens show an "incl. VAT" line; the total is unchanged.
+- Reports → Money → Taxes shows output tax, input tax and what is owed. In the no-VAT
+  build the tax reports show no input tax, credit or payable, and the page
+  only records and lists tax payments.
 
 ### Verifying
 
+`npx vitest --run tests/vat-input-tax.test.ts tests/taxes-tab-ui.test.tsx`, run with and
+without `COUNTER_VAT=1`, covers the Taxes figures and page in both builds.
 `COUNTER_VAT=1 npm run test -- tests/vat-sale.test.ts` exercises a real VAT sale
 (DB row + receipt); `src/shared/lib/vat.test.ts` proves the pesewa rounding identity.
 The default `npm test` runs the suite with VAT off (the VAT integration test

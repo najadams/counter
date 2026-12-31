@@ -27,7 +27,7 @@ import { recordTaxPayment } from '../src/main/services/taxPayments';
 import { setLedgerShadowMode, verifyLedgerShadow } from '../src/main/services/ledger';
 import { generateDailySummary } from '../src/main/services/dailySummaries';
 import { getIncomeStatement } from '../src/main/services/managementReports';
-import { getTaxesReport } from '../src/main/services/reports';
+import { getBalanceSheetReport, getGraphsReport, getTaxBalanceAsOf, getTaxesReport } from '../src/main/services/reports';
 import { extractInclusiveVat, inclusiveBaseSql, inputTaxForCost } from '../src/shared/lib/vat';
 
 const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
@@ -156,6 +156,15 @@ describe.runIf(VAT_ON)('VAT build: reclaimable input VAT on sold goods', () => {
     expect(day.inputTaxPesewas).toBe(INPUT_TAX);
     expect(taxes.byDay.reduce((sum, row) => sum + row.netPayablePesewas, 0)).toBe(taxes.netVatPayablePesewas);
 
+    // Pinned so the no-VAT guards can't change what the VAT build reports.
+    expect(taxes).toMatchObject({
+      soldGoodsTaxableCostPesewas: NET_COST, inputVatPesewas: 1_251, inputNhilPesewas: 208, inputGetfundPesewas: 208,
+      taxBalancePesewas: VAT_OWED,
+    });
+    expect(taxes.supplierInputs[0]!.inputTaxPesewas).toBe(16_667); // 100000 - 83333
+    expect(getTaxBalanceAsOf(db, L, '9999-12-31')).toBe(VAT_OWED);
+    expect(getGraphsReport(db, { actorWorkerId: OWNER, fromDate: today, toDate: today }).totals.taxPayablePesewas).toBe(VAT_OWED);
+
     const shadow = verifyLedgerShadow(db, L);
     expect(shadow.issues.map((issue) => issue.code)).not.toContain('SHADOW_COGS_DIFFERENCE');
   });
@@ -229,5 +238,37 @@ describe.runIf(!VAT_ON)('no-VAT build: the whole supplier cost is COGS', () => {
     expect(amount(lines, 'COGS', 'debit')).toBe(CRATE_COST);
     expect(amount(lines, 'INVENTORY', 'credit')).toBe(CRATE_COST);
     expect(lines.some((line) => line.code === 'TAX_PAYABLE')).toBe(false);
+  });
+
+  it('reports no input tax, credit or payable, and still lists tax payments', async () => {
+    await sellCrate();
+    const report = () => getTaxesReport(db, { actorWorkerId: OWNER, fromDate: today, toDate: today });
+    const noTax = {
+      outputTaxTotalPesewas: 0, inputVatPesewas: 0, inputNhilPesewas: 0, inputGetfundPesewas: 0,
+      inputTaxTotalPesewas: 0, netVatPayablePesewas: 0, taxBalancePesewas: 0,
+    };
+    const before = report();
+    expect(before).toMatchObject({
+      ...noTax, taxPaidPesewas: 0, soldGoodsInclusiveCostPesewas: CRATE_COST, soldGoodsTaxableCostPesewas: CRATE_COST,
+    });
+    expect(before.byDay.length).toBeGreaterThan(0);
+    for (const day of before.byDay) expect(day).toMatchObject({ inputTaxPesewas: 0, netPayablePesewas: 0 });
+    expect(before.supplierInputs.length).toBeGreaterThan(0);
+    for (const supplier of before.supplierInputs) expect(supplier.inputTaxPesewas).toBe(0);
+
+    recordTaxPayment(db, {
+      actorWorkerId: OWNER, locationId: L, shiftId, taxPeriodFrom: today, taxPeriodTo: today,
+      amountPesewas: 500, paymentMethod: 'CASH', deviceId: D,
+    });
+    const after = report();
+    expect(after).toMatchObject({ ...noTax, taxPaidPesewas: 500 });
+    expect(after.taxPayments.map((p) => p.amountPesewas)).toEqual([500]);
+
+    expect(getTaxBalanceAsOf(db, L, '9999-12-31')).toBe(0);
+    const sheet = getBalanceSheetReport(db, { actorWorkerId: OWNER, asOfDate: today, pin: PIN, deviceId: D });
+    expect(sheet.assets.taxCreditPesewas).toBe(0);
+    expect(sheet.liabilities.taxPayablePesewas).toBe(0);
+    const graphs = getGraphsReport(db, { actorWorkerId: OWNER, fromDate: today, toDate: today });
+    expect(graphs.totals.taxPayablePesewas).toBe(0);
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { counter } from '../../lib/ipc';
 import { useBankInUse } from '../../store/paymentSettings';
 import { formatMoney, formatMoneyWithCurrency, parseCedisToPesewas } from '../../../shared/lib/money';
+import { VAT_ENABLED } from '../../../shared/lib/vat';
 import type { ReportsTaxesResponse, ReportsTaxPaymentRecordRequest } from '../../../shared/types/ipc';
 import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
@@ -113,6 +114,16 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
 
       {data && (
         <>
+          {!VAT_ENABLED && (
+            <section className="panel p-4 flex flex-col gap-1">
+              <div className="text-text-secondary text-sm">Tax paid in this period</div>
+              <div className="font-mono tnum text-3xl">{formatMoneyWithCurrency(data.taxPaidPesewas)}</div>
+              <p className="text-text-secondary text-sm">
+                This version of Counter does not charge VAT, so there is no VAT to pay or claim back. Tax payments you record are listed below.
+              </p>
+            </section>
+          )}
+          {VAT_ENABLED && <>
           <section className="grid grid-cols-1 @2xl:grid-cols-2 @6xl:grid-cols-[1.25fr_1fr_1fr_1fr_1fr] gap-4">
             <Stat
               label={data.netVatPayablePesewas >= 0 ? 'Tax to pay' : 'Tax credit'}
@@ -129,6 +140,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
             <Stat label="Output tax" value={formatMoneyWithCurrency(data.outputTaxTotalPesewas)} />
             <Stat label="Input tax from cost" value={formatMoneyWithCurrency(data.inputTaxTotalPesewas)} />
           </section>
+          </>}
 
           {showPaymentForm && (
             <section className="panel p-4">
@@ -197,6 +209,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
             </section>
           )}
 
+          {VAT_ENABLED && <>
           <section className="grid grid-cols-1 @4xl:grid-cols-2 gap-4">
             <Stat
               label="Voided receipts"
@@ -246,6 +259,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
               ]}
             />
           </section>
+          </>}
 
           <section className="panel">
             <Header title="Tax payments recorded" count={data.taxPayments.length} />
@@ -278,6 +292,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
             </Table>
           </section>
 
+          {VAT_ENABLED && <>
           <section className="panel">
             <Header title="Daily net tax" count={data.byDay.length} />
             <Table>
@@ -380,6 +395,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
               </TableBody>
             </Table>
           </section>
+          </>}
         </>
       )}
     </div>
