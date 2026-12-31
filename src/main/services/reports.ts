@@ -14,7 +14,7 @@
 
 import type { Database as DB } from 'better-sqlite3';
 import { DEFAULT_LOCATION_ID } from '../../shared/lib/constants.js';
-import { extractInclusiveVat, inclusiveBaseSql, splitInclusiveVat, VAT_ENABLED } from '../../shared/lib/vat.js';
+import { extractInclusiveVat, inputTaxForCost, splitInclusiveVat, VAT_ENABLED, type VatBreakdown } from '../../shared/lib/vat.js';
 import { listTaxPaymentsForPeriod, type TaxPaymentRow } from './taxPayments.js';
 import { creditPrincipalExpr } from './customerCredit.js';
 import { logAudit } from '../db/audit.js';
@@ -106,6 +106,14 @@ const LINE_COST_SQL = `CASE WHEN sl.line_cogs_pesewas > 0 THEN sl.line_cogs_pese
 
 function lineNetCogsSql(): string {
   return taxableSql(LINE_COST_SQL);
+}
+
+/**
+ * Input tax inside the cost of goods sold, given the cost and its summed
+ * per-line base (`lineNetCogsSql`). The no-VAT build claims none.
+ */
+function soldGoodsInputTax(costPesewas: number, taxablePesewas: number): VatBreakdown {
+  return VAT_ENABLED ? splitInclusiveVat(costPesewas, taxablePesewas) : inputTaxForCost(costPesewas);
 }
 
 /**
@@ -424,7 +432,7 @@ export function getTaxesReport(db: DB, input: ReportsTaxesInput): ReportsTaxes {
   const soldGoodsCost = db
     .prepare(
       `SELECT COALESCE(SUM(${LINE_COST_SQL}), 0) AS soldGoodsInclusiveCostPesewas,
-              COALESCE(SUM(${inclusiveBaseSql(LINE_COST_SQL)}), 0) AS soldGoodsTaxableCostPesewas
+              COALESCE(SUM(${lineNetCogsSql()}), 0) AS soldGoodsTaxableCostPesewas
          FROM sale_lines sl
          JOIN sales s ON s.id = sl.sale_id
         WHERE s.voided = 0
@@ -437,7 +445,7 @@ export function getTaxesReport(db: DB, input: ReportsTaxesInput): ReportsTaxes {
     };
   // Input tax is extracted per line and summed, the same way the sale journal
   // posts it, so the net VAT payable here equals the ledger's tax liability.
-  const soldGoodsInput = splitInclusiveVat(
+  const soldGoodsInput = soldGoodsInputTax(
     soldGoodsCost.soldGoodsInclusiveCostPesewas,
     soldGoodsCost.soldGoodsTaxableCostPesewas,
   );
@@ -537,7 +545,7 @@ export function getTaxesReport(db: DB, input: ReportsTaxesInput): ReportsTaxes {
     .prepare(
       `SELECT date(s.created_at) AS date,
               COALESCE(SUM(${LINE_COST_SQL}), 0) AS soldGoodsInclusiveCostPesewas,
-              COALESCE(SUM(${inclusiveBaseSql(LINE_COST_SQL)}), 0) AS soldGoodsTaxableCostPesewas
+              COALESCE(SUM(${lineNetCogsSql()}), 0) AS soldGoodsTaxableCostPesewas
          FROM sale_lines sl
          JOIN sales s ON s.id = sl.sale_id
         WHERE s.voided = 0
@@ -558,7 +566,7 @@ export function getTaxesReport(db: DB, input: ReportsTaxesInput): ReportsTaxes {
   }
 
   for (const row of inputRows) {
-    const breakdown = extractInclusiveVat(row.purchaseInclusivePesewas);
+    const breakdown = inputTaxForCost(row.purchaseInclusivePesewas);
     const inputTax = breakdown.vatPesewas + breakdown.nhilPesewas + breakdown.getfundPesewas;
     purchaseInclusivePesewas += row.purchaseInclusivePesewas;
     purchaseTaxablePesewas += breakdown.taxablePesewas;
@@ -619,7 +627,8 @@ export function getTaxesReport(db: DB, input: ReportsTaxesInput): ReportsTaxes {
     inputTaxTotalPesewas,
     netVatPayablePesewas,
     taxPaidPesewas,
-    taxBalancePesewas: netVatPayablePesewas - taxPaidPesewas,
+    // Without VAT there is no VAT bill for a tax payment to settle or overpay.
+    taxBalancePesewas: VAT_ENABLED ? netVatPayablePesewas - taxPaidPesewas : 0,
     saleCount: output.saleCount,
     voidedSaleCount: voidedReceipts.length,
     voidedSalesInclusivePesewas,
@@ -1181,7 +1190,7 @@ function dailySalesFigures(db: DB, fromISO: string, toExclusiveISO: string): Map
       `SELECT date(s.created_at, 'localtime') AS date,
               COALESCE(SUM(${lineNetRevenueSql()} - ${lineNetCogsSql()}), 0) AS netProfitPesewas,
               COALESCE(SUM(${LINE_COST_SQL}), 0) AS soldGoodsInclusiveCostPesewas,
-              COALESCE(SUM(${inclusiveBaseSql(LINE_COST_SQL)}), 0) AS soldGoodsTaxableCostPesewas
+              COALESCE(SUM(${lineNetCogsSql()}), 0) AS soldGoodsTaxableCostPesewas
          FROM sale_lines sl
          JOIN sales s ON s.id = sl.sale_id
         WHERE s.voided = 0
@@ -2330,8 +2339,12 @@ function getOpenTillCashAsOf(db: DB, locationId: string, toExclusiveISO: string)
   return total;
 }
 
-/** Tax collected and not yet paid before `toExclusiveISO`; negative is a credit. */
+/**
+ * Tax collected and not yet paid before `toExclusiveISO`; negative is a credit.
+ * Always 0 in the no-VAT build, whatever other tax payments were recorded.
+ */
 export function getTaxBalanceAsOf(db: DB, locationId: string, toExclusiveISO: string): number {
+  if (!VAT_ENABLED) return 0;
   const output = db
     .prepare(
       `SELECT COALESCE(SUM(vat_pesewas + nhil_pesewas + getfund_pesewas), 0) AS total
@@ -2344,7 +2357,7 @@ export function getTaxBalanceAsOf(db: DB, locationId: string, toExclusiveISO: st
   const soldGoods = db
     .prepare(
       `SELECT COALESCE(SUM(${LINE_COST_SQL}), 0) AS total,
-              COALESCE(SUM(${inclusiveBaseSql(LINE_COST_SQL)}), 0) AS taxable
+              COALESCE(SUM(${lineNetCogsSql()}), 0) AS taxable
          FROM sale_lines sl
          JOIN sales s ON s.id = sl.sale_id
         WHERE s.location_id = ?
@@ -2352,7 +2365,7 @@ export function getTaxBalanceAsOf(db: DB, locationId: string, toExclusiveISO: st
           AND s.created_at < ?`,
     )
     .get(locationId, toExclusiveISO) as { total: number; taxable: number };
-  const inputTax = splitInclusiveVat(soldGoods.total, soldGoods.taxable);
+  const inputTax = soldGoodsInputTax(soldGoods.total, soldGoods.taxable);
   const paid = db
     .prepare(
       `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
