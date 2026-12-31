@@ -12,6 +12,7 @@ import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { Badge } from '../../components/ui/badge';
 
 interface AdminSupplier {
   id: string;
@@ -66,7 +67,7 @@ export function SuppliersTab() {
         <Button variant="primary"
           onClick={() => isAdmin && setShowAdd(true)}
           disabled={!isAdmin}
-          title={isAdmin ? '' : 'OWNER or FOUNDER role required to add suppliers'}>
+          title={isAdmin ? '' : 'Only an owner or founder can add suppliers'}>
           + Add supplier
         </Button>
       </div>
@@ -100,16 +101,16 @@ export function SuppliersTab() {
                 <TableCell className="px-4 py-3 text-text-secondary">{s.contactPerson ?? '—'}</TableCell>
                 <TableCell className="px-4 py-3 text-text-secondary">{s.phone ?? '—'}</TableCell>
                 <TableCell className="px-4 py-3 text-right">{s.paymentTermsDays} days · {s.paymentSchedule.replace('_', ' ').toLowerCase()}</TableCell>
-                <TableCell className="px-4 py-3 text-right tabular-nums">
+                <TableCell className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
                   {s.creditLimitPesewas > 0 ? formatMoneyWithCurrency(s.creditLimitPesewas) : '—'}
                 </TableCell>
-                <TableCell className="px-4 py-3 text-right tabular-nums">
+                <TableCell className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
                   {formatMoneyWithCurrency(s.currentBalancePesewas)}
                 </TableCell>
                 <TableCell className="px-4 py-3">
                   {s.active
-                    ? <span className="text-success">Active</span>
-                    : <span className="text-text-tertiary">Inactive</span>}
+                    ? <Badge tone="success">Active</Badge>
+                    : <Badge>Inactive</Badge>}
                 </TableCell>
                 <TableCell className="px-4 py-3 text-right">
                   {isAdmin ? (
@@ -118,7 +119,7 @@ export function SuppliersTab() {
                         Edit
                       </Button>
                       {s.active
-                        ? <Button variant="danger" size="sm" onClick={() => deactivate(s.id)}>
+                        ? <Button variant="ghost" size="sm" onClick={() => deactivate(s.id)}>
                             Deactivate
                           </Button>
                         : <Button variant="success" size="sm" onClick={() => reactivate(s.id)}>
@@ -126,7 +127,7 @@ export function SuppliersTab() {
                           </Button>}
                     </div>
                   ) : (
-                    <span className="text-text-tertiary text-xs" title="OWNER or FOUNDER role required">admin only</span>
+                    <span className="text-text-tertiary text-xs" title="Only an owner or founder can do this">Owner only</span>
                   )}
                 </TableCell>
               </TableRow>

@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 import { counter } from '../lib/ipc';
 import { clearReportAccessState } from './reportAccess';
+import { formatTime } from '../lib/dates';
 
 export interface SessionState {
   // Auth
@@ -105,7 +106,7 @@ export const useSession = create<SessionState>((set) => ({
         break;
       case 'LOCKED_OUT':
         set({
-          loginError: `Locked out until ${new Date(r.lockedUntil).toLocaleTimeString()}. Ask a supervisor to reset.`,
+          loginError: `Locked out until ${formatTime(r.lockedUntil)}. Ask a supervisor to reset.`,
           loginLockedUntil: r.lockedUntil,
         });
         break;

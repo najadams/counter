@@ -17,6 +17,7 @@ import { Button } from '../../components/ui/button';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { channelLabel } from '../../lib/labels';
 
 interface AdminProduct {
   id: string; sku: string; name: string;
@@ -178,7 +179,7 @@ export function PricingTiersTab() {
           <>
             <div className="flex items-baseline justify-between">
               <div>
-                <div className="text-text-secondary uppercase tracking-wider text-xs">Pricing tiers for</div>
+                <div className="text-base font-semibold text-text-primary">Pricing tiers for</div>
                 <div className="text-xl font-semibold">{selected.name}</div>
                 <div className="text-text-tertiary text-xs font-mono tnum">{selected.sku}</div>
               </div>
@@ -218,7 +219,7 @@ export function PricingTiersTab() {
                   const isEditing = editingId === t.id;
                   return (
                     <TableRow key={t.id} className={`border-t border-border-subtle ${t.active ? '' : 'opacity-50'}`}>
-                      <TableCell className="px-3 py-2">{t.channel}</TableCell>
+                      <TableCell className="px-3 py-2">{channelLabel(t.channel)}</TableCell>
                       <TableCell className="px-3 py-2 text-right font-mono tnum">{t.minQuantity}</TableCell>
                       <TableCell className="px-3 py-2 text-right font-mono tnum">
                         {isEditing ? (
@@ -287,14 +288,14 @@ export function PricingTiersTab() {
              *  small windows to remain easy to hit. */}
             {isAdmin && (
               <div className="border border-border-subtle rounded p-4 space-y-3">
-                <div className="text-text-secondary uppercase tracking-wider text-xs">Add tier</div>
+                <div className="text-base font-semibold text-text-primary">Add tier</div>
                 <div className="flex flex-wrap gap-3 items-end">
                   <Field label="Channel" className="w-32">
                     <NativeSelect className="px-2"
                       value={addChannel}
                       onChange={(e) => setAddChannel(e.target.value as PricingChannel)}>
                       {CHANNELS.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                        <option key={c} value={c}>{channelLabel(c)}</option>
                       ))}
                     </NativeSelect>
                   </Field>
@@ -346,7 +347,7 @@ export function PricingTiersTab() {
               </div>
             )}
             {!isAdmin && (
-              <div className="text-text-tertiary text-sm">Admin only — sign in as OWNER/FOUNDER to add or edit tiers.</div>
+              <div className="text-text-tertiary text-sm">Admin only — sign in as an owner or founder to add or edit tiers.</div>
             )}
           </>
         )}
@@ -358,7 +359,7 @@ export function PricingTiersTab() {
 function Field({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
   return (
     <label className={`flex flex-col gap-1 ${className ?? ''}`}>
-      <span className="text-text-tertiary text-xs uppercase tracking-wider">{label}</span>
+      <span className="text-text-secondary text-sm">{label}</span>
       {children}
     </label>
   );

@@ -13,6 +13,7 @@ import { Button } from '../../components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
 import { useCategoryLabel } from '../../store/business';
+import { formatDateTime } from '../../lib/dates';
 
 type ProductSort = 'margin' | 'revenue' | 'marginBps' | 'units';
 
@@ -112,9 +113,9 @@ export function MarginTab({ reportAccessToken }: { reportAccessToken: string }) 
           </section>
 
           {data.belowCost.numLines > 0 && (
-            <section className="bg-danger/10 border border-danger/40 p-4 flex flex-col gap-2">
+            <section className="rounded-lg bg-danger/10 border border-danger/40 p-4 flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-danger uppercase tracking-wider text-xs font-semibold">
+                <h3 className="text-base font-semibold text-text-primary text-danger">
                   Sold below cost · {data.belowCost.numLines} line{data.belowCost.numLines === 1 ? '' : 's'}
                 </h3>
                 <span className="text-danger text-sm font-semibold">
@@ -142,7 +143,7 @@ export function MarginTab({ reportAccessToken }: { reportAccessToken: string }) 
                   {data.belowCost.worst.map((l) => (
                     <TableRow key={l.saleId + l.productId} className="border-danger/30">
                       <TableCell className="py-1.5 text-text-tertiary text-xs">
-                        {new Date(l.saleAt).toLocaleString()}
+                        {formatDateTime(l.saleAt)}
                       </TableCell>
                       <TableCell className="py-1.5">
                         <div>{l.name}</div>
@@ -164,7 +165,7 @@ export function MarginTab({ reportAccessToken }: { reportAccessToken: string }) 
 
           <section className="panel">
             <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-              <h3 className="text-text-secondary uppercase tracking-wider text-xs">By product</h3>
+              <h3 className="text-base font-semibold text-text-primary">By product</h3>
               <div className="flex gap-3 items-center">
                 <span className="text-text-tertiary text-xs">click a column to sort</span>
                 <Button size="sm" onClick={exportProducts} disabled={sortedProducts.length === 0}>
@@ -218,7 +219,7 @@ export function MarginTab({ reportAccessToken }: { reportAccessToken: string }) 
 
           <section className="panel">
             <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-              <h3 className="text-text-secondary uppercase tracking-wider text-xs">By category</h3>
+              <h3 className="text-base font-semibold text-text-primary">By category</h3>
               <Button size="sm" onClick={exportCategories} disabled={data.byCategory.length === 0}>
                 Export CSV
               </Button>
@@ -270,7 +271,7 @@ function Stat({ label, value, accent }: { label: string; value: string; accent?:
   const tone = accent === 'danger' ? 'text-danger' : '';
   return (
     <div className="panel p-4">
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className={`text-xl font-bold tabular-nums mt-1 ${tone}`}>{value}</div>
     </div>
   );
@@ -289,7 +290,7 @@ function SortHeader<T extends string>({
   return (
     <TableHead className="text-right">
       <button onClick={() => onSort(col)}
-        className={`uppercase tracking-wider text-xs ${active ? 'text-accent' : 'hover:text-text-primary'}`}>
+        className={`text-sm ${active ? 'text-accent' : 'hover:text-text-primary'}`}>
         <span className="inline-flex items-center gap-1">{label}{active && (dir === 'desc' ? <ChevronDownIcon aria-label="descending" className="size-3.5" /> : <ChevronUpIcon aria-label="ascending" className="size-3.5" />)}</span>
       </button>
     </TableHead>

@@ -12,6 +12,8 @@ import { Textarea } from '../components/ui/textarea';
 import { NativeSelect } from '../components/ui/native-select';
 import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDateTime } from '../lib/dates';
+import { codeLabel } from '../lib/labels';
 
 interface ActiveStocktake {
   id: string; status: string; startedAt: string;
@@ -152,13 +154,9 @@ export default function StocktakeScreen({ onExit }: { onExit: () => void }) {
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle={FRIENDLY_UI_ENABLED ? "Count stock" : "stocktake"} onBack={onExit} />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-12 py-6 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Physical stocktake</h2>
-          <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
-        </div>
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-4">
 
-        {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+        {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
         {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
         {!active && (
@@ -185,21 +183,21 @@ export default function StocktakeScreen({ onExit }: { onExit: () => void }) {
           <>
             <div className="panel p-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
               <div>
-                <div className="text-text-secondary uppercase tracking-wider text-xs">Counted</div>
+                <div className="text-text-secondary text-sm">Counted</div>
                 <div className="font-mono tnum text-2xl">{counted} / {total}</div>
               </div>
               <div>
-                <div className="text-text-secondary uppercase tracking-wider text-xs">With variance</div>
+                <div className="text-text-secondary text-sm">With variance</div>
                 <div className="font-mono tnum text-2xl">{lines.filter((l) => l.variance !== null && l.variance !== 0).length}</div>
               </div>
               <div>
-                <div className="text-text-secondary uppercase tracking-wider text-xs">Running loss</div>
+                <div className="text-text-secondary text-sm">Running loss</div>
                 <div className="font-mono tnum text-2xl text-danger">
                   {formatMoneyWithCurrency(lines.reduce((s, l) => s + (l.varianceValuePesewas != null && l.varianceValuePesewas < 0 ? -l.varianceValuePesewas : 0), 0))}
                 </div>
               </div>
               <div>
-                <div className="text-text-secondary uppercase tracking-wider text-xs">Running found</div>
+                <div className="text-text-secondary text-sm">Running found</div>
                 <div className="font-mono tnum text-2xl text-success">
                   {formatMoneyWithCurrency(lines.reduce((s, l) => s + (l.varianceValuePesewas != null && l.varianceValuePesewas > 0 ? l.varianceValuePesewas : 0), 0))}
                 </div>
@@ -292,7 +290,7 @@ export default function StocktakeScreen({ onExit }: { onExit: () => void }) {
           </>
         )}
 
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mt-6">Recent stocktakes</h2>
+        <h2 className="text-base font-semibold text-text-primary mt-6">Recent stocktakes</h2>
         <div className="panel">
           <Table>
             <TableHeader>
@@ -308,8 +306,8 @@ export default function StocktakeScreen({ onExit }: { onExit: () => void }) {
             <TableBody>
               {recent.map((e) => (
                 <TableRow key={e.id}>
-                  <TableCell className="px-4 py-2 font-mono tnum">{(e as any).completedAt ? new Date((e as any).completedAt).toLocaleString() : '—'}</TableCell>
-                  <TableCell className="px-4 py-2">{e.status}</TableCell>
+                  <TableCell className="px-4 py-2 font-mono tnum">{(e as any).completedAt ? formatDateTime((e as any).completedAt) : '—'}</TableCell>
+                  <TableCell className="px-4 py-2">{codeLabel(e.status)}</TableCell>
                   <TableCell className="px-4 py-2 text-right font-mono tnum">{e.productsCounted}</TableCell>
                   <TableCell className="px-4 py-2 text-right font-mono tnum text-danger">{formatMoney(e.totalLossValuePesewas)}</TableCell>
                   <TableCell className="px-4 py-2 text-right font-mono tnum text-success">{formatMoney(e.totalFoundValuePesewas)}</TableCell>

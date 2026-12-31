@@ -144,13 +144,13 @@ export function StartTheBooksPanel({ data, pin, reportAccessToken, onPinConsumed
       </p>
 
       <label className="text-sm">
-        <span className="block text-xs uppercase tracking-wider text-text-tertiary mb-1">Start the books on</span>
+        <span className="block text-sm text-text-secondary mb-1">Start the books on</span>
         <Input className="px-2 max-w-48" type="date" value={startDate}
           onChange={(e) => setStartDate(e.target.value)} />
       </label>
 
       <section aria-label="Before you start">
-        <h4 className="text-xs uppercase tracking-wider text-text-tertiary mb-2">Before you start</h4>
+        <h4 className="text-base font-semibold text-text-primary mb-2">Before you start</h4>
         {!preview && <p className="text-sm text-text-tertiary">{checking ? 'Checking…' : 'Not checked yet.'}</p>}
         {preview && blocking.length === 0 && (
           <p className="text-sm text-success">Nothing stands in the way.</p>
@@ -179,7 +179,7 @@ export function StartTheBooksPanel({ data, pin, reportAccessToken, onPinConsumed
       </section>
 
       <section aria-label="Where is the money">
-        <h4 className="text-xs uppercase tracking-wider text-text-tertiary mb-2">Where is the money?</h4>
+        <h4 className="text-base font-semibold text-text-primary mb-2">Where is the money?</h4>
         <p className="text-xs text-text-secondary mb-2">Count what is in each place now. Leave a place blank if it is empty.</p>
         <div className="grid @xl:grid-cols-2 @4xl:grid-cols-3 gap-2">
           {moneyAccounts.map((account) => (
@@ -195,13 +195,13 @@ export function StartTheBooksPanel({ data, pin, reportAccessToken, onPinConsumed
 
       {suggestions.length > 0 && (
         <section aria-label="From Counter's records">
-          <h4 className="text-xs uppercase tracking-wider text-text-tertiary mb-2">From Counter's records</h4>
+          <h4 className="text-base font-semibold text-text-primary mb-2">From Counter's records</h4>
           <div className="grid @xl:grid-cols-2 @4xl:grid-cols-3 gap-2">
             {suggestions.map((row) => (
               <label key={row.ledgerAccountId} className="text-sm">
                 {row.label}
                 {row.locked ? (
-                  <div className="mt-1 px-2 py-2 font-mono tnum border border-border bg-bg-elevated">
+                  <div className="rounded-lg mt-1 px-2 py-2 font-mono tnum border border-border bg-bg-elevated">
                     {formatMoneyWithCurrency(row.amountPesewas)}
                   </div>
                 ) : (

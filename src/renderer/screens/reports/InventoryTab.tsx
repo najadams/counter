@@ -18,6 +18,7 @@ import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
 import { useCategoryLabel } from '../../store/business';
+import { formatDate } from '../../lib/dates';
 
 type Filter = 'all' | 'belowReorder' | 'stockout' | 'inStock';
 type Sort =
@@ -114,13 +115,13 @@ export function InventoryTab({ reportAccessToken }: { reportAccessToken: string 
         <div className="flex items-end justify-between flex-wrap gap-3">
           <div className="flex gap-2 items-end">
             <label className="flex flex-col gap-1">
-              <span className="text-xs uppercase tracking-wider text-text-tertiary">Velocity window</span>
+              <span className="text-sm text-text-secondary">Selling pace over</span>
               <NativeSelect className="h-9" value={velocityWindow} onChange={(e) => setVelocityWindow(Number(e.target.value))}>
                 {[7, 14, 30, 60, 90].map((d) => <option key={d} value={d}>last {d} days</option>)}
               </NativeSelect>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-xs uppercase tracking-wider text-text-tertiary">Search</span>
+              <span className="text-sm text-text-secondary">Search</span>
               <Input className="min-w-56 h-9" value={search} onChange={(e) => setSearch(e.target.value)}
                 placeholder="name or SKU" />
             </label>
@@ -130,7 +131,7 @@ export function InventoryTab({ reportAccessToken }: { reportAccessToken: string 
           </Button>
         </div>
         <div className="text-text-tertiary text-xs">
-          Days-of-supply = on-hand ÷ (units sold in window ÷ {velocityWindow}). NULL when there are no sales in window.
+          Days left is how long the stock lasts at the pace of the last {velocityWindow} days. Blank when nothing sold.
         </div>
       </div>
 
@@ -143,7 +144,7 @@ export function InventoryTab({ reportAccessToken }: { reportAccessToken: string 
             <Stat label="Net at cost" value={formatMoneyWithCurrency(data.totalAtCostPesewas)}
               onClick={() => setFilter('all')} active={filter === 'all'} />
             <Stat label="Net at retail" value={formatMoneyWithCurrency(data.totalAtRetailPesewas)} />
-            <Stat label="Active SKUs" value={String(data.activeSkuCount)}
+            <Stat label="Active products" value={String(data.activeSkuCount)}
               onClick={() => setFilter('inStock')} active={filter === 'inStock'} />
             <Stat label="Below reorder" value={String(data.belowReorderCount)} tone="warning"
               onClick={() => setFilter('belowReorder')} active={filter === 'belowReorder'} />
@@ -153,8 +154,8 @@ export function InventoryTab({ reportAccessToken }: { reportAccessToken: string 
 
           <section className="panel">
             <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-              <h3 className="text-text-secondary uppercase tracking-wider text-xs">
-                Stock valuation · {sorted.length} of {data.activeSkuCount} SKUs
+              <h3 className="text-base font-semibold text-text-primary">
+                Stock valuation · {sorted.length} of {data.activeSkuCount} products
                 {filter !== 'all' && <span className="ml-2 text-text-tertiary">filter: {filter}</span>}
               </h3>
               <div className="text-text-tertiary text-xs">click a column to sort</div>
@@ -172,7 +173,7 @@ export function InventoryTab({ reportAccessToken }: { reportAccessToken: string 
                     <SortHeader label="On hand" col="onHand" current={sort} dir={dir} onSort={clickSort} />
                     <SortHeader label="Net cost" col="atCost" current={sort} dir={dir} onSort={clickSort} />
                     <SortHeader label="Net retail" col="atRetail" current={sort} dir={dir} onSort={clickSort} />
-                    <SortHeader label="DoS" col="dos" current={sort} dir={dir} onSort={clickSort} />
+                    <SortHeader label="Days left" col="dos" current={sort} dir={dir} onSort={clickSort} />
                     <SortHeader label="Last sold" col="lastSold" current={sort} dir={dir} onSort={clickSort} align="left" />
                   </TableRow>
                 </TableHeader>
@@ -208,7 +209,7 @@ export function InventoryTab({ reportAccessToken }: { reportAccessToken: string 
                       </TableCell>
                       <TableCell className="px-4 py-2 text-text-tertiary text-xs">
                         {r.lastSoldAt
-                          ? new Date(r.lastSoldAt).toLocaleDateString()
+                          ? formatDate(r.lastSoldAt)
                           : 'never'}
                       </TableCell>
                     </TableRow>
@@ -236,11 +237,11 @@ function Stat({ label, value, tone, onClick, active }: {
   return (
     <Tag onClick={onClick}
       className={[
-        'bg-bg-surface border p-4 text-left',
+        'panel p-4 text-left',
         active ? 'border-accent' : 'border-border',
         clickable ? 'hover:border-accent hover:bg-accent/5 cursor-pointer transition-colors' : '',
       ].join(' ')}>
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className={`text-xl font-bold tabular-nums mt-1 ${toneCls}`}>{value}</div>
     </Tag>
   );
@@ -260,7 +261,7 @@ function SortHeader<T extends string>({
   return (
     <TableHead className={`${align === 'left' ? 'text-left' : 'text-right'} px-4 py-2`}>
       <button onClick={() => onSort(col)}
-        className={`uppercase tracking-wider text-xs ${active ? 'text-accent' : 'hover:text-text-primary'}`}>
+        className={`text-sm ${active ? 'text-accent' : 'hover:text-text-primary'}`}>
         <span className="inline-flex items-center gap-1">{label}{active && (dir === 'desc' ? <ChevronDownIcon aria-label="descending" className="size-3.5" /> : <ChevronUpIcon aria-label="ascending" className="size-3.5" />)}</span>
       </button>
     </TableHead>

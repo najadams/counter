@@ -35,7 +35,7 @@ export function CustomerIntelligenceTab({ reportAccessToken }: { reportAccessTok
           <Stat label="Lifetime value" value={formatMoneyWithCurrency(totalValue)} />
           <Stat label="This month" value={formatMoneyWithCurrency(monthlyValue)} />
         </div>
-        <label className="text-text-secondary text-xs uppercase tracking-wider">
+        <label className="text-text-secondary text-sm">
           Inactive days
           <Input className="mt-1 w-24"
             type="number"
@@ -104,7 +104,7 @@ export function CustomerIntelligenceTab({ reportAccessToken }: { reportAccessTok
 function Header({ title, count }: { title: string; count: number }) {
   return (
     <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-      <h3 className="text-text-secondary uppercase tracking-wider text-xs">{title}</h3>
+      <h3 className="text-base font-semibold text-text-primary">{title}</h3>
       <span className="text-text-tertiary text-xs">{count}</span>
     </div>
   );
@@ -113,7 +113,7 @@ function Header({ title, count }: { title: string; count: number }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className="font-mono tnum text-xl mt-1">{value}</div>
     </div>
   );

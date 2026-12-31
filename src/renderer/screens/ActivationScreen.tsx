@@ -80,7 +80,7 @@ export default function ActivationScreen({
         </div>
 
         <div className="space-y-2">
-          <div className="text-xs text-text-tertiary uppercase tracking-wider">
+          <div className="text-sm text-text-secondary">
             Step 1 — send this machine code to your supplier
           </div>
           <div className="bg-bg-deep border-2 border-accent rounded p-5 text-center">
@@ -101,7 +101,7 @@ export default function ActivationScreen({
         </div>
 
         <form onSubmit={(e) => void submit(e)} className="space-y-2">
-          <div className="text-xs text-text-tertiary uppercase tracking-wider">
+          <div className="text-sm text-text-secondary">
             Step 2 — paste the key you get back
           </div>
           <Textarea className="p-3 font-mono text-xs tracking-wide resize-none"

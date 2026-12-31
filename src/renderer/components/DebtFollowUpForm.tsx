@@ -9,6 +9,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { NativeSelect } from './ui/native-select';
 import { Textarea } from './ui/textarea';
+import { codeLabel } from '../lib/labels';
 
 type ContactMethod = DebtContactMethod;
 type FollowupOutcome = DebtFollowupOutcome;
@@ -71,7 +72,7 @@ export function DebtFollowUpForm({
 
   return (
     <div className="panel p-4 flex flex-col gap-3">
-      <div className="text-text-secondary uppercase tracking-wider text-xs">Record follow-up</div>
+      <div className="text-base font-semibold text-text-primary">Record follow-up</div>
       <NativeSelect value={saleId} onChange={(e) => setSaleId(e.target.value)}>
         <option value="">Customer-level note</option>
         {sales.map((s) => (
@@ -83,12 +84,12 @@ export function DebtFollowUpForm({
       <div className="grid grid-cols-2 gap-2">
         <NativeSelect value={contactMethod} onChange={(e) => setContactMethod(e.target.value as ContactMethod)}>
           {(['CALL', 'WHATSAPP', 'VISIT', 'IN_PERSON', 'SMS', 'OTHER'] as ContactMethod[]).map((m) => (
-            <option key={m} value={m}>{m}</option>
+            <option key={m} value={m}>{codeLabel(m)}</option>
           ))}
         </NativeSelect>
         <NativeSelect value={outcome} onChange={(e) => setOutcome(e.target.value as FollowupOutcome)}>
           {(['REMINDER_SENT', 'PROMISED_TO_PAY', 'PART_PAID', 'NO_ANSWER', 'DISPUTED', 'REFUSED', 'OTHER'] as FollowupOutcome[]).map((o) => (
-            <option key={o} value={o}>{o}</option>
+            <option key={o} value={o}>{codeLabel(o)}</option>
           ))}
         </NativeSelect>
       </div>
@@ -96,7 +97,7 @@ export function DebtFollowUpForm({
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
         placeholder="Notes" />
-      <label className="text-text-secondary text-xs uppercase tracking-wider">Next follow-up</label>
+      <label className="text-text-secondary text-sm">Next follow-up</label>
       <Input type="date" value={nextFollowUpAt} onChange={(e) => setNextFollowUpAt(e.target.value)} />
       {outcome === 'PROMISED_TO_PAY' && (
         <div className="grid grid-cols-2 gap-2">

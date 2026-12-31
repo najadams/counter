@@ -29,7 +29,7 @@ export function AppearanceTab() {
   return (
     <div className="max-w-6xl flex flex-col gap-8">
       <section>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">Theme</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-3">Theme</h2>
         <div className="grid grid-cols-2 @6xl:grid-cols-4 gap-3">
           <ThemeCard
             label="Light"
@@ -236,7 +236,7 @@ function ReceiptSection(): JSX.Element {
   if (!loaded) {
     return (
       <section className="border-t border-border-subtle pt-6">
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">Receipts</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-3">Receipts</h2>
         <p className="text-text-tertiary text-sm">Loading…</p>
       </section>
     );
@@ -244,7 +244,7 @@ function ReceiptSection(): JSX.Element {
   if (loadError || !draft) {
     return (
       <section className="border-t border-border-subtle pt-6">
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-3">Receipts</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-3">Receipts</h2>
         <p className="text-rose-400 text-sm">Could not load receipt settings: {loadError ?? 'unknown error'}</p>
       </section>
     );
@@ -253,7 +253,7 @@ function ReceiptSection(): JSX.Element {
   return (
     <section className="border-t border-border-subtle pt-6 space-y-4">
       <div>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Receipts</h2>
+        <h2 className="text-base font-semibold text-text-primary">Receipts</h2>
         <p className="text-xs text-text-tertiary mt-1">
           Header, footer, layout — applied to every printed receipt and the on-screen reprint preview.
         </p>
@@ -432,7 +432,7 @@ function ReceiptSection(): JSX.Element {
             </Button>
             {!isOwner && (
               <span className="text-xs text-text-tertiary">
-                Only OWNER or FOUNDER can change receipt settings.
+                Only an owner or founder can change receipt settings.
               </span>
             )}
           </div>
@@ -445,11 +445,11 @@ function ReceiptSection(): JSX.Element {
 
         {/* Live preview */}
         <div className="lg:sticky lg:top-4">
-          <div className="text-text-secondary uppercase tracking-wider text-xs mb-2">
+          <div className="text-text-secondary text-sm mb-2">
             Live preview · {draft.paperWidthMm} mm
           </div>
           <div
-            className="bg-white shadow-2xl border border-border-strong"
+            className="rounded-lg bg-white shadow-2xl border border-border-strong"
             style={{ width: `${Math.round(draft.paperWidthMm * 3.78)}px` }}
           >
             <ReceiptBody
@@ -483,7 +483,7 @@ function ReceiptSection(): JSX.Element {
 function FormGroup({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
     <div className="space-y-2">
-      <div className="text-text-secondary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className="space-y-3 pl-1">{children}</div>
     </div>
   );
@@ -587,7 +587,7 @@ function PrinterSetupField({
   }
 
   return (
-    <div className="border border-border bg-bg-surface p-3 space-y-3">
+    <div className="rounded-lg border border-border bg-bg-surface p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-sm text-text-secondary">{label}</div>
@@ -629,13 +629,13 @@ function PrinterSetupField({
       />
 
       {mode === 'same' && (
-        <div className="text-xs text-text-tertiary border border-border-subtle bg-bg-deep px-3 py-2">
+        <div className="rounded-lg text-xs text-text-tertiary border border-border-subtle bg-bg-deep px-3 py-2">
           Phone and tablet sales print on the Counter printer. Choose another type only if the door has its own printer.
         </div>
       )}
 
       {mode === 'default' && (
-        <div className="text-xs text-text-tertiary border border-border-subtle bg-bg-deep px-3 py-2">
+        <div className="rounded-lg text-xs text-text-tertiary border border-border-subtle bg-bg-deep px-3 py-2">
           Uses the default printer of the computer running Counter. Phones and tablets print here too:
           their receipts come out of this computer's printer. Install the printer's driver, set it as
           the default printer, then use Test print.
@@ -736,7 +736,7 @@ function InstalledPrinterPicker({
       )}
 
       {!printers.loading && !hasUsb && (
-        <div className="text-xs text-text-tertiary border border-border-subtle bg-bg-deep px-3 py-2 space-y-2">
+        <div className="rounded-lg text-xs text-text-tertiary border border-border-subtle bg-bg-deep px-3 py-2 space-y-2">
           <div>
             {printers.list.length === 0 ? 'No printers are installed on this computer.' : 'No USB printer is installed.'}{' '}
             {printers.canSetupUsb
@@ -861,7 +861,7 @@ function ThemeCard({
       <div className="mb-3">{swatch}</div>
       <div className="flex items-center gap-2">
         <span className="text-sm font-semibold text-text-primary">{label}</span>
-        {active && <span className="text-[10px] uppercase tracking-wider text-accent">Active</span>}
+        {active && <span className="text-xs text-accent">Active</span>}
       </div>
       <span className="text-xs text-text-tertiary mt-1">{description}</span>
     </button>
@@ -871,7 +871,7 @@ function ThemeCard({
 function Swatch({ bg, fg, accent, border }: { bg: string; fg: string; accent: string; border: string }) {
   return (
     <div
-      className="w-full h-16 border flex items-end gap-1 p-2"
+      className="rounded-lg w-full h-16 border flex items-end gap-1 p-2"
       style={{ background: bg, borderColor: border }}>
       <span className="block w-6 h-3" style={{ background: accent }} />
       <span className="block w-10 h-2" style={{ background: fg, opacity: 0.7 }} />
@@ -882,7 +882,7 @@ function Swatch({ bg, fg, accent, border }: { bg: string; fg: string; accent: st
 
 function DiagonalSwatch() {
   return (
-    <div className="w-full h-16 border border-border-strong relative overflow-hidden">
+    <div className="rounded-lg w-full h-16 border border-border-strong relative overflow-hidden">
       <div className="absolute inset-0" style={{ background: '#0A1316' }} />
       <div
         className="absolute inset-0"

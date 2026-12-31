@@ -10,6 +10,8 @@ import { Dialog, DialogContent } from '../../components/ui/dialog';
 import { Button } from '../../components/ui/button';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Input } from '../../components/ui/input';
+import { formatDate, formatDateTime } from '../../lib/dates';
+import { codeLabel, roleLabel } from '../../lib/labels';
 
 interface Row {
   id: string; productId: string; productName: string; productSku: string;
@@ -75,7 +77,7 @@ export function BreakageReviewTab() {
   if (!isReviewer) {
     return (
       <div className="bg-bg-elevated border border-border-subtle p-6 rounded text-text-tertiary">
-        Breakage review is restricted to SUPERVISOR, OWNER, and FOUNDER roles.
+        Breakage review is for supervisors, owners and founders only.
       </div>
     );
   }
@@ -95,25 +97,25 @@ export function BreakageReviewTab() {
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-5 gap-3">
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">Worker</span>
+          <span className="block text-sm text-text-secondary mb-1">Worker</span>
           <NativeSelect value={filterWorker} onChange={(e) => setFilterWorker(e.target.value)}>
             <option value="">— anyone —</option>
-            {workers.map((w) => <option key={w.id} value={w.id}>{w.fullName} ({w.role})</option>)}
+            {workers.map((w) => <option key={w.id} value={w.id}>{w.fullName} ({roleLabel(w.role)})</option>)}
           </NativeSelect>
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">Cause</span>
+          <span className="block text-sm text-text-secondary mb-1">Cause</span>
           <NativeSelect value={filterCause} onChange={(e) => setFilterCause(e.target.value)}>
             <option value="">— any —</option>
-            {causes.map((c) => <option key={c} value={c}>{c}</option>)}
+            {causes.map((c) => <option key={c} value={c}>{codeLabel(c)}</option>)}
           </NativeSelect>
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">From</span>
+          <span className="block text-sm text-text-secondary mb-1">From</span>
           <Input type="date" value={filterFromDate} onChange={(e) => setFilterFromDate(e.target.value)} />
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">To</span>
+          <span className="block text-sm text-text-secondary mb-1">To</span>
           <Input type="date" value={filterToDate} onChange={(e) => setFilterToDate(e.target.value)} />
         </label>
         <div className="flex items-end gap-2">
@@ -136,10 +138,10 @@ export function BreakageReviewTab() {
         {totalPages > 1 && (
           <div className="flex items-center gap-2 text-text-tertiary">
             <Button size="sm" disabled={page === 0}
-              onClick={() => { setPage(p => Math.max(0, p - 1)); setTimeout(() => void refresh(), 0); }}>prev</Button>
+              onClick={() => { setPage(p => Math.max(0, p - 1)); setTimeout(() => void refresh(), 0); }}>Previous</Button>
             <span>{page + 1} / {totalPages}</span>
             <Button size="sm" disabled={page + 1 >= totalPages}
-              onClick={() => { setPage(p => p + 1); setTimeout(() => void refresh(), 0); }}>next</Button>
+              onClick={() => { setPage(p => p + 1); setTimeout(() => void refresh(), 0); }}>Next</Button>
           </div>
         )}
       </div>
@@ -169,7 +171,7 @@ export function BreakageReviewTab() {
             <div className="rounded-lg bg-bg-modal px-3 py-2 text-text-secondary text-sm text-center">
               {openPhoto.row.productName} · qty {openPhoto.row.quantity} ·
               loss {formatMoneyWithCurrency(openPhoto.row.totalLossPesewas)} ·
-              by {openPhoto.row.workerName} · {new Date(openPhoto.row.createdAt).toLocaleString()}
+              by {openPhoto.row.workerName} · {formatDateTime(openPhoto.row.createdAt)}
               <div className="text-text-tertiary text-xs">click anywhere to close</div>
             </div>
           </DialogContent>
@@ -203,10 +205,10 @@ function BreakageCard({ row, onOpenPhoto }: { row: Row; onOpenPhoto: () => void 
         <div className="text-text-tertiary text-xs">{row.productSku} · qty {row.quantity}</div>
         <div className="flex justify-between items-center pt-1">
           <span className="text-warning font-semibold">{formatMoneyWithCurrency(row.totalLossPesewas)}</span>
-          <span className="text-text-tertiary text-xs">{row.cause}</span>
+          <span className="text-text-tertiary text-xs">{codeLabel(row.cause)}</span>
         </div>
         <div className="text-xs text-text-tertiary pt-1 border-t border-border-subtle/50">
-          {row.workerName} · {new Date(row.createdAt).toLocaleDateString()}
+          {row.workerName} · {formatDate(row.createdAt)}
           {row.deductedFromWages && <span className="ml-2 text-warning">deducted</span>}
         </div>
       </div>

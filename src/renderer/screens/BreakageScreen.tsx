@@ -99,22 +99,18 @@ export default function BreakageScreen({ onExit }: { onExit: () => void }) {
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle={FRIENDLY_UI_ENABLED ? "Damaged stock" : "breakage"} onBack={onExit} />
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-5">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Break / leak / expire</h2>
-          <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
-        </div>
-        {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+      <main className="flex-1 max-w-4xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
+        {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
 
         <Input className="h-12 px-4"
           ref={searchRef} type="text" value={query} onChange={(e) => setQuery(e.target.value)}
           placeholder="Search product (SKU or name)…" />
-        <ul className="panel max-h-48 overflow-y-auto">
+        <ul className="panel max-h-80 divide-y divide-border overflow-y-auto">
           {hits.map((p) => (
             <li key={p.id}>
               <button
                 onClick={() => setSelected(p)}
-                className={`w-full text-left px-4 py-2 flex justify-between border-b border-border ${selected?.id === p.id ? 'bg-accent/10' : 'hover:bg-bg-surface'}`}>
+                className={`w-full text-left px-4 py-2 flex items-center justify-between gap-3 ${selected?.id === p.id ? 'bg-accent/10' : 'hover:bg-bg-surface'}`}>
                 <span>{p.name} <span className="text-text-tertiary text-xs">{p.sku}</span></span>
                 <span className="text-text-tertiary text-sm">{p.unitsOnHand} on hand · cost {formatMoney(p.costPricePesewas)}</span>
               </button>
@@ -128,7 +124,7 @@ export default function BreakageScreen({ onExit }: { onExit: () => void }) {
             <div className="text-text-primary">{selected.name} <span className="text-text-tertiary text-xs">{selected.sku}</span></div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="text-text-secondary text-xs uppercase tracking-wider">Quantity</label>
+                <label className="text-text-secondary text-sm">Quantity</label>
                 <div className="flex items-center gap-2 mt-1">
                   <Button onClick={() => setQuantity((q) => Math.max(1, q - 1))}>−</Button>
                   <span className="font-mono tnum text-2xl w-12 text-center">{quantity}</span>
@@ -136,7 +132,7 @@ export default function BreakageScreen({ onExit }: { onExit: () => void }) {
                 </div>
               </div>
               <div>
-                <label className="text-text-secondary text-xs uppercase tracking-wider">Cause</label>
+                <label className="text-text-secondary text-sm">Cause</label>
                 <NativeSelect className="mt-1"
                   value={cause} onChange={(e) => setCause(e.target.value as Cause)}>
                   {CAUSES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
@@ -149,7 +145,7 @@ export default function BreakageScreen({ onExit }: { onExit: () => void }) {
              
               rows={2} />
             <div className="flex flex-col gap-2">
-              <label className="text-text-secondary text-xs uppercase tracking-wider">Photo (required)</label>
+              <label className="text-text-secondary text-sm">Photo (required)</label>
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={pickFile}
                 className="text-text-primary file:bg-accent file:text-ink file:border-0 file:px-4 file:py-2 file:font-semibold file:cursor-pointer" />
               {photoPreview && (

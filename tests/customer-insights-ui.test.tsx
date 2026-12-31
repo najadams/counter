@@ -72,10 +72,10 @@ afterEach(() => cleanup());
 describe('Customers page → Activity', () => {
   it('switches from Who owes to Activity', async () => {
     render(<CustomersScreen onExit={() => {}} />);
-    expect(await screen.findByText('TOTAL OWED')).toBeInTheDocument();
+    expect(await screen.findByText('Total owed')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
     expect(await screen.findByText('Auntie Esi')).toBeInTheDocument();
-    expect(screen.queryByText('TOTAL OWED')).not.toBeInTheDocument();
+    expect(screen.queryByText('Total owed')).not.toBeInTheDocument();
   });
 
   it('opens on customers who have gone quiet, and filters by status', async () => {

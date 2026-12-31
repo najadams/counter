@@ -11,6 +11,7 @@ import { Badge } from './ui/badge';
 import { Segmented } from './ui/segmented';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { ACTIVITY_LABEL, ACTIVITY_TONE, daysAgoLabel, gapLabel } from './CustomerActivityView';
+import { formatDate } from '../lib/dates';
 
 type Period = '30' | '90' | '365' | 'all';
 const PERIODS: Array<{ value: Period; label: string }> = [
@@ -26,7 +27,7 @@ function daysSince(iso: string | null): number | null {
 }
 
 function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatDate(iso);
 }
 
 export function CustomerBuysPanel({ customerId }: { customerId: string }) {
@@ -69,7 +70,7 @@ export function CustomerBuysPanel({ customerId }: { customerId: string }) {
 
       <div className="grid lg:grid-cols-[2fr_1fr] gap-4 items-start">
         <div className="panel overflow-hidden">
-          <div className="px-4 py-3 text-text-secondary uppercase tracking-wider text-xs border-b border-border">Products</div>
+          <div className="text-base font-semibold text-text-primary px-4 py-3 border-b border-border">Products</div>
           <Table>
             <TableHeader>
               <TableRow>
@@ -115,7 +116,7 @@ export function CustomerBuysPanel({ customerId }: { customerId: string }) {
 
         <div className="flex flex-col gap-4">
           <div className="panel">
-            <div className="px-4 py-3 text-text-secondary uppercase tracking-wider text-xs border-b border-border">Stopped buying</div>
+            <div className="text-base font-semibold text-text-primary px-4 py-3 border-b border-border">Stopped buying</div>
             <ul className="divide-y divide-border text-sm">
               {data.stoppedBuying.map((s) => (
                 <li key={s.productId} className="px-4 py-2">
@@ -140,7 +141,7 @@ export function CustomerBuysPanel({ customerId }: { customerId: string }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="panel p-4">
-      <div className="text-text-secondary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className="font-mono tnum text-xl mt-1">{value}</div>
     </div>
   );
@@ -152,7 +153,7 @@ function MonthlyBars({ monthly }: { monthly: CustomerProductInsights['monthly'] 
   const label = (month: string) => new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' });
   return (
     <div className="panel">
-      <div className="px-4 py-3 text-text-secondary uppercase tracking-wider text-xs border-b border-border">Spend by month</div>
+      <div className="text-base font-semibold text-text-primary px-4 py-3 border-b border-border">Spend by month</div>
       <div className="px-4 pt-4 pb-2">
         <div className="flex items-end gap-0.5 h-28 border-b border-border-subtle" role="list" aria-label="Spend by month, last 12 months">
           {monthly.map((m) => {

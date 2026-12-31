@@ -142,7 +142,7 @@ export function BackupsTab() {
   return (
     <div className="max-w-3xl flex flex-col gap-6">
       <section className="space-y-3">
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Backup health</h2>
+        <h2 className="text-base font-semibold text-text-primary">Backup health</h2>
         {loadError && <Inline kind="danger" text={'Could not read backup status: ' + loadError} />}
         {heartbeat && <HeartbeatCard heartbeat={heartbeat} />}
 
@@ -161,7 +161,7 @@ export function BackupsTab() {
 
       <section className="space-y-3 border-t border-border-subtle pt-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Recent backups</h2>
+          <h2 className="text-base font-semibold text-text-primary">Recent backups</h2>
           <Button variant="link" className="text-text-secondary hover:text-text-primary text-xs" onClick={() => void reveal()}>
             Open in {macLike() ? 'Finder' : 'file browser'}
           </Button>
@@ -171,7 +171,7 @@ export function BackupsTab() {
       </section>
 
       <section className="space-y-3 border-t border-border-subtle pt-6">
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Backup destination</h2>
+        <h2 className="text-base font-semibold text-text-primary">Backup destination</h2>
 
         <label className="block text-sm space-y-1">
           <span className="text-text-secondary">Target directory</span>
@@ -226,7 +226,7 @@ export function BackupsTab() {
           </Button>
           {!isOwner && (
             <span className="text-xs text-text-tertiary">
-              Only OWNER or FOUNDER can change these settings.
+              Only an owner or founder can change these settings.
             </span>
           )}
         </div>
@@ -309,7 +309,7 @@ function HistoryList({ history }: { history: BackupListHistoryResponse }) {
           ? "Could not read the target folder: " + (history.errorDetail ?? 'unknown error')
           : "No backups in " + history.targetDir + " yet.";
     return (
-      <div className="text-xs text-text-tertiary border border-border-subtle px-3 py-4">
+      <div className="rounded-lg text-xs text-text-tertiary border border-border-subtle px-3 py-4">
         {message}
       </div>
     );

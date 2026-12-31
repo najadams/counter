@@ -467,7 +467,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
               </section>
             ) : (
             <>
-            <h2 className="text-text-secondary uppercase tracking-wider text-xs">Closing cash count (blind)</h2>
+            <h2 className="text-base font-semibold text-text-primary">Closing cash count (blind)</h2>
             <p className="text-text-tertiary text-sm">
               Count the cash in the till. Type the total. You will not see the expected amount until you confirm — invariant 9.
             </p>
@@ -494,7 +494,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
 
         {step === 'reconciled' && reconciled && (
           <div className="flex flex-col gap-4">
-            <h2 className={FRIENDLY_UI_ENABLED ? "text-3xl font-semibold" : "text-text-secondary uppercase tracking-wider text-xs"}>{FRIENDLY_UI_ENABLED ? "Shift closed" : "Reconciliation"}</h2>
+            <h2 className={FRIENDLY_UI_ENABLED ? "text-3xl font-semibold" : "text-text-secondary text-sm"}>{FRIENDLY_UI_ENABLED ? "Shift closed" : "Reconciliation"}</h2>
             <div className="panel divide-y divide-border">
               <Row label="Counted"  value={formatMoneyWithCurrency(reconciled.countedPesewas)} />
               <Row label="Expected" value={formatMoneyWithCurrency(reconciled.expectedPesewas)} />
@@ -538,7 +538,7 @@ function BackupResultBlock({
     const size = backup.sizeBytes ? formatBytes(backup.sizeBytes) : '';
     if (backup.fellBackToDefault) {
       return (
-        <div className="border border-warning bg-warning/10 text-warning px-4 py-3 text-sm space-y-1">
+        <div className="rounded-lg border border-warning bg-warning/10 text-warning px-4 py-3 text-sm space-y-1">
           <div className="flex items-center justify-between gap-2">
             <div className="font-semibold">Backup saved locally — configured target was unavailable</div>
             {backup.dbDest && <RevealLink path={backup.dbDest} />}
@@ -549,7 +549,7 @@ function BackupResultBlock({
       );
     }
     return (
-      <div className="border border-success bg-success/10 text-success px-4 py-3 text-sm">
+      <div className="rounded-lg border border-success bg-success/10 text-success px-4 py-3 text-sm">
         <div className="flex items-center justify-between gap-2">
           <div className="font-semibold">Backup saved</div>
           {backup.dbDest && <RevealLink path={backup.dbDest} />}
@@ -560,7 +560,7 @@ function BackupResultBlock({
   }
 
   return (
-    <div className="border border-danger bg-danger/10 text-danger px-4 py-3 text-sm space-y-2">
+    <div className="rounded-lg border border-danger bg-danger/10 text-danger px-4 py-3 text-sm space-y-2">
       <div className="font-semibold">Backup failed — shift is closed but no off-site copy was written</div>
       <div className="text-xs text-text-secondary">{backup.error ?? 'Unknown error.'}</div>
       <div className="text-xs text-text-secondary">
@@ -626,7 +626,7 @@ function Row({ label, value, tone = 'ok' }: { label: string; value: string; tone
   const c = tone === 'bad' ? 'text-danger' : tone === 'warn' ? 'text-warning' : 'text-text-primary';
   return (
     <div className="flex items-center justify-between px-6 py-4">
-      <span className="text-text-secondary uppercase tracking-wider text-xs">{label}</span>
+      <span className="text-text-secondary text-sm">{label}</span>
       <span className={`font-mono tnum text-lg ${c}`}>{value}</span>
     </div>
   );

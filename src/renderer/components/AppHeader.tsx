@@ -21,6 +21,7 @@ import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
 import { TaskIllustration } from './friendly/TaskIllustration';
 import { Button } from './ui/button';
 import { useAppShell } from './AppShell';
+import { formatTime } from '../lib/dates';
 
 export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled = false, actions }: {
   subtitle?: string;
@@ -57,7 +58,7 @@ export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled =
           {actions}
           {worker && shiftOpened && (
             <span className="hidden text-sm text-text-secondary md:inline">
-              Shift open since <span className="tnum text-text-primary">{new Date(shiftOpened).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+              Shift open since <span className="tnum text-text-primary">{formatTime(shiftOpened)}</span>
             </span>
           )}
           {worker && (
@@ -103,7 +104,7 @@ export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled =
             {actions}
             {worker && shiftOpened && (
               <span className="text-text-secondary">
-                Shift open since <span className="text-text-primary tnum">{new Date(shiftOpened).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                Shift open since <span className="text-text-primary tnum">{formatTime(shiftOpened)}</span>
               </span>
             )}
             {worker && (
@@ -142,16 +143,16 @@ export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled =
           {actions}
           {worker && shiftOpened && opening !== null && (
             <div className="flex items-baseline gap-2">
-              <span className="text-text-secondary uppercase tracking-wider text-xs">Shift</span>
+              <span className="text-text-secondary text-sm">Shift</span>
               <span className="font-mono tnum text-text-primary">
-                opened {new Date(shiftOpened).toLocaleTimeString()} · {formatMoneyWithCurrency(opening)}
+                opened {formatTime(shiftOpened)} · {formatMoneyWithCurrency(opening)}
               </span>
             </div>
           )}
           {worker && (
             <div className="flex items-baseline gap-2">
               <span className="text-text-primary">{worker}</span>
-              <span className="text-text-tertiary text-xs uppercase tracking-wider">{role}</span>
+              <span className="text-text-secondary text-sm">{role}</span>
             </div>
           )}
         </div>

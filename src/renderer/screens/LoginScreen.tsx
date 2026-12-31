@@ -13,6 +13,7 @@ import { NumberPad } from '../components/friendly/NumberPad';
 import { TaskIllustration } from '../components/friendly/TaskIllustration';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { roleLabel } from '../lib/labels';
 
 interface Candidate { id: string; fullName: string; role: string }
 
@@ -181,7 +182,7 @@ export default function LoginScreen() {
                     ].join(' ')}
                   >
                     <span className="text-base">{c.fullName}</span>
-                    <span className="text-text-tertiary text-xs uppercase tracking-wider">{c.role}</span>
+                    <span className="text-text-secondary text-sm">{roleLabel(c.role)}</span>
                   </button>
                 </li>
               );

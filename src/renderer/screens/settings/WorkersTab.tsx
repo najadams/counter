@@ -12,6 +12,8 @@ import { Field } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { roleLabel } from '../../lib/labels';
+import { Badge } from '../../components/ui/badge';
 
 interface AdminWorker {
   id: string; fullName: string; phone: string; role: string; active: boolean;
@@ -87,18 +89,18 @@ export function WorkersTab() {
         <Button
           onClick={() => isAdmin && setShowPrint(true)}
           disabled={!isAdmin}
-          title={isAdmin ? '' : 'OWNER or FOUNDER role required'}>
+          title={isAdmin ? '' : 'Only an owner or founder can do this'}>
           Print PIN cards
         </Button>
         <Button variant="primary"
           onClick={() => isAdmin && setShowAdd(true)}
           disabled={!isAdmin}
-          title={isAdmin ? '' : 'OWNER or FOUNDER role required to add workers'}>
+          title={isAdmin ? '' : 'Only an owner or founder can add workers'}>
           + Add worker
         </Button>
       </div>
 
-      {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+      {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
       {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
       <div className="panel overflow-hidden">
@@ -121,33 +123,33 @@ export function WorkersTab() {
                   {w.id === myWorkerId && <span className="text-accent text-xs ml-2">you</span>}
                 </TableCell>
                 <TableCell className="px-4 py-3 font-mono tnum">{w.phone}</TableCell>
-                <TableCell className="px-4 py-3">{w.role}</TableCell>
+                <TableCell className="px-4 py-3">{roleLabel(w.role)}</TableCell>
                 <TableCell className="px-4 py-3 text-right font-mono tnum">{formatMoneyWithCurrency(w.baseSalaryPesewas)}</TableCell>
                 <TableCell className="px-4 py-3">
                   {w.terminatedAt
-                    ? <span className="text-text-tertiary">terminated {w.terminatedAt}</span>
+                    ? <Badge>Left {w.terminatedAt}</Badge>
                     : w.active
-                      ? <span className="text-success">active</span>
-                      : <span className="text-warning">inactive</span>}
+                      ? <Badge tone="success">Active</Badge>
+                      : <Badge tone="warning">Inactive</Badge>}
                 </TableCell>
-                <TableCell className="px-4 py-3 text-right space-x-2">
+                <TableCell className="px-4 py-3 text-right whitespace-nowrap space-x-1">
                   {w.id === myWorkerId ? (
                     <span className="text-text-tertiary text-xs">—</span>
                   ) : isAdmin ? (
                     <>
                       {!w.terminatedAt && w.active && (
-                        <Button variant="link" className="text-text-tertiary hover:text-warning no-underline hover:underline text-xs" onClick={() => deactivate(w.id)}>deactivate</Button>
+                        <Button size="sm" variant="ghost" onClick={() => deactivate(w.id)}>Deactivate</Button>
                       )}
                       {!w.terminatedAt && !w.active && (
-                        <Button variant="link" className="text-text-tertiary hover:text-success no-underline hover:underline text-xs" onClick={() => reactivate(w.id)}>reactivate</Button>
+                        <Button size="sm" variant="ghost" onClick={() => reactivate(w.id)}>Reactivate</Button>
                       )}
-                      <Button variant="link" className="text-text-tertiary hover:text-accent no-underline hover:underline text-xs" onClick={() => setResetPinFor(w)}>reset PIN</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setResetPinFor(w)}>Reset PIN</Button>
                       {!w.terminatedAt && (
-                        <Button variant="link" className="text-text-tertiary hover:text-danger no-underline hover:underline text-xs" onClick={() => setTerminateFor(w)}>terminate</Button>
+                        <Button size="sm" variant="danger" onClick={() => setTerminateFor(w)}>Terminate</Button>
                       )}
                     </>
                   ) : (
-                    <span className="text-text-tertiary text-xs">admin only</span>
+                    <span className="text-text-tertiary text-xs">Owner only</span>
                   )}
                 </TableCell>
               </TableRow>
@@ -199,7 +201,7 @@ export function WorkersTab() {
               below somewhere safe — this is the only time it will be shown.
             </p>
             <div className="bg-bg-surface border-2 border-accent rounded-xl p-6 text-center">
-              <div className="text-xs text-text-tertiary uppercase tracking-wider mb-2">Recovery code</div>
+              <div className="text-base font-semibold text-text-primary mb-2">Recovery code</div>
               <div className="font-mono text-2xl font-bold tracking-widest break-all">{regeneratedCode}</div>
               <div className="text-xs text-text-tertiary mt-3">
                 Hyphens and case are ignored when typed.
@@ -257,7 +259,7 @@ function AddWorkerModal({ onCancel, onAdded, onError }: { onCancel: () => void; 
         </Field>
         <Field label="Role">
           <NativeSelect value={role} onChange={(e) => setRole(e.target.value as typeof ROLE_OPTIONS[number])} className="h-11">
-            {ROLE_OPTIONS.map((r) => <option key={r}>{r}</option>)}
+            {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
           </NativeSelect>
         </Field>
         <Field label="PIN (4-6 digits)">

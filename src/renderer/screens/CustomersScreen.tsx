@@ -123,8 +123,8 @@ export default function CustomersScreen({ onExit, startWith, backLabel }: {
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="Customers" onBack={onExit} />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-12 py-6 flex flex-col gap-5">
-        <div className="flex items-center justify-between gap-3">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented label="Customers view" value={view} onChange={setView}
             options={[{ value: 'owes', label: 'Who owes' }, { value: 'chase', label: 'To chase' }, { value: 'activity', label: 'Activity' }]} />
           <div className="flex items-center gap-3">
@@ -132,7 +132,6 @@ export default function CustomersScreen({ onExit, startWith, backLabel }: {
               onClick={() => setShowAdd(true)}>
               + Add customer
             </Button>
-            <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
           </div>
         </div>
 
@@ -159,7 +158,7 @@ export default function CustomersScreen({ onExit, startWith, backLabel }: {
         )}
 
         {view === 'owes' && aging && (
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <KPI label="0–30 days" value={formatMoney(aging.bucket0_30)} tone="ok"
               onClick={() => setBucket(bucket === 'bucket0_30' ? null : 'bucket0_30')}
               active={bucket === 'bucket0_30'} />
@@ -172,25 +171,25 @@ export default function CustomersScreen({ onExit, startWith, backLabel }: {
             <KPI label="90+ days" value={formatMoney(aging.bucket90_plus)} tone="bad"
               onClick={() => setBucket(bucket === 'bucket90_plus' ? null : 'bucket90_plus')}
               active={bucket === 'bucket90_plus'} />
-            <KPI label="TOTAL OWED" value={formatMoneyWithCurrency(aging.total)} large />
+            <KPI label="Total owed" value={formatMoneyWithCurrency(aging.total)} large />
           </div>
         )}
 
         {view === 'owes' && (<>
-        <div className="flex items-center gap-3">
-          <Input className="flex-1" value={filter} onChange={(e) => setFilter(e.target.value)}
+        <div className="flex flex-wrap items-center gap-3">
+          <Input className="min-w-60 flex-1" value={filter} onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter by customer, company, or phone…" />
           <label className="flex items-center gap-2 text-text-secondary text-sm">
             <input type="checkbox" checked={includeBlocked} onChange={(e) => setIncludeBlocked(e.target.checked)} />
-            include blocked
+            Include blocked
           </label>
           <label className="flex items-center gap-2 text-text-secondary text-sm">
             <input type="checkbox" checked={includeZero} onChange={(e) => setIncludeZero(e.target.checked)} />
-            include 0-balance
+            Include customers who owe nothing
           </label>
           {bucket && (
             <Button variant="ghost" onClick={() => setBucket(null)}>
-              clear bucket: {BUCKET_LABEL[bucket]} <XIcon aria-hidden="true" />
+              Clear: {BUCKET_LABEL[bucket]} <XIcon aria-hidden="true" />
             </Button>
           )}
         </div>
@@ -278,8 +277,8 @@ function KPI({ label, value, tone = 'ok', large, onClick, active }: {
   const border = active ? 'border-accent' : 'border-border';
   const inner = (
     <>
-      <div className="text-text-secondary uppercase tracking-wider text-xs">{label}</div>
-      <div className={`font-mono tnum mt-1 ${large ? 'text-2xl text-accent' : 'text-xl ' + c}`}>{value}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
+      <div className={`font-mono tnum mt-1 font-semibold ${large ? 'text-2xl text-accent' : 'text-xl ' + c}`}>{value}</div>
     </>
   );
   return onClick ? (

@@ -143,7 +143,7 @@ export function DataTransferTab() {
     return (
       <div className="max-w-3xl">
         <p className="text-sm text-text-secondary">
-          Only OWNER or FOUNDER can export or import catalog data.
+          Only an owner or founder can export or import catalog data.
         </p>
       </div>
     );
@@ -153,7 +153,7 @@ export function DataTransferTab() {
     <div className="max-w-4xl flex flex-col gap-8">
       {/* ---------- EXPORT ---------- */}
       <section className="space-y-3">
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Export catalog</h2>
+        <h2 className="text-base font-semibold text-text-primary">Export catalog</h2>
         <p className="text-xs text-text-tertiary">
           Writes a portable JSON file containing the tables you tick. Sales,
           stock movements, audit log, workers, and shifts are <em>not</em>{' '}
@@ -161,7 +161,7 @@ export function DataTransferTab() {
         </p>
 
         <fieldset className="space-y-2 border border-border-subtle p-3">
-          <legend className="px-1 text-xs uppercase tracking-wider text-text-tertiary">Tables</legend>
+          <legend className="text-base font-semibold text-text-primary px-1">Tables</legend>
           {ALL_TABLES.map((t) => (
             <label key={t.key} className="flex items-start gap-2 cursor-pointer">
               <input
@@ -202,7 +202,7 @@ export function DataTransferTab() {
 
       {/* ---------- IMPORT ---------- */}
       <section className="space-y-3 border-t border-border-subtle pt-6">
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Import catalog</h2>
+        <h2 className="text-base font-semibold text-text-primary">Import catalog</h2>
         <p className="text-xs text-text-tertiary">
           Pick a JSON file produced by Export. You'll see a dry-run report —
           nothing is written until you click <strong>Apply</strong>. By default,
@@ -262,7 +262,7 @@ export function DataTransferTab() {
 
         {applyReport && (
           <div className="space-y-2">
-            <div className="text-xs uppercase tracking-wider text-text-secondary">Apply result</div>
+            <div className="text-base font-semibold text-text-primary">Apply result</div>
             <ReportTable rows={applyReport} appliedView />
           </div>
         )}
@@ -285,7 +285,7 @@ function ReportTable({
   rows, appliedView = false,
 }: { rows: CatalogImportTableReport[]; appliedView?: boolean }) {
   return (
-    <div className="border border-border-subtle overflow-x-auto">
+    <div className="rounded-lg border border-border-subtle overflow-x-auto">
       <Table className="tnum">
         <TableHeader>
           <TableRow>

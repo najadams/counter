@@ -18,6 +18,8 @@ import { NavTab } from '../components/ui/nav-tab';
 import { Textarea } from '../components/ui/textarea';
 import { NativeSelect } from '../components/ui/native-select';
 import { Input } from '../components/ui/input';
+import { formatTime } from '../lib/dates';
+import { roleLabel } from '../lib/labels';
 
 type Tab = 'expenses' | 'drawings' | 'suppliers' | 'taxes';
 type CashDropCategory = CashDropListResponse['drops'][number]['category'];
@@ -64,8 +66,8 @@ export default function MoneyOutScreen({ shiftId, onExit }: { shiftId: string; o
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="Money out" onBack={onExit} />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 flex flex-col gap-5">
-        <nav aria-label="Money out" className="flex overflow-x-auto border-b border-border">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
+        <nav aria-label="Money out" className="flex overflow-x-auto overflow-y-hidden border-b border-border">
           <TabButton active={tab === 'expenses'} onClick={() => setTab('expenses')}>Expenses</TabButton>
           <TabButton active={tab === 'drawings'} onClick={() => setTab('drawings')}>Drawings & cash</TabButton>
           <TabButton active={tab === 'suppliers'} onClick={() => setTab('suppliers')}>Supplier payments</TabButton>
@@ -211,8 +213,8 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
         )}
 
         {needsSupervisor && (
-          <div className="mt-3 border border-warning/40 bg-warning/10 p-3">
-            <div className="text-warning text-xs uppercase tracking-wider mb-2">
+          <div className="rounded-lg mt-3 border border-warning/40 bg-warning/10 p-3">
+            <div className="text-warning text-sm mb-2">
               Supervisor approval
             </div>
             {cashierCanApprove && (
@@ -226,7 +228,7 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
                 onFocus={() => void ensureSupervisors()}
                 onChange={(e) => setSupervisorWorkerId(e.target.value)}>
                 <option value="">Pick supervisor</option>
-                {supervisors.map((s) => <option key={s.id} value={s.id}>{s.fullName} ({s.role})</option>)}
+                {supervisors.map((s) => <option key={s.id} value={s.id}>{s.fullName} ({roleLabel(s.role)})</option>)}
               </NativeSelect>
               <Input
                 value={supervisorPin}
@@ -244,7 +246,7 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
         </Field>
 
         {error && <div className="mt-3"><FeedbackBanner>{error}</FeedbackBanner></div>}
-        {info && <div className="mt-3 border border-success/40 bg-success/10 text-success px-3 py-2 text-sm">{info}</div>}
+        {info && <div className="rounded-lg mt-3 border border-success/40 bg-success/10 text-success px-3 py-2 text-sm">{info}</div>}
 
         <Button variant="primary" size="lg" className="mt-4"
           onClick={() => void submit()}
@@ -266,7 +268,7 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
           rows={rows.map((r) => ({
             id: r.id,
             left: labelize(r.category),
-            sub: `${r.payee ?? 'No payee'} - ${new Date(r.createdAt).toLocaleTimeString()}`,
+            sub: `${r.payee ?? 'No payee'} - ${formatTime(r.createdAt)}`,
             right: formatMoneyWithCurrency(r.amountPesewas),
           }))}
         />
@@ -342,7 +344,7 @@ function DrawingsPanel({ shiftId }: { shiftId: string }) {
       <section className="panel p-4">
         <SectionTitle title="Record drawing or cash movement" subtitle="Owner drawings, family support, safe drops, bank deposits." />
         {expected != null && (
-          <div className="mt-3 bg-bg-deep/50 border border-border-subtle p-3 text-sm">
+          <div className="rounded-lg mt-3 bg-bg-deep/50 border border-border-subtle p-3 text-sm">
             Expected till cash <span className="font-mono tnum text-text-primary">{formatMoneyWithCurrency(expected)}</span>
           </div>
         )}
@@ -392,7 +394,7 @@ function DrawingsPanel({ shiftId }: { shiftId: string }) {
           </div>
         )}
         {error && <div className="mt-3"><FeedbackBanner>{error}</FeedbackBanner></div>}
-        {info && <div className="mt-3 border border-success/40 bg-success/10 text-success px-3 py-2 text-sm">{info}</div>}
+        {info && <div className="rounded-lg mt-3 border border-success/40 bg-success/10 text-success px-3 py-2 text-sm">{info}</div>}
 
         <Button variant="primary" size="lg" className="mt-4"
           onClick={() => valid && setAskingSupervisor(true)}
@@ -412,7 +414,7 @@ function DrawingsPanel({ shiftId }: { shiftId: string }) {
           rows={drops.map((r) => ({
             id: r.id,
             left: labelize(r.category),
-            sub: `${r.beneficiaryName ?? extractRecipient(r.notes)} - ${new Date(r.createdAt).toLocaleTimeString()}`,
+            sub: `${r.beneficiaryName ?? extractRecipient(r.notes)} - ${formatTime(r.createdAt)}`,
             right: formatMoneyWithCurrency(r.amountPesewas),
           }))}
         />
@@ -436,7 +438,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 function SectionTitle({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div>
-      <h2 className="text-text-secondary uppercase tracking-wider text-xs">{title}</h2>
+      <h2 className="text-base font-semibold text-text-primary">{title}</h2>
       <div className="text-text-tertiary text-sm mt-1">{subtitle}</div>
     </div>
   );
@@ -445,7 +447,7 @@ function SectionTitle({ title, subtitle }: { title: string; subtitle: string }) 
 function Field({ label, className = '', children }: { label: string; className?: string; children: React.ReactNode }) {
   return (
     <label className={`block ${className}`}>
-      <span className="block text-text-tertiary uppercase tracking-wider text-xs mb-1">{label}</span>
+      <span className="block text-text-secondary text-sm mb-1">{label}</span>
       {children}
     </label>
   );
@@ -454,7 +456,7 @@ function Field({ label, className = '', children }: { label: string; className?:
 function Header({ title, count }: { title: string; count: number }) {
   return (
     <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-      <h3 className="text-text-secondary uppercase tracking-wider text-xs">{title}</h3>
+      <h3 className="text-base font-semibold text-text-primary">{title}</h3>
       <span className="text-text-tertiary text-xs">{count} row{count === 1 ? '' : 's'}</span>
     </div>
   );
@@ -462,8 +464,8 @@ function Header({ title, count }: { title: string; count: number }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border border-border-subtle bg-bg-deep/30 p-3">
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+    <div className="rounded-lg bg-bg-surface p-3">
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className="font-mono tnum text-lg mt-1">{value}</div>
     </div>
   );

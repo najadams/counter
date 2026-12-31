@@ -81,7 +81,7 @@ export function CustomerActivityView({ onOpenCustomer }: { onOpenCustomer: (cust
             onClick={() => setStatus(status === s ? 'ALL' : s)}
             title={ACTIVITY_HINT[s]}
             className={`panel p-4 text-left hover:border-accent hover:bg-accent/5 ${status === s ? 'border-accent' : 'border-border'}`}>
-            <div className="text-text-secondary uppercase tracking-wider text-xs">{ACTIVITY_LABEL[s]}</div>
+            <div className="text-text-secondary text-sm">{ACTIVITY_LABEL[s]}</div>
             <div className="font-mono tnum text-xl mt-1">{data.counts[s]}</div>
           </button>
         ))}

@@ -214,7 +214,7 @@ export default function ReportsScreen({
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="Reports" onBack={onExit} />
-      <main className="@container flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 flex flex-col gap-5">
+      <main className="@container flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
         {!accessToken ? (
           <form onSubmit={(event) => void unlockReports(event)} className="panel max-w-xl p-6 sm:p-8 flex flex-col gap-5">
             <div>
