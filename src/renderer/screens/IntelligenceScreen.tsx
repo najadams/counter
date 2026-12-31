@@ -12,6 +12,9 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { severityTone } from '../lib/tones';
 import { NativeSelect } from '../components/ui/native-select';
+import { formatDate, formatDateTime } from '../lib/dates';
+import { codeLabel } from '../lib/labels';
+import { Segmented } from '../components/ui/segmented';
 
 type View = NonNullable<IntelligenceListRequest['view']>;
 type Destination = 'variance' | 'voidApprovals' | 'stockApprovals' | 'stocktake' | 'customers' | 'settings' | 'reports';
@@ -104,32 +107,30 @@ export default function IntelligenceScreen({ onExit, onNavigate }: {
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="intelligence" onBack={onExit} />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 flex flex-col gap-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-4">
         <section className="panel p-4 flex flex-wrap items-end gap-3">
-          <div className="flex gap-1">
-            <Tab active={view === 'ATTENTION'} onClick={() => setView('ATTENTION')}>Needs attention</Tab>
-            <Tab active={view === 'WATCHING'} onClick={() => setView('WATCHING')}>Watching</Tab>
-            <Tab active={view === 'HISTORY'} onClick={() => setView('HISTORY')}>History</Tab>
-          </div>
-          <label className="text-xs text-text-secondary">Category
+          <Segmented label="Show" value={view} onChange={setView} options={[
+            { value: 'ATTENTION', label: 'Needs attention' }, { value: 'WATCHING', label: 'Watching' }, { value: 'HISTORY', label: 'History' },
+          ]} />
+          <label className="text-sm text-text-secondary">Category
             <NativeSelect className="mt-1" value={category} onChange={(event) => setCategory(event.target.value as IntelligenceCategory | '')}>
               <option value="">All categories</option>
-              {['CONTROL','INVENTORY','CREDIT','PRICING','CASH','CUSTOMER','CONCENTRATION'].map((value) => <option key={value}>{value}</option>)}
+              {['CONTROL','INVENTORY','CREDIT','PRICING','CASH','CUSTOMER','CONCENTRATION'].map((value) => <option key={value} value={value}>{codeLabel(value)}</option>)}
             </NativeSelect>
           </label>
-          <label className="text-xs text-text-secondary">Severity
+          <label className="text-sm text-text-secondary">Severity
             <NativeSelect className="mt-1" value={severity} onChange={(event) => setSeverity(event.target.value as IntelligenceSeverity | '')}>
               <option value="">All severities</option>
-              {['CRITICAL','HIGH','MEDIUM','LOW'].map((value) => <option key={value}>{value}</option>)}
+              {['CRITICAL','HIGH','MEDIUM','LOW'].map((value) => <option key={value} value={value}>{codeLabel(value)}</option>)}
             </NativeSelect>
           </label>
-          <label className="text-xs text-text-secondary">Status
+          <label className="text-sm text-text-secondary">Status
             <NativeSelect className="mt-1" value={status} onChange={(event) => setStatus(event.target.value as IntelligenceStatus | '')}>
               <option value="">All statuses</option>
-              {['OPEN','ACKNOWLEDGED','ASSIGNED','SNOOZED','RESOLVED','DISMISSED','EXPIRED'].map((value) => <option key={value}>{value}</option>)}
+              {['OPEN','ACKNOWLEDGED','ASSIGNED','SNOOZED','RESOLVED','DISMISSED','EXPIRED'].map((value) => <option key={value} value={value}>{codeLabel(value)}</option>)}
             </NativeSelect>
           </label>
-          <label className="text-xs text-text-secondary">Assignee
+          <label className="text-sm text-text-secondary">Assignee
             <NativeSelect className="mt-1" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
               <option value="">Anyone</option>
               <option value="ME">Assigned to me</option>
@@ -138,7 +139,7 @@ export default function IntelligenceScreen({ onExit, onNavigate }: {
                 .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </NativeSelect>
           </label>
-          {Object.keys(knownShops).length > 0 && <label className="text-xs text-text-secondary">Shop
+          {Object.keys(knownShops).length > 0 && <label className="text-sm text-text-secondary">Shop
             <NativeSelect className="mt-1" value={shopId} onChange={(event) => setShopId(event.target.value)}>
               <option value="">All shops</option>
               {Object.entries(knownShops).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -158,7 +159,7 @@ export default function IntelligenceScreen({ onExit, onNavigate }: {
               ? ` Missing/stale: ${companyBrief.companyShops.filter((shop) => shop.stale).map((shop) => shop.shopName).join(', ')}.`
               : ' All reporting shops are fresh.'}
             {' '}Last successful HQ refresh {companyBrief.companyLastRefreshAt
-              ? new Date(companyBrief.companyLastRefreshAt).toLocaleString() : 'has not completed'}.
+              ? formatDateTime(companyBrief.companyLastRefreshAt) : 'has not completed'}.
           </section>
         )}
         <section className="grid grid-cols-3 gap-3">
@@ -203,7 +204,7 @@ function IntelligenceCard({ item, onTransition, onNavigate }: {
           <div className="flex-1 min-w-0">
             <div className="flex gap-2 items-center text-xs">
               <Badge tone={severityTone(item.severity)}>{item.severity}</Badge>
-              <span className="text-text-tertiary">{item.category} · {item.status}</span>
+              <span className="text-text-tertiary">{codeLabel(item.category)} · {codeLabel(item.status)}</span>
               {item.controlOverride && <span className="text-danger">control priority</span>}
               {item.overdue && <span className="text-danger">overdue</span>}
             </div>
@@ -220,25 +221,25 @@ function IntelligenceCard({ item, onTransition, onNavigate }: {
         <div className="px-4 pb-4 border-t border-border-subtle pt-4 flex flex-col gap-4">
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {item.evidence.map((evidence, index) => (
-              <div key={`${evidence.label}-${index}`} className="bg-bg-deep border border-border-subtle p-3">
-                <div className="text-xs text-text-tertiary uppercase tracking-wider">{evidence.label}</div>
+              <div key={`${evidence.label}-${index}`} className="rounded-lg bg-bg-deep border border-border-subtle p-3">
+                <div className="text-sm text-text-secondary">{evidence.label}</div>
                 <div className="font-mono tnum mt-1">{evidence.value}</div>
                 {evidence.detail && <div className="text-xs text-text-secondary mt-1">{evidence.detail}</div>}
               </div>
             ))}
           </div>
           <div className="text-xs text-text-tertiary">
-            Model {item.modelKey} v{item.modelVersion} · evidence through {new Date(item.sourceDataThrough).toLocaleString()}
-            {item.dueAt ? ` · due ${new Date(item.dueAt).toLocaleString()}` : ''}
+            Model {item.modelKey} v{item.modelVersion} · evidence through {formatDateTime(item.sourceDataThrough)}
+            {item.dueAt ? ` · due ${formatDateTime(item.dueAt)}` : ''}
             {item.assignedToName ? ` · assigned to ${item.assignedToName}` : ''}
           </div>
-          <div className="bg-bg-deep border border-border-subtle p-3">
-            <div className="text-xs text-text-tertiary uppercase tracking-wider">Why this item ranks here</div>
+          <div className="rounded-lg bg-bg-deep border border-border-subtle p-3">
+            <div className="text-base font-semibold text-text-primary">Why this item ranks here</div>
             <p className="text-sm mt-1">
               {item.controlOverride ? 'Control/shrinkage override · ' : ''}{item.severity.toLowerCase()} severity
               {item.overdue ? ' · overdue' : ''}
               {item.cediImpactPesewas != null ? ` · ${formatMoneyWithCurrency(item.cediImpactPesewas)} measurable exposure` : ' · exposure not quantified'}
-              {item.dueAt ? ` · deadline ${new Date(item.dueAt).toLocaleDateString()}` : ''}
+              {item.dueAt ? ` · deadline ${formatDate(item.dueAt)}` : ''}
               {` · ${(item.confidenceBps / 100).toFixed(0)}% confidence`}.
             </p>
             {Object.keys(item.rationale).length > 0 && (
@@ -250,18 +251,18 @@ function IntelligenceCard({ item, onTransition, onNavigate }: {
             )}
           </div>
           {(item.resolutionNote || item.dismissalReason) && (
-            <div className="bg-bg-deep border border-border-subtle p-3 text-sm">
+            <div className="rounded-lg bg-bg-deep border border-border-subtle p-3 text-sm">
               <span className="text-text-tertiary">Recorded outcome: </span>
               {item.resolutionNote ?? item.dismissalReason}
             </div>
           )}
           {events.length > 0 && (
-            <div className="bg-bg-deep border border-border-subtle p-3">
-              <div className="text-xs text-text-tertiary uppercase tracking-wider">Lifecycle</div>
+            <div className="rounded-lg bg-bg-deep border border-border-subtle p-3">
+              <div className="text-base font-semibold text-text-primary">Lifecycle</div>
               <ol className="mt-2 flex flex-col gap-1 text-xs">
                 {events.map((event) => <li key={event.id}>
                   <span className="font-medium">{event.eventType.replace(/_/g, ' ')}</span>
-                  {' · '}{event.actorName} · {new Date(event.occurredAt).toLocaleString()}
+                  {' · '}{event.actorName} · {formatDateTime(event.occurredAt)}
                   {event.note ? ` — ${event.note}` : ''}
                 </li>)}
               </ol>
@@ -293,11 +294,8 @@ function destinationFor(item: IntelligenceItem): Destination {
   return 'reports';
 }
 
-function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <Button onClick={onClick} variant={active ? 'primary' : 'secondary'} aria-pressed={active}>{children}</Button>;
-}
 function Stat({ label, value }: { label: string; value: string }) {
-  return <div className="panel p-3"><div className="text-xs text-text-tertiary uppercase tracking-wider">{label}</div><div className="font-mono tnum text-lg mt-1">{value}</div></div>;
+  return <div className="panel p-3"><div className="text-sm text-text-secondary">{label}</div><div className="font-mono tnum text-lg mt-1">{value}</div></div>;
 }
 
 function humanLabel(value: string): string {

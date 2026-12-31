@@ -118,6 +118,6 @@ describe('bank in use', () => {
     render(<PaymentsTab />);
     expect(screen.getByRole('checkbox', { name: /pays and gets paid through a bank/ }))
       .toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByText('Only OWNER or FOUNDER can change this.')).toBeInTheDocument();
+    expect(screen.getByText('Only an owner or founder can change this.')).toBeInTheDocument();
   });
 });

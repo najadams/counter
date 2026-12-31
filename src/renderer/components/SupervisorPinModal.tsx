@@ -7,6 +7,7 @@ import { Button } from './ui/button';
 import { Dialog, DialogContent } from './ui/dialog';
 import { Input } from './ui/input';
 import { NativeSelect } from './ui/native-select';
+import { roleLabel } from '../lib/labels';
 
 interface SupervisorOption { id: string; fullName: string; role: string }
 
@@ -59,7 +60,7 @@ export function SupervisorPinModal({
               Supervisor
               <NativeSelect value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)} className="h-12 text-base">
                 {candidates.map((c) => (
-                  <option key={c.id} value={c.id}>{c.fullName} · {c.role}</option>
+                  <option key={c.id} value={c.id}>{c.fullName} · {roleLabel(c.role)}</option>
                 ))}
               </NativeSelect>
             </label>

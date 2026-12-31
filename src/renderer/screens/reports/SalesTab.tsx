@@ -12,6 +12,7 @@ import { Button } from '../../components/ui/button';
 import { Segmented } from '../../components/ui/segmented';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
+import { weekdayDayMonth } from '../../lib/chartDates';
 
 export function SalesTab({ reportAccessToken }: { reportAccessToken: string }) {
   const [range, setRange] = useReportRange();
@@ -100,10 +101,10 @@ export function SalesTab({ reportAccessToken }: { reportAccessToken: string }) {
           {/* Buckets table */}
           <section className="panel">
             <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-              <h3 className="text-text-secondary uppercase tracking-wider text-xs">
+              <h3 className="text-base font-semibold text-text-primary">
                 Net sales per {groupBy}
               </h3>
-              <span className="text-text-tertiary text-xs">{data.buckets.length} bucket{data.buckets.length === 1 ? '' : 's'}</span>
+              <span className="text-text-tertiary text-xs">{data.buckets.length} {groupBy}{data.buckets.length === 1 ? '' : 's'}</span>
             </div>
             {data.buckets.length === 0 ? (
               <div className="px-4 py-6 text-text-tertiary text-sm text-center">
@@ -130,7 +131,7 @@ export function SalesTab({ reportAccessToken }: { reportAccessToken: string }) {
                     return (
                       <TableRow key={b.bucket}>
                         <TableCell className="px-4 py-2 font-mono relative">
-                          <span className="relative z-10">{b.bucket}</span>
+                          <span className="relative z-10">{groupBy === 'day' ? weekdayDayMonth(b.bucket) : b.bucket}</span>
                           <span
                             aria-hidden
                             className="absolute inset-y-0 left-0 bg-accent/10 pointer-events-none"
@@ -177,7 +178,7 @@ export function SalesTab({ reportAccessToken }: { reportAccessToken: string }) {
             />
             <div className="panel flex flex-col">
               <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-                <h3 className="text-text-secondary uppercase tracking-wider text-xs">By cashier</h3>
+                <h3 className="text-base font-semibold text-text-primary">By cashier</h3>
                 <Button variant="link" className="text-text-tertiary hover:text-accent no-underline hover:underline text-xs" onClick={exportCashiers} disabled={data.byCashier.length === 0}>
                   CSV
                 </Button>
@@ -215,7 +216,7 @@ export function SalesTab({ reportAccessToken }: { reportAccessToken: string }) {
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="panel p-4">
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className="text-xl font-bold tabular-nums mt-1">{value}</div>
       {sub && <div className="text-xs text-text-tertiary tabular-nums mt-1">{sub}</div>}
     </div>
@@ -232,7 +233,7 @@ function BreakdownTable({
   return (
     <div className="panel">
       <div className="px-4 py-3 border-b border-border-subtle">
-        <h3 className="text-text-secondary uppercase tracking-wider text-xs">{title}</h3>
+        <h3 className="text-base font-semibold text-text-primary">{title}</h3>
       </div>
       {rows.length === 0 ? (
         <div className="px-4 py-4 text-text-tertiary text-sm">No data.</div>

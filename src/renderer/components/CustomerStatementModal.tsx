@@ -18,6 +18,7 @@ import type { CustomerStatementResponse } from '../../shared/types/ipc';
 import { FeedbackBanner } from './FeedbackBanner';
 import { Button } from './ui/button';
 import { Dialog, DialogContent } from './ui/dialog';
+import { paymentLabel } from '../lib/labels';
 
 interface Props {
   customerId: string;
@@ -239,7 +240,7 @@ export function CustomerStatementModal({ customerId, onClose }: Props): JSX.Elem
                         {data.recentPayments.map((p) => (
                           <tr key={p.paymentId}>
                             <td className="border border-gray-400 px-3 py-1">{fmtDateTime(p.receivedAt)}</td>
-                            <td className="border border-gray-400 px-3 py-1">{p.paymentMethod}</td>
+                            <td className="border border-gray-400 px-3 py-1">{paymentLabel(p.paymentMethod)}</td>
                             <td className="border border-gray-400 px-3 py-1">{p.paymentReference ?? '—'}</td>
                             <td className="border border-gray-400 px-3 py-1 text-right">{formatMoneyWithCurrency(p.amountPesewas)}</td>
                           </tr>

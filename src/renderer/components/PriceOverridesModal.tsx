@@ -86,7 +86,7 @@ export function PriceOverridesModal({ customerId, customerName, onClose }: Props
 
           {!isOwner && (
             <div className="notice notice-warning">
-              You can view overrides, but only an OWNER can add or change them.
+              You can view overrides, but only an owner can add or change them.
             </div>
           )}
 

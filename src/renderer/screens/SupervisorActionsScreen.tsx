@@ -16,6 +16,7 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Segmented } from '../components/ui/segmented';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDateTime } from '../lib/dates';
 
 const KIND_LABEL: Record<DirectActionKind, string> = {
   SALE_VOID: 'Voided a sale',
@@ -71,11 +72,10 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="Staff actions" onBack={onExit} backLabel={backLabel} />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold">Staff actions to check</h2>
-            <p className="text-sm text-text-secondary mt-1">
+            <p className="text-sm text-text-secondary max-w-3xl">
               Supervisors void, edit, change prices and receive without waiting for approval. Look over each one and mark it checked.
               For a shift that closed by itself, count the drawer against the amount expected.
               Checking doesn't change anything in the books.
@@ -103,7 +103,7 @@ export default function SupervisorActionsScreen({ onExit, backLabel }: { onExit:
             <TableBody className="text-sm">
               {rows.map((row) => (
                 <TableRow key={row.id} className="border-t border-border align-top">
-                  <TableCell className="px-4 py-3 font-mono tnum whitespace-nowrap">{new Date(row.createdAt).toLocaleString()}</TableCell>
+                  <TableCell className="px-4 py-3 font-mono tnum whitespace-nowrap">{formatDateTime(row.createdAt)}</TableCell>
                   <TableCell className="px-4 py-3">{row.workerName}</TableCell>
                   <TableCell className="px-4 py-3">
                     <div className="font-medium">{KIND_LABEL[row.kind]}</div>

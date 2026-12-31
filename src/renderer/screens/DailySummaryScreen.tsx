@@ -13,6 +13,8 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Field } from '../components/ui/field';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDateTime, formatTime } from '../lib/dates';
+import { dayMonth, weekdayDayMonth } from '../lib/chartDates';
 
 interface SummaryRow { date: string; locationId: string; revenuePesewas: number; numSales: number;
   shrinkageRate: number | null; generatedAt: string; whatsappSentAt: string | null }
@@ -64,7 +66,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
       }
       return;
     }
-    setInfo(`Day ${selectedDate} sealed.`);
+    setInfo(`${dayMonth(selectedDate)} is sealed.`);
     setError(null);
     setOpenShifts(null);
     await refreshClose(selectedDate);
@@ -101,7 +103,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
     if (!reopenReason.trim()) { setError('Reopen reason required.'); return; }
     const r = await counter.periodReopen(selectedDate, reopenReason.trim());
     if (!r.success) { setError(r.error); return; }
-    setInfo(`Day ${selectedDate} reopened.`);
+    setInfo(`${dayMonth(selectedDate)} is open again.`);
     setError(null);
     setShowReopen(false);
     setReopenReason('');
@@ -124,7 +126,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
     setError(null);
     const r = await counter.generateDailySummary({ date: selectedDate });
     if (!r.success) { setError(r.error); return; }
-    setInfo(`Generated summary for ${selectedDate}.`);
+    setInfo(`Summary ready for ${dayMonth(selectedDate)}.`);
     setDetail(r.data);
     await refreshList();
   }
@@ -142,11 +144,10 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle={FRIENDLY_UI_ENABLED ? "Today’s summary" : "daily summary"} onBack={onExit} />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-12 py-6 grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-6">
         <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-text-secondary uppercase tracking-wider text-xs">Recent</h2>
-            <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
+            <h2 className="text-base font-semibold text-text-primary">Recent</h2>
           </div>
           <ul className="panel max-h-[60vh] overflow-y-auto">
             {list.map((s) => (
@@ -158,12 +159,12 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
                     selectedDate === s.date ? 'bg-accent/10' : 'hover:bg-bg-surface',
                   ].join(' ')}>
                   <div className="flex justify-between">
-                    <span className="font-mono tnum">{s.date}</span>
+                    <span className="font-mono tnum">{weekdayDayMonth(s.date)}</span>
                     <span className="font-mono tnum text-text-primary">{formatMoney(s.revenuePesewas)}</span>
                   </div>
                   <div className="text-text-tertiary text-xs mt-1 flex justify-between">
                     <span>{s.numSales} sales</span>
-                    <span>{varianceUnlocked ? (s.shrinkageRate == null ? 'no stocktake' : `shrinkage ${(s.shrinkageRate * 100).toFixed(2)}%`) : 'variance locked'}</span>
+                    <span>{varianceUnlocked ? (s.shrinkageRate == null ? 'no stocktake' : `shrinkage ${(s.shrinkageRate * 100).toFixed(2)}%`) : 'differences locked'}</span>
                   </div>
                 </button>
               </li>
@@ -178,11 +179,11 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
           <div className="flex items-center gap-3">
             <Input className="font-mono tnum" type="date" value={selectedDate} onChange={(e) => void loadDetail(e.target.value)} />
             <Button variant="primary" onClick={() => void generate()}>
-              Generate / refresh
+              {detail ? 'Refresh' : 'Work out this day'}
             </Button>
             {activeClose ? (
-              <span className="ml-auto inline-flex items-center gap-2 px-3 py-1 bg-success/10 border border-success/40 text-success text-xs">
-                Sealed by {activeClose.sealedByName} · {new Date(activeClose.sealedAt).toLocaleString()}
+              <span className="ml-auto inline-flex items-center gap-2 rounded-lg px-3 py-1 bg-success/10 border border-success/40 text-success text-xs">
+                Sealed by {activeClose.sealedByName} · {formatDateTime(activeClose.sealedAt)}
                 {isOwner && (
                   <Button variant="link" className="ml-2 hover:text-success text-inherit" onClick={() => setShowReopen(true)}>
                     Reopen
@@ -191,8 +192,8 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
               </span>
             ) : (
               isOwner && (
-                <Button size="sm" className="ml-auto" onClick={() => void sealDay()}>
-                  Seal day (lock {selectedDate})
+                <Button className="ml-auto" title="Lock this day so nothing in it can change" onClick={() => void sealDay()}>
+                  Seal {dayMonth(selectedDate)}
                 </Button>
               )
             )}
@@ -259,7 +260,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
 
           {showReopen && (
             <div className="bg-bg-elevated border border-border-subtle rounded p-4 space-y-2">
-              <div className="text-sm text-text-secondary">Reopen {selectedDate}. This is logged.</div>
+              <div className="text-sm text-text-secondary">Reopen {dayMonth(selectedDate)}. This is logged.</div>
               <Input
                 value={reopenReason}
                 onChange={(e) => setReopenReason(e.target.value)}
@@ -271,14 +272,14 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
             </div>
           )}
 
-          {info && <div className="bg-bg-surface border border-success px-4 py-2 text-success text-sm">{info}</div>}
+          {info && <div className="rounded-lg bg-bg-surface border border-success px-4 py-2 text-success text-sm">{info}</div>}
           {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
-          {!detail && <div className="text-text-tertiary text-sm">No summary for {selectedDate} yet — click Generate.</div>}
+          {!detail && <div className="text-text-tertiary text-sm">No summary for {dayMonth(selectedDate)} yet. Press Work out this day.</div>}
 
           {detail && (
             <div className="flex flex-col gap-4">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <KPI label="Net revenue" value={formatMoneyWithCurrency(detail.totalRevenuePesewas)} />
                 <KPI label="Net margin" value={formatMoneyWithCurrency(detail.grossMarginPesewas)} subtle={`${detail.totalRevenuePesewas > 0 ? ((detail.grossMarginPesewas / detail.totalRevenuePesewas) * 100).toFixed(1) + '%' : '—'}`} />
                 <KPI label="Sales" value={String(detail.numSales)} subtle={`${detail.numUniqueCustomers} customers`} />
@@ -313,7 +314,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
               {varianceUnlocked && (
                 <div className="panel p-5">
                   <div className="flex items-baseline justify-between mb-3">
-                    <span className="text-text-secondary uppercase tracking-wider text-xs">Shrinkage (stocktake-derived)</span>
+                    <span className="text-text-secondary text-sm">Shrinkage (stocktake-derived)</span>
                     {detail.stocktakeShrinkageRate == null && (
                       <span className="text-text-tertiary text-xs">No completed stocktake on this date</span>
                     )}
@@ -331,9 +332,9 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="panel p-4">
-                  <h4 className="text-text-secondary uppercase tracking-wider text-xs mb-2">Top SKUs</h4>
+                  <h4 className="text-base font-semibold text-text-primary mb-2">Top products</h4>
                   <ul className="text-sm">
                     {detail.topSkus.map((s) => (
                       <li key={s.sku} className="flex justify-between border-b border-border py-1">
@@ -345,7 +346,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
                   </ul>
                 </div>
                 <div className="panel p-4">
-                  <h4 className="text-text-secondary uppercase tracking-wider text-xs mb-2">Reorder alerts</h4>
+                  <h4 className="text-base font-semibold text-text-primary mb-2">Reorder alerts</h4>
                   <ul className="text-sm">
                     {detail.reorderAlerts.map((r) => (
                       <li key={r.sku} className="flex justify-between border-b border-border py-1">
@@ -359,7 +360,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
               </div>
 
               <div className="panel p-4">
-                <h4 className="text-text-secondary uppercase tracking-wider text-xs mb-2">Shifts</h4>
+                <h4 className="text-base font-semibold text-text-primary mb-2">Shifts</h4>
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -373,7 +374,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
                     {detail.shiftSummaries.map((s) => (
                       <TableRow key={s.shiftId}>
                         <TableCell className="py-1">{s.workerName}</TableCell>
-                        <TableCell className="py-1 text-text-tertiary text-xs">{s.closedAt ? new Date(s.closedAt).toLocaleTimeString() : 'open'}</TableCell>
+                        <TableCell className="py-1 text-text-tertiary text-xs">{s.closedAt ? formatTime(s.closedAt) : 'open'}</TableCell>
                         <TableCell className="py-1 text-right font-mono tnum">{formatMoney(s.totalSalesPesewas)}</TableCell>
                         {s.cashNotCounted ? (
                           <TableCell className="py-1 text-right text-warning">Cash not counted</TableCell>
@@ -390,7 +391,7 @@ export default function DailySummaryScreen({ onExit }: { onExit: () => void }) {
                 </Table>
               </div>
 
-              <div className="text-text-tertiary text-xs">Generated {new Date(detail.generatedAt).toLocaleString()}</div>
+              <div className="text-text-tertiary text-xs">Generated {formatDateTime(detail.generatedAt)}</div>
             </div>
           )}
         </section>
@@ -403,7 +404,7 @@ function KPI({ label, value, subtle, tone = 'ok' }: { label: string; value: stri
   const c = tone === 'danger' ? 'text-danger' : tone === 'warn' ? 'text-warning' : 'text-text-primary';
   return (
     <div className="panel p-4">
-      <div className="text-text-secondary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className={`font-mono tnum text-xl mt-1 ${c}`}>{value}</div>
       {subtle && <div className="text-text-tertiary text-xs mt-1">{subtle}</div>}
     </div>

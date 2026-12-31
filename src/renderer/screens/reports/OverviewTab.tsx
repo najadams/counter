@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { ReportSkeleton } from '../../components/ReportSkeleton';
 import { TrendLine } from '../../components/chartParts';
 import { weekdayDayMonth } from '../../lib/chartDates';
+import { formatDate, formatDateTime } from '../../lib/dates';
 
 interface Props {
   reportAccessToken: string;
@@ -52,7 +53,7 @@ export function OverviewTab({
   return (
     <div className="flex flex-col gap-6">
       <div className="text-text-tertiary text-xs">
-        As of {new Date(data.generatedAt).toLocaleString()} · location {data.locationId}
+        As of {formatDateTime(data.generatedAt)} · location {data.locationId}
       </div>
 
       {/* --- KPI cards (3×2) --- */}
@@ -133,7 +134,7 @@ export function OverviewTab({
 
       <section className="panel p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-text-secondary uppercase tracking-wider text-xs">Revenue · last 30 days</h3>
+          <h3 className="text-base font-semibold text-text-primary">Revenue · last 30 days</h3>
           <div className="text-text-tertiary text-xs">
             Peak {formatMoneyWithCurrency(Math.max(0, ...data.revenueSparkline.map((d) => d.pesewas)))}
           </div>
@@ -143,7 +144,7 @@ export function OverviewTab({
 
       <section className="grid grid-cols-2 gap-4">
         <div className="panel p-5 flex flex-col gap-3">
-          <h3 className="text-text-secondary uppercase tracking-wider text-xs">Top sellers · this week</h3>
+          <h3 className="text-base font-semibold text-text-primary">Top sellers · this week</h3>
           {data.topSellersThisWeek.length === 0 ? (
             <div className="text-text-tertiary text-sm py-4">No sales recorded this week.</div>
           ) : (
@@ -175,7 +176,7 @@ export function OverviewTab({
 
         <div className="panel p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-text-secondary uppercase tracking-wider text-xs">Slow movers · capital tied up</h3>
+            <h3 className="text-base font-semibold text-text-primary">Slow movers · capital tied up</h3>
             <span className="text-text-tertiary text-xs">no sale in 14 days</span>
           </div>
           {data.slowMovers.length === 0 ? (
@@ -216,7 +217,7 @@ export function OverviewTab({
 
       <section className="panel p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-text-secondary uppercase tracking-wider text-xs">Recent stocktake variance</h3>
+          <h3 className="text-base font-semibold text-text-primary">Recent stocktake variance</h3>
           {onOpenStocktake && (
             <Button variant="link" className="text-accent no-underline hover:underline text-xs" onClick={onOpenStocktake}>
               Open stocktake <ArrowRightIcon aria-hidden="true" className="size-3.5" />
@@ -242,7 +243,7 @@ export function OverviewTab({
                 const net = e.lossValuePesewas - e.foundValuePesewas;
                 return (
                   <TableRow key={e.stocktakeId}>
-                    <TableCell className="py-2">{new Date(e.completedAt).toLocaleDateString()}</TableCell>
+                    <TableCell className="py-2">{formatDate(e.completedAt)}</TableCell>
                     <TableCell className="py-2 text-right font-mono tabular-nums text-danger">
                       {formatMoneyWithCurrency(e.lossValuePesewas)}
                     </TableCell>
@@ -288,7 +289,7 @@ function KpiCard({
         clickable ? 'hover:border-accent hover:bg-accent/5 cursor-pointer transition-colors' : '',
       ].join(' ')}
     >
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className="text-2xl font-bold tabular-nums">{value}</div>
       <div className="flex items-baseline justify-between">
         {sub && <div className="text-text-tertiary text-xs">{sub}</div>}
@@ -314,7 +315,7 @@ function ReceivablesCard({ data, onClick }: { data: ReportsOverviewResponse; onC
     >
       <div className="flex items-baseline justify-between">
         <div>
-          <div className="text-text-tertiary uppercase tracking-wider text-xs">Customers owe us</div>
+          <div className="text-base font-semibold text-text-primary">Customers owe us</div>
           <div className="text-2xl font-bold tabular-nums mt-1">
             {formatMoneyWithCurrency(r.totalPesewas)}
           </div>
@@ -351,7 +352,7 @@ function PayablesCard({ data, onClick }: { data: ReportsOverviewResponse; onClic
     >
       <div className="flex items-baseline justify-between">
         <div>
-          <div className="text-text-tertiary uppercase tracking-wider text-xs">We owe suppliers</div>
+          <div className="text-base font-semibold text-text-primary">We owe suppliers</div>
           <div className="text-2xl font-bold tabular-nums mt-1">
             {formatMoneyWithCurrency(p.totalOwedPesewas)}
           </div>
@@ -367,8 +368,8 @@ function PayablesCard({ data, onClick }: { data: ReportsOverviewResponse; onClic
 
 function AgingPill({ label, amount, tone }: { label: string; amount: number; tone: string }) {
   return (
-    <div className="bg-bg-deep border border-border-subtle px-2 py-1.5">
-      <div className="text-text-tertiary uppercase">{label}</div>
+    <div className="rounded-lg bg-bg-deep border border-border-subtle px-2 py-1.5">
+      <div className="text-text-secondary">{label}</div>
       <div className={`font-mono tabular-nums ${tone}`}>{formatMoney(amount)}</div>
     </div>
   );
@@ -386,7 +387,7 @@ function Sparkline({ data }: { data: Array<{ date: string; pesewas: number }> })
               className={`w-full ${d.pesewas > 0 ? 'bg-accent' : 'bg-border'} hover:bg-accent-light transition-colors`}
               style={{ height: `${Math.max(2, h)}%` }}
             />
-            <div className="absolute bottom-full mb-1 hidden group-hover:block bg-bg-elevated border border-border px-2 py-1 text-xs whitespace-nowrap z-10">
+            <div className="rounded-lg absolute bottom-full mb-1 hidden group-hover:block bg-bg-elevated border border-border px-2 py-1 text-xs whitespace-nowrap z-10">
               <div>{weekdayDayMonth(d.date)}</div>
               <div className="font-mono tabular-nums">{formatMoneyWithCurrency(d.pesewas)}</div>
             </div>

@@ -35,7 +35,7 @@ export function PhoneAccessTab() {
   return (
     <div className="flex flex-col gap-5 max-w-xl">
       <div>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs mb-1">Phone access (LAN)</h2>
+        <h2 className="text-base font-semibold text-text-primary mb-1">Phone access (LAN)</h2>
         <p className="text-text-secondary text-sm">
           Let phones and tablets on the same wi-fi open the till in a browser — no app to install.
           This PC stays the server: it holds the one database and the receipt printer.
@@ -50,7 +50,7 @@ export function PhoneAccessTab() {
         </Button>
       ) : (
         <>
-          <div className="flex gap-4 items-start border border-border p-4">
+          <div className="rounded-lg flex gap-4 items-start border border-border p-4">
             {url && <div className="bg-white p-2 rounded"><QRCodeSVG value={url} size={120} /></div>}
             <div className="flex flex-col gap-1 text-sm min-w-0">
               <span className="inline-flex items-center gap-2 font-semibold text-success"><span aria-hidden="true" className="size-2 rounded-full bg-success" />On</span>

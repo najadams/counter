@@ -15,6 +15,8 @@ import { Button } from '../components/ui/button';
 import { NativeSelect } from '../components/ui/native-select';
 import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDateTime } from '../lib/dates';
+import { paymentLabel } from '../lib/labels';
 
 const PAYMENT_METHODS = ['CASH', 'MOMO_MTN', 'MOMO_VODAFONE', 'MOMO_AIRTELTIGO', 'BANK_TRANSFER', 'CREDIT'] as const;
 
@@ -277,18 +279,14 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="paper receipts" onBack={onExit} />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Receipt import</h2>
-          <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
-        </div>
-        {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-4">
+        {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
         {error && <FeedbackBanner>{error}</FeedbackBanner>}
 
         <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
           <aside className="panel">
             <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-              <span className="text-text-secondary uppercase tracking-wider text-xs">Queue</span>
+              <span className="text-base font-semibold text-text-primary">Queue</span>
               <Button variant="link" className="text-accent hover:text-accent-light no-underline hover:underline text-xs" onClick={clearSelected}>New</Button>
             </div>
             <div className="max-h-[68vh] overflow-y-auto divide-y divide-border">
@@ -306,10 +304,10 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
                         <span className={`text-xs ${paperReceiptStatusClass(status)}`}>{status}</span>
                       </div>
                       <div className="mt-1 text-sm">{formatMoneyWithCurrency(d.totalPesewas)}</div>
-                      <div className="text-xs text-text-tertiary">{d.matchedLineCount}/{d.lineCount} lines · {new Date(d.createdAt).toLocaleString()}</div>
+                      <div className="text-xs text-text-tertiary">{d.matchedLineCount}/{d.lineCount} lines · {formatDateTime(d.createdAt)}</div>
                       {status === 'AT TILL' && (
                         <div className="text-[11px] text-accent mt-1">
-                          Opened by {d.tillOpenedByName ?? 'worker'} · {d.tillOpenedAt ? new Date(d.tillOpenedAt).toLocaleString() : ''}
+                          Opened by {d.tillOpenedByName ?? 'worker'} · {d.tillOpenedAt ? formatDateTime(d.tillOpenedAt) : ''}
                         </div>
                       )}
                     </button>
@@ -323,7 +321,7 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
           <section className="panel p-5 flex flex-col gap-4">
             <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4">
               <div className="flex flex-col gap-3">
-                <label className="text-text-secondary text-xs uppercase tracking-wider">Receipt photo</label>
+                <label className="text-text-secondary text-sm">Receipt photo</label>
                 <input
                   ref={fileRef}
                   type="file"
@@ -339,9 +337,9 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <Field label="Channel">
                     <NativeSelect value={channel} disabled={!canEdit} onChange={(e) => setChannel(e.target.value as SaleChannel)}>
-                      <option value="WALK_IN">WALK_IN</option>
-                      <option value="WHOLESALE">WHOLESALE</option>
-                      <option value="ROUTE">ROUTE</option>
+                      <option value="WALK_IN">Walk-in</option>
+                      <option value="WHOLESALE">Wholesale</option>
+                      <option value="ROUTE">Route</option>
                     </NativeSelect>
                   </Field>
                   <Field label="Payment">
@@ -349,7 +347,7 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
                       {PAYMENT_METHODS
                         // A draft already marked as a bank transfer keeps its choice.
                         .filter((m) => m !== 'BANK_TRANSFER' || bankInUse || paymentMethod === 'BANK_TRANSFER')
-                        .map((m) => <option key={m} value={m}>{m}</option>)}
+                        .map((m) => <option key={m} value={m}>{paymentLabel(m)}</option>)}
                     </NativeSelect>
                   </Field>
                   <Field label="Reference">
@@ -368,7 +366,7 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
               <>
                 <div className="flex items-center justify-between border-t border-border pt-4">
                   <div>
-                    <div className="text-text-secondary uppercase tracking-wider text-xs">Review lines</div>
+                    <div className="text-base font-semibold text-text-primary">Review lines</div>
                     <div className="font-mono tnum text-xl mt-1">{formatMoneyWithCurrency(total)}</div>
                   </div>
                   {canEdit && (
@@ -378,7 +376,7 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
                   )}
                 </div>
 
-                <div className="overflow-x-auto border border-border">
+                <div className="rounded-lg overflow-x-auto border border-border">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -414,7 +412,7 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
                               onChange={(e) => patchLine(idx, { quantity: e.target.value ? Number(e.target.value) : null })} />
                           </TableCell>
                           <TableCell className="px-3 py-2 text-left">
-                            <span className="text-xs uppercase tracking-wider text-text-tertiary">
+                            <span className="text-sm text-text-secondary">
                               {line.unitName ?? 'default'}
                             </span>
                           </TableCell>
@@ -479,7 +477,7 @@ export default function PaperReceiptsScreen({ onExit, onOpenAtTill }: { onExit: 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-text-secondary text-xs uppercase tracking-wider">{label}</span>
+      <span className="text-text-secondary text-sm">{label}</span>
       {children}
     </label>
   );

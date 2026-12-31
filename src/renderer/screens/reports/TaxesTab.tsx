@@ -11,6 +11,7 @@ import { NativeSelect } from '../../components/ui/native-select';
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
+import { formatDateTime } from '../../lib/dates';
 
 type TaxPaymentMethod = ReportsTaxPaymentRecordRequest['paymentMethod'];
 
@@ -132,14 +133,14 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
           {showPaymentForm && (
             <section className="panel p-4">
               <div className="flex items-center justify-between gap-3 mb-4">
-                <h3 className="text-text-secondary uppercase tracking-wider text-xs">Record tax payment</h3>
+                <h3 className="text-base font-semibold text-text-primary">Record tax payment</h3>
                 <Button variant="link" className="text-text-tertiary hover:text-text-primary no-underline hover:underline text-sm" type="button" onClick={() => setShowPaymentForm(false)}>
                   Cancel
                 </Button>
               </div>
               <div className="grid grid-cols-1 @2xl:grid-cols-2 @6xl:grid-cols-[1fr_1fr_1fr_1.4fr] gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-text-tertiary uppercase tracking-wider text-xs">Amount (cedis)</span>
+                  <span className="text-text-secondary text-sm">Amount (cedis)</span>
                   <Input className="font-mono tnum"
                     value={paymentAmount}
                     onChange={(e) => setPaymentAmount(e.target.value)}
@@ -148,7 +149,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
                     placeholder="0.00" />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-text-tertiary uppercase tracking-wider text-xs">Paid by</span>
+                  <span className="text-text-secondary text-sm">Paid by</span>
                   <NativeSelect
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value as TaxPaymentMethod)}>
@@ -158,7 +159,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
                   </NativeSelect>
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-text-tertiary uppercase tracking-wider text-xs">Paid date</span>
+                  <span className="text-text-secondary text-sm">Paid date</span>
                   <Input
                     value={paymentDate}
                     onChange={(e) => setPaymentDate(e.target.value)}
@@ -166,7 +167,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
                     type="date" />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-text-tertiary uppercase tracking-wider text-xs">Reference</span>
+                  <span className="text-text-secondary text-sm">Reference</span>
                   <Input
                     value={paymentReference}
                     onChange={(e) => setPaymentReference(e.target.value)}
@@ -175,7 +176,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
                 </label>
               </div>
               <label className="flex flex-col gap-1 mt-3">
-                <span className="text-text-tertiary uppercase tracking-wider text-xs">Notes</span>
+                <span className="text-text-secondary text-sm">Notes</span>
                 <Textarea className="min-h-20"
                   value={paymentNotes}
                   onChange={(e) => setPaymentNotes(e.target.value)} />
@@ -206,7 +207,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
           </section>
 
           <section className="panel p-4">
-            <div className="text-text-secondary uppercase tracking-wider text-xs mb-3">Payable calculation</div>
+            <div className="text-base font-semibold text-text-primary mb-3">Payable calculation</div>
             <div className="grid grid-cols-1 @2xl:grid-cols-2 @6xl:grid-cols-5 gap-3 text-sm">
               <CalcStep label="VAT-inclusive sales" value={data.salesInclusivePesewas} />
               <CalcStep label="VAT-inclusive cost sold" value={data.soldGoodsInclusiveCostPesewas} />
@@ -262,7 +263,7 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
               <TableBody>
                 {data.taxPayments.map((r) => (
                   <TableRow key={r.id}>
-                    <TableCell className="px-4 py-2 text-text-secondary text-xs">{new Date(r.paidAt).toLocaleString()}</TableCell>
+                    <TableCell className="px-4 py-2 text-text-secondary text-xs">{formatDateTime(r.paidAt)}</TableCell>
                     <TableCell className="px-4 py-2">{paymentMethodLabel(r.paymentMethod)}</TableCell>
                     <TableCell className="px-4 py-2 text-text-secondary">{r.paymentReference ?? '—'}</TableCell>
                     <TableCell className="px-4 py-2">{r.workerName}</TableCell>
@@ -331,10 +332,10 @@ export function TaxesTab({ reportAccessToken }: { reportAccessToken: string }) {
               <TableBody>
                 {data.voidedReceipts.map((r) => (
                   <TableRow key={r.saleId}>
-                    <TableCell className="px-4 py-2 text-text-secondary text-xs">{new Date(r.voidedAt).toLocaleString()}</TableCell>
+                    <TableCell className="px-4 py-2 text-text-secondary text-xs">{formatDateTime(r.voidedAt)}</TableCell>
                     <TableCell className="px-4 py-2">
                       <div className="font-mono text-xs">{r.saleId.slice(0, 8)}</div>
-                      <div className="text-text-tertiary text-xs">{new Date(r.saleAt).toLocaleString()}</div>
+                      <div className="text-text-tertiary text-xs">{formatDateTime(r.saleAt)}</div>
                     </TableCell>
                     <TableCell className="px-4 py-2">{r.cashierName}</TableCell>
                     <TableCell className="px-4 py-2">{r.voidedByName ?? '—'}</TableCell>
@@ -407,7 +408,7 @@ function Stat({
   const color = accent === 'warning' ? 'text-warning' : accent === 'success' ? 'text-success' : 'text-text-primary';
   return (
     <div className="panel p-4">
-      <div className="text-text-secondary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className={`font-mono tnum mt-1 ${large ? 'text-3xl' : 'text-xl'} ${color}`}>{value}</div>
     </div>
   );
@@ -416,8 +417,8 @@ function Stat({
 function CalcStep({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
   const tone = accent ? (value < 0 ? 'text-success' : 'text-warning') : 'text-text-primary';
   return (
-    <div className="border border-border-subtle bg-bg-deep/30 p-3">
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+    <div className="rounded-lg border border-border-subtle bg-bg-deep/30 p-3">
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className={`font-mono tnum text-lg mt-1 ${tone}`}>{formatMoneyWithCurrency(value)}</div>
     </div>
   );
@@ -442,7 +443,7 @@ function Breakdown({ title, rows }: { title: string; rows: Array<[string, number
 function Header({ title, count }: { title: string; count?: number }) {
   return (
     <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-      <h3 className="text-text-secondary uppercase tracking-wider text-xs">{title}</h3>
+      <h3 className="text-base font-semibold text-text-primary">{title}</h3>
       {count != null && <span className="text-text-tertiary text-xs">{count} row{count === 1 ? '' : 's'}</span>}
     </div>
   );

@@ -9,6 +9,7 @@ import type {
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
+import { formatDateTime } from '../../lib/dates';
 
 export function PriceIntelligenceTab({ reportAccessToken }: { reportAccessToken: string }) {
   const [prices, setPrices] = useState<ReportsPriceIntelligenceResponse | null>(null);
@@ -82,7 +83,7 @@ export function PriceIntelligenceTab({ reportAccessToken }: { reportAccessToken:
               <div key={r.id} className="px-4 py-3 text-sm flex justify-between gap-3">
                 <div>
                   <div>{r.productName} <span className="text-text-tertiary text-xs">{r.fieldName}</span></div>
-                  <div className="text-text-tertiary text-xs">{r.changedBy} · {new Date(r.changedAt).toLocaleString()}</div>
+                  <div className="text-text-tertiary text-xs">{r.changedBy} · {formatDateTime(r.changedAt)}</div>
                 </div>
                 <div className="font-mono tnum text-right">
                   {r.oldPesewas == null ? '—' : formatMoney(r.oldPesewas)} → {r.newPesewas == null ? '—' : formatMoney(r.newPesewas)}
@@ -120,7 +121,7 @@ export function PriceIntelligenceTab({ reportAccessToken }: { reportAccessToken:
 function Header({ title, count }: { title: string; count: number }) {
   return (
     <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between">
-      <h3 className="text-text-secondary uppercase tracking-wider text-xs">{title}</h3>
+      <h3 className="text-base font-semibold text-text-primary">{title}</h3>
       <span className="text-text-tertiary text-xs">{count}</span>
     </div>
   );
@@ -129,7 +130,7 @@ function Header({ title, count }: { title: string; count: number }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="panel p-4">
-      <div className="text-text-tertiary uppercase tracking-wider text-xs">{label}</div>
+      <div className="text-text-secondary text-sm">{label}</div>
       <div className="font-mono tnum text-xl mt-1">{value}</div>
     </div>
   );

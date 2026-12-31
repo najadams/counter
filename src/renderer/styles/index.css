@@ -354,7 +354,7 @@
     padding: 0.9rem;
   }
   .subpanel > h3 { color: rgb(var(--c-text-secondary)); font-size: 0.82rem; font-weight: 650; margin-bottom: 0.55rem; }
-  .eyebrow { color: rgb(var(--c-text-tertiary)); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .eyebrow { color: rgb(var(--c-text-tertiary)); font-size: 0.875rem; font-weight: 600; }
   .notice { border: 1px solid rgb(var(--c-border)); border-radius: var(--radius-lg); background: rgb(var(--c-bg-surface)); padding: 0.9rem 1rem; font-size: 0.875rem; }
   .notice-warning { border-color: rgb(var(--c-warning) / 0.45); background: rgb(var(--c-warning) / 0.09); color: rgb(var(--c-warning)); }
   .empty-state { padding: 2.5rem 1rem; text-align: center; color: rgb(var(--c-text-tertiary)); font-size: 0.875rem; }
@@ -602,6 +602,14 @@ body.flash-warning::after { background: rgb(var(--c-warning) / 0.45); }
 /* Friendly controls keep their explicit larger sizes on small screens. */
 :root[data-ui='friendly'] button:not([class*='min-h-']),
 :root[data-ui='friendly'] button.min-h-12 { min-height: 3.5rem; }
+/* Standard buttons and the fields beside them share one height, so a toolbar
+   lines up. The big ones (size lg and up) keep the 3.5rem above. */
+:root[data-ui='friendly'] button.h-10:not([class*='min-h-']),
+:root[data-ui='friendly'] input.h-10,
+:root[data-ui='friendly'] select.h-10 { min-height: 3rem; }
+/* A small button in a table row or a toolbar: 44px, still a full touch
+   target, without stretching every row to the height of a main button. */
+:root[data-ui='friendly'] button.h-8:not([class*='min-h-']) { min-height: 2.75rem; }
 /* Friendly type: Atkinson Hyperlegible, drawn for low-vision readers, in
    place of Geist. main.tsx loads these faces in the Friendly build only. */
 :root[data-ui='friendly'] {

@@ -53,7 +53,7 @@ export function SyncTab(): JSX.Element {
         <h2 className="text-text-primary font-semibold">Multi-shop sync</h2>
         <p className="text-text-secondary text-sm mt-1">
           Connect this install to the central store so sales flow up and the catalog flows down.
-          Leave blank for a standalone single shop. OWNER only.
+          Leave blank for a standalone single shop. Owner only.
         </p>
       </div>
 
@@ -77,7 +77,7 @@ export function SyncTab(): JSX.Element {
 
       {err && <FeedbackBanner>{err}</FeedbackBanner>}
       {msg && <div className="border border-success bg-success/10 text-success text-sm px-3 py-2 rounded">{msg}</div>}
-      {!isOwner && <div className="text-text-tertiary text-xs">Only OWNER or FOUNDER can change sync settings.</div>}
+      {!isOwner && <div className="text-text-tertiary text-xs">Only an owner or founder can change sync settings.</div>}
 
       <Button variant="primary" size="lg" onClick={() => void save()} disabled={!isOwner || saving}>
         {saving ? 'Saving…' : 'Save sync settings'}
@@ -197,7 +197,7 @@ function AddBranchSection(): JSX.Element {
           <Row label="Central URL" value={created.centralUrl} />
           <Row label="Role" value="Shop (sells; pulls catalog)" />
           <div>
-            <div className="text-text-secondary text-xs uppercase tracking-wider mb-1">Sync token</div>
+            <div className="text-text-secondary text-sm mb-1">Sync token</div>
             <div className="font-mono text-sm break-all bg-bg-input border border-border-strong p-2 rounded">
               {created.token}
             </div>
@@ -253,7 +253,7 @@ function Field({ label, value, onChange, placeholder, type = 'text' }: {
 }) {
   return (
     <div>
-      <label className="block text-xs uppercase tracking-wider text-text-secondary mb-1">{label}</label>
+      <label className="block text-sm text-text-secondary mb-1">{label}</label>
       <Input type={type} value={value} placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)} />
     </div>

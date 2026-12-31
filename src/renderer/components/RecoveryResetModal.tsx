@@ -154,7 +154,7 @@ export function RecoveryResetModal({ onClose }: { onClose: () => void }) {
               it down. The old code can no longer be used.
             </p>
             <div className="bg-bg-surface border-2 border-accent rounded-xl p-6 text-center">
-              <div className="text-xs text-text-tertiary uppercase tracking-wider mb-2">
+              <div className="text-base font-semibold text-text-primary mb-2">
                 New recovery code
               </div>
               <div className="font-mono text-2xl font-bold tracking-widest break-all">

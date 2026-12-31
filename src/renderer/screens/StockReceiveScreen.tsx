@@ -17,6 +17,7 @@ import { Textarea } from '../components/ui/textarea';
 import { NativeSelect } from '../components/ui/native-select';
 import { Input } from '../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDateTime } from '../lib/dates';
 
 interface Supplier { id: string; name: string; paymentTermsDays: number; currentBalancePesewas: number }
 interface DraftPO { id: string; poNumber: string; supplierId: string; totalOrderedPesewas: number; lineCount: number; createdAt: string }
@@ -229,12 +230,8 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="receive stock" onBack={onExit} />
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-5">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Stock receipt</h2>
-          <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
-        </div>
-        {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
+        {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
 
         {myRequests.length > 0 && <section className="panel p-4">
           <div className="eyebrow">My recent receipt requests</div>
@@ -245,8 +242,8 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
             <span>{request.supplierName ?? 'Opening stock'}</span>
             <span className="font-mono tnum">{formatMoneyWithCurrency(request.totalPayablePesewas)}</span>
             <span className="text-xs text-text-tertiary flex-1">{request.reviewedAt && request.reviewerName
-              ? `${request.reviewerName} · ${new Date(request.reviewedAt).toLocaleString()}${request.reviewNote ? ` · ${request.reviewNote}` : ''}`
-              : new Date(request.requestedAt).toLocaleString()}</span>
+              ? `${request.reviewerName} · ${formatDateTime(request.reviewedAt)}${request.reviewNote ? ` · ${request.reviewNote}` : ''}`
+              : formatDateTime(request.requestedAt)}</span>
             {request.status === 'PENDING' && <Button variant="secondary" size="sm" onClick={() => void withdraw(request.id)}>Withdraw</Button>}
           </div>)}
         </section>}
@@ -254,14 +251,15 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 text-text-secondary text-sm">
             <input type="checkbox" checked={isOpeningStock} disabled={!canCreateOpeningStock} onChange={(e) => setIsOpeningStock(e.target.checked)} />
-            Opening stock entry (no supplier — OWNER/FOUNDER only)
+            Opening stock: goods already in the shop, no supplier (owner only)
           </label>
         </div>
 
         {!isOpeningStock && (
-          <>
-            <label className="text-text-secondary text-xs uppercase tracking-wider">Supplier</label>
-            <NativeSelect className="h-12 px-4" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+          <section className="panel p-5 flex flex-col gap-4">
+            <label className="flex flex-col gap-1">
+            <span className="text-text-secondary text-sm">Supplier</span>
+            <NativeSelect value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               {suppliers.length === 0 && <option value="">— no suppliers configured —</option>}
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -269,9 +267,10 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
                 </option>
               ))}
             </NativeSelect>
+            </label>
             {supplierDraftPOs.length > 0 && (
               <label>
-                <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Match to PO</span>
+                <span className="block text-text-secondary text-sm mb-1">Match to PO</span>
                 <NativeSelect
                   value={purchaseOrderId}
                   onChange={(e) => setPurchaseOrderId(e.target.value)}>
@@ -286,21 +285,21 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
             )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label>
-                <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Supplier invoice #</span>
+                <span className="block text-text-secondary text-sm mb-1">Supplier invoice #</span>
                 <Input
                   value={supplierInvoiceNumber}
                   onChange={(e) => setSupplierInvoiceNumber(e.target.value)}
                   placeholder="e.g. INV-1042" />
               </label>
               <label>
-                <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Invoice date</span>
+                <span className="block text-text-secondary text-sm mb-1">Invoice date</span>
                 <Input
                   type="date"
                   value={supplierInvoiceDate}
                   onChange={(e) => setSupplierInvoiceDate(e.target.value)} />
               </label>
               <label>
-                <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Due date</span>
+                <span className="block text-text-secondary text-sm mb-1">Due date</span>
                 <Input
                   type="date"
                   value={supplierDueDate}
@@ -309,30 +308,30 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label>
-                <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Transport cost</span>
+                <span className="block text-text-secondary text-sm mb-1">Transport cost</span>
                 <Input
                   value={transportCost}
                   onChange={(e) => setTransportCost(e.target.value)} />
               </label>
               <label>
-                <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Loading cost</span>
+                <span className="block text-text-secondary text-sm mb-1">Loading cost</span>
                 <Input
                   value={loadingCost}
                   onChange={(e) => setLoadingCost(e.target.value)} />
               </label>
             </div>
-          </>
+          </section>
         )}
 
         {isOpeningStock && (
-          <div className="bg-bg-surface border border-warning/40 text-warning text-sm px-4 py-3">
+          <div className="notice notice-warning">
             <strong>Opening stock mode:</strong> use this to seed initial inventory on a fresh install.
-            No supplier is recorded; movements get reason <code>OPENING_STOCK</code>. Only an
-            OWNER or FOUNDER can enter it, and it is received straight away.
+            No supplier is recorded. Only an owner
+            or founder can enter it, and it is received straight away.
           </div>
         )}
 
-        <h3 className="text-text-secondary uppercase tracking-wider text-xs mt-2">Lines</h3>
+        <h3 className="text-base font-semibold text-text-primary mt-2">Lines</h3>
         <div className="panel">
           <Table>
             <TableHeader>
@@ -360,7 +359,7 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
                 <TableRow><TableCell colSpan={5} className="px-4 py-3 text-text-tertiary text-center">No lines yet.</TableCell></TableRow>
               )}
               <TableRow className="bg-bg-deep">
-                <TableCell className="px-4 py-2 text-text-secondary uppercase tracking-wider text-xs" colSpan={3}>Total</TableCell>
+                <TableCell className="px-4 py-2 text-text-secondary text-sm" colSpan={3}>Total</TableCell>
                 <TableCell className="px-4 py-2 text-right font-mono tnum text-text-primary">{formatMoney(totalValue)}</TableCell>
                 <TableCell></TableCell>
               </TableRow>
@@ -369,14 +368,14 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
         </div>
 
         <div className="panel p-5 flex flex-col gap-3">
-          <h4 className="text-text-secondary uppercase tracking-wider text-xs">Add line</h4>
+          <h4 className="text-base font-semibold text-text-primary">Add line</h4>
           <Input className="px-4" value={productQuery} onChange={(e) => setProductQuery(e.target.value)}
             placeholder="Search product…" />
           <ul className="max-h-32 overflow-y-auto">
             {hits.slice(0, 5).map((p) => (
               <li key={p.id}>
                 <button onClick={() => { setPendingProduct(p); setPendingQty(0); }}
-                  className={`w-full text-left px-3 py-2 flex justify-between border-b border-border ${pendingProduct?.id === p.id ? 'bg-accent/10' : 'hover:bg-bg-surface'}`}>
+                  className={`w-full text-left px-3 py-2 flex items-center justify-between gap-3 border-b border-border ${pendingProduct?.id === p.id ? 'bg-accent/10' : 'hover:bg-bg-surface'}`}>
                   <span>{p.name} <span className="text-text-tertiary text-xs">{p.sku}</span></span>
                   <span className="text-text-tertiary text-sm" title="Per smallest unit (canonical). Cost field below will scale to the chosen receive unit.">
                     last cost {formatMoney(p.costPricePesewas)}<span className="opacity-50"> / single</span>
@@ -388,7 +387,7 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
           {pendingProduct && (
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-3 items-end">
               <div>
-                <label className="text-text-secondary text-xs uppercase tracking-wider">Unit</label>
+                <label className="text-text-secondary text-sm">Unit</label>
                 <NativeSelect value={pendingUnitId ?? ''} onChange={(e) => setPendingUnitId(e.target.value || null)}>
                   {pendingProductUnits.length === 0 && <option value="">(no purchase units)</option>}
                   {pendingProductUnits.map((u) => (
@@ -397,11 +396,11 @@ export default function StockReceiveScreen({ onExit }: { onExit: () => void }) {
                 </NativeSelect>
               </div>
               <div className="w-20">
-                <label className="text-text-secondary text-xs uppercase tracking-wider">Qty</label>
+                <label className="text-text-secondary text-sm">Qty</label>
                 <Input className="font-mono tnum" type="number" min={1} value={pendingQty || ''} onChange={(e) => setPendingQty(Number(e.target.value))} />
               </div>
               <div className="w-36">
-                <label className="text-text-secondary text-xs uppercase tracking-wider">
+                <label className="text-text-secondary text-sm">
                   Cost / {pendingProductUnits.find((u) => u.id === pendingUnitId)?.unitName ?? 'unit'} (₵)
                 </label>
                 <Input className="font-mono tnum" value={pendingCost} onChange={(e) => setPendingCost(e.target.value)} />

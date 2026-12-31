@@ -9,6 +9,7 @@ import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { formatDateTime } from '../../lib/dates';
 
 function todayIso(): string { return new Date().toISOString().slice(0, 10); }
 function daysAgoIso(n: number): string {
@@ -64,7 +65,7 @@ export function ExceptionsTab() {
   if (!isOwner) {
     return (
       <div className="bg-bg-elevated border border-border-subtle p-6 rounded text-text-tertiary">
-        Exception reports are restricted to OWNER and FOUNDER roles.
+        Exception reports are for owners and founders only.
       </div>
     );
   }
@@ -73,11 +74,11 @@ export function ExceptionsTab() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">From</span>
+          <span className="block text-sm text-text-secondary mb-1">From</span>
           <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">To</span>
+          <span className="block text-sm text-text-secondary mb-1">To</span>
           <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
         </label>
         <Button variant="primary" className="self-end" onClick={() => void refresh()}>
@@ -122,7 +123,7 @@ export function ExceptionsTab() {
         <ReportTable headers={['When', 'Action', 'By', 'Sale', 'Original cashier']}>
           {edits.length === 0 ? <EmptyRow cols={5} /> : edits.map((r) => (
             <TableRow key={r.editAuditId}>
-              <TableCell className="px-3 py-2 font-mono text-xs">{new Date(r.editAt).toLocaleString()}</TableCell>
+              <TableCell className="px-3 py-2 font-mono text-xs">{formatDateTime(r.editAt)}</TableCell>
               <TableCell className="px-3 py-2"><span className="text-warning">{r.editAction}</span></TableCell>
               <TableCell className="px-3 py-2">{r.editWorkerName} ({r.editWorkerRole})</TableCell>
               <TableCell className="px-3 py-2 font-mono text-xs">{r.saleId.slice(-8)}</TableCell>
@@ -149,7 +150,7 @@ export function ExceptionsTab() {
         <ReportTable headers={['When', 'Cashier', 'Total', 'Discount', '% of subtotal', 'Reason']}>
           {bigDiscounts.length === 0 ? <EmptyRow cols={6} /> : bigDiscounts.map((r) => (
             <TableRow key={r.saleId}>
-              <TableCell className="px-3 py-2 font-mono text-xs">{new Date(r.saleAt).toLocaleString()}</TableCell>
+              <TableCell className="px-3 py-2 font-mono text-xs">{formatDateTime(r.saleAt)}</TableCell>
               <TableCell className="px-3 py-2">{r.workerName}</TableCell>
               <TableCell className="px-3 py-2 font-mono text-right">{formatMoneyWithCurrency(r.totalPesewas)}</TableCell>
               <TableCell className="px-3 py-2 font-mono text-right text-warning">{formatMoneyWithCurrency(r.discountPesewas)}</TableCell>

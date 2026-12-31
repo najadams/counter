@@ -180,7 +180,7 @@ export default function SetupScreen() {
           </div>
 
           <div className="bg-bg-deep border-2 border-accent rounded p-6 text-center">
-            <div className="text-xs text-text-tertiary uppercase tracking-wider mb-2">
+            <div className="text-base font-semibold text-text-primary mb-2">
               Recovery code
             </div>
             <div className="font-mono text-3xl font-bold tracking-widest break-all">

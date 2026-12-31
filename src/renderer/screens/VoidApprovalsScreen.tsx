@@ -11,6 +11,8 @@ import { reviewStatusTone } from '../lib/tones';
 import { Segmented } from '../components/ui/segmented';
 import { Textarea } from '../components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDateTime } from '../lib/dates';
+import { channelLabel } from '../lib/labels';
 
 type Tab = 'PENDING' | 'HISTORY';
 
@@ -90,7 +92,7 @@ export default function VoidApprovalsScreen({ onExit, backLabel }: { onExit: () 
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle={FRIENDLY_UI_ENABLED ? "Review sale cancellations" : "void approvals"} onBack={onExit} backLabel={backLabel} />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 flex flex-col gap-5">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-5">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="eyebrow">Senior review queue</div>
@@ -111,7 +113,7 @@ export default function VoidApprovalsScreen({ onExit, backLabel }: { onExit: () 
               <TableBody>
                 {rows.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell className="font-mono">{new Date(row.requestedAt).toLocaleString()}</TableCell>
+                    <TableCell className="font-mono">{formatDateTime(row.requestedAt)}</TableCell>
                     <TableCell><div className="font-mono">#{row.saleId.slice(-8)}</div><div className="text-xs text-text-tertiary">{row.saleWorkerName}</div></TableCell>
                     <TableCell>{row.requesterName}</TableCell>
                     <TableCell className="max-w-xs">{row.reason}</TableCell>
@@ -145,13 +147,13 @@ function ReviewPanel({ request, note, setNote, deciding, onClose, onDecide }: {
   return (
     <section className="panel p-5 sm:p-6 flex flex-col gap-5 border-warning/60">
       <div className="flex justify-between gap-3">
-        <div><div className="eyebrow">Receipt #{request.saleId.slice(-8)}</div><h2 className="text-xl font-semibold mt-1">{formatMoneyWithCurrency(request.totalPesewas)} · {request.channel}</h2></div>
+        <div><div className="eyebrow">Receipt #{request.saleId.slice(-8)}</div><h2 className="text-xl font-semibold mt-1">{formatMoneyWithCurrency(request.totalPesewas)} · {channelLabel(request.channel)}</h2></div>
         <Status status={request.status} />
       </div>
       <div className="grid sm:grid-cols-3 gap-3">
         <Info label="Cashier" value={request.saleWorkerName} />
         <Info label="Customer" value={request.customerName ?? 'Walk-in'} />
-        <Info label="Requested by" value={`${request.requesterName} · ${new Date(request.requestedAt).toLocaleString()}`} />
+        <Info label="Requested by" value={`${request.requesterName} · ${formatDateTime(request.requestedAt)}`} />
       </div>
       <div className="notice notice-warning"><strong>Requested reason:</strong> {request.reason}</div>
       <div className="grid lg:grid-cols-2 gap-4">
@@ -191,7 +193,7 @@ function ReviewPanel({ request, note, setNote, deciding, onClose, onDecide }: {
           <Button variant="danger" disabled={deciding || note.trim().length < 3} onClick={() => void onDecide('DECLINE')}>Decline request</Button>
           <Button variant="primary" disabled={deciding} onClick={() => void onDecide('APPROVE')}>{deciding ? 'Posting reversal…' : 'Approve and void sale'}</Button>
         </div>
-      </> : <div className="notice"><strong>{request.status === 'APPROVED' ? 'Approved' : request.status === 'DECLINED' ? 'Declined' : 'Withdrawn'}</strong>{request.reviewerName ? ` by ${request.reviewerName}` : ''}{request.reviewedAt ? ` on ${new Date(request.reviewedAt).toLocaleString()}` : ''}. {request.reviewNote ?? ''}</div>}
+      </> : <div className="notice"><strong>{request.status === 'APPROVED' ? 'Approved' : request.status === 'DECLINED' ? 'Declined' : 'Withdrawn'}</strong>{request.reviewerName ? ` by ${request.reviewerName}` : ''}{request.reviewedAt ? ` on ${formatDateTime(request.reviewedAt)}` : ''}. {request.reviewNote ?? ''}</div>}
     </section>
   );
 }

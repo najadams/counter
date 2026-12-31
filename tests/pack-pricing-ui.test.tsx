@@ -198,7 +198,7 @@ describe('Selling below cost', () => {
       { id: 'u-pcs', unitName: 'PCS', conversionFactor: 1, pricePesewas: 2200, isSaleUnit: true, isPurchaseUnit: false, active: true, notes: null },
     ] } });
     render(<ProductsTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     expect(await screen.findByText(/PCS sells one for 22\.00/)).toBeInTheDocument();
     expect(screen.getByText(/PACK sells 6 for 128\.00 \(they cost 750\.00\)/)).toBeInTheDocument();
 

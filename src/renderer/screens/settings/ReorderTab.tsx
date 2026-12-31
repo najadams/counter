@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/button';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { formatDateTime } from '../../lib/dates';
 
 interface Suggestion {
   productId: string; sku: string; productName: string;
@@ -69,7 +70,7 @@ export function ReorderTab() {
   if (!isViewer) {
     return (
       <div className="bg-bg-elevated border border-border-subtle p-6 rounded text-text-tertiary">
-        Reorder suggestions are restricted to SUPERVISOR, OWNER, and FOUNDER roles.
+        Reorder suggestions are for supervisors, owners and founders only.
       </div>
     );
   }
@@ -90,7 +91,7 @@ export function ReorderTab() {
   }
 
   async function createPOForSupplier(supplierId: string | null, rows: Suggestion[]) {
-    if (!isOwner) { setError('Only OWNER or FOUNDER can create draft POs.'); return; }
+    if (!isOwner) { setError('Only an owner or founder can create draft POs.'); return; }
     if (!supplierId) {
       setError('Set a primary supplier for these products first (Settings → Products → Edit).');
       return;
@@ -113,7 +114,7 @@ export function ReorderTab() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">Supplier filter</span>
+          <span className="block text-sm text-text-secondary mb-1">Supplier filter</span>
           <NativeSelect value={filter} onChange={(e) => setFilter(e.target.value as SupplierFilter)}>
             <option value="all">— all suppliers —</option>
             <option value="unassigned">— no primary supplier —</option>
@@ -227,7 +228,7 @@ export function ReorderTab() {
                   <TableCell className="px-3 py-2">{d.supplierName}</TableCell>
                   <TableCell className="px-3 py-2 text-right tabular-nums">{d.lineCount}</TableCell>
                   <TableCell className="px-3 py-2 text-right tabular-nums">{formatMoneyWithCurrency(d.totalOrderedPesewas)}</TableCell>
-                  <TableCell className="px-3 py-2 text-text-tertiary text-xs">{new Date(d.createdAt).toLocaleString()}</TableCell>
+                  <TableCell className="px-3 py-2 text-text-tertiary text-xs">{formatDateTime(d.createdAt)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

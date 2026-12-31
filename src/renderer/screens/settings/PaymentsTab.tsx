@@ -41,7 +41,7 @@ export function PaymentsTab() {
   return (
     <div className="max-w-3xl flex flex-col gap-4">
       <div>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Bank</h2>
+        <h2 className="text-base font-semibold text-text-primary">Bank</h2>
         <p className="text-xs text-text-tertiary mt-1">
           How money moves in and out of this shop.
         </p>
@@ -60,7 +60,7 @@ export function PaymentsTab() {
         </label>
       </section>
       {!isOwner && (
-        <p className="text-xs text-text-tertiary">Only OWNER or FOUNDER can change this.</p>
+        <p className="text-xs text-text-tertiary">Only an owner or founder can change this.</p>
       )}
       {message && <FeedbackBanner tone={message.tone}>{message.text}</FeedbackBanner>}
       <ReminderTemplateSection isOwner={isOwner} />
@@ -97,7 +97,7 @@ function ReminderTemplateSection({ isOwner }: { isOwner: boolean }) {
   return (
     <>
       <div className="mt-4">
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Reminder message</h2>
+        <h2 className="text-base font-semibold text-text-primary">Reminder message</h2>
         <p className="text-xs text-text-tertiary mt-1">
           What Remind fills in on WhatsApp or SMS for a customer who owes. Staff still press send themselves.
           These words are filled in: <span className="font-mono">{PLACEHOLDERS}</span>.

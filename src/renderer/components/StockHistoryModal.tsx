@@ -10,6 +10,8 @@ import { FeedbackBanner } from './FeedbackBanner';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
+import { formatDateTime } from '../lib/dates';
+import { codeLabel } from '../lib/labels';
 
 interface Row {
   movementId: string; createdAt: string; signedQuantity: number;
@@ -79,7 +81,7 @@ export function StockHistoryModal({
                   return (
                     <TableRow key={r.movementId}>
                       <TableCell className="px-3 py-2 font-mono text-xs text-text-secondary">
-                        {new Date(r.createdAt).toLocaleString()}
+                        {formatDateTime(r.createdAt)}
                       </TableCell>
                       <TableCell className={`px-3 py-2 text-right font-mono tnum ${tone}`}>
                         {sign}{r.signedQuantity}
@@ -88,7 +90,7 @@ export function StockHistoryModal({
                         {r.runningBalance}
                       </TableCell>
                       <TableCell className="px-3 py-2">
-                        <div>{r.reasonCode}</div>
+                        <div>{codeLabel(r.reasonCode)}</div>
                         <div className="text-xs text-text-tertiary">{r.reasonCategory}</div>
                       </TableCell>
                       <TableCell className="px-3 py-2">

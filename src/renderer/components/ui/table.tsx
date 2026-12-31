@@ -46,14 +46,14 @@ export function TableHead({ className, ...props }: ComponentPropsWithoutRef<'th'
   return (
     <th
       data-slot="table-head"
-      className={cn('h-10 px-4 text-left text-xs font-bold tracking-wide whitespace-nowrap uppercase', className)}
+      className={cn('h-10 px-4 text-left text-sm font-semibold whitespace-nowrap', className)}
       {...props}
     />
   );
 }
 
 export function TableCell({ className, ...props }: ComponentPropsWithoutRef<'td'>) {
-  return <td data-slot="table-cell" className={cn('px-4 py-3 align-top', className)} {...props} />;
+  return <td data-slot="table-cell" className={cn('px-4 py-3 align-middle', className)} {...props} />;
 }
 
 export function TableCaption({ className, ...props }: ComponentPropsWithoutRef<'caption'>) {

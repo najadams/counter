@@ -31,6 +31,7 @@ import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
 import { StartTheBooksPanel } from './StartTheBooksPanel';
+import { codeLabel, paymentLabel } from '../../lib/labels';
 
 export type OwnerManagementView =
   | 'summary' | 'profit' | 'position' | 'cash'
@@ -224,7 +225,7 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
         )}
         {(view === 'summary' || view === 'position' || view === 'obligations' || view === 'downside') && (
           <label>
-            <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">As of</span>
+            <span className="block text-text-secondary text-sm mb-1">As of</span>
             <Input className="font-mono" type="date" value={asOfDate}
               onChange={(e) => { setAsOfDate(e.target.value); setData(null); }} />
           </label>
@@ -232,7 +233,7 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
         {(view === 'summary' || view === 'downside') && (
           <>
             <label>
-              <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Scenario</span>
+              <span className="block text-text-secondary text-sm mb-1">Scenario</span>
               <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value as typeof preset)}>
                 <option value="BASELINE">Baseline</option>
                 <option value="MILD">Mild stress</option>
@@ -242,7 +243,7 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
               </NativeSelect>
             </label>
             <label>
-              <span className="block text-text-secondary text-xs uppercase tracking-wider mb-1">Horizon</span>
+              <span className="block text-text-secondary text-sm mb-1">Horizon</span>
               <NativeSelect value={horizonDays}
                 onChange={(e) => setHorizonDays(Number(e.target.value) as 30 | 90 | 180)}>
                 <option value={30}>30 days</option>
@@ -640,7 +641,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
           <div className="space-y-2 mb-3">
             {moneyAccounts.map((account) => (
               <div key={account.id} className="flex justify-between gap-3 text-sm border-b border-border-subtle pb-2">
-                <span>{account.name} <span className="text-text-tertiary">({account.kind})</span></span>
+                <span>{account.name} <span className="text-text-tertiary">({codeLabel(account.kind)})</span></span>
                 <span className="font-mono">{formatMoneyWithCurrency(account.balancePesewas)}</span>
               </div>
             ))}
@@ -692,7 +693,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
             <NativeSelect className="px-2" value={mapMethod} onChange={(e) => setMapMethod(e.target.value)}>
               {['CASH', 'MOMO_MTN', 'MOMO_VODAFONE', 'MOMO_AIRTELTIGO', 'BANK_TRANSFER']
                 .filter((method) => bankInUse || method !== 'BANK_TRANSFER')
-                .map((method) => <option key={method}>{method}</option>)}
+                .map((method) => <option key={method} value={method}>{paymentLabel(method)}</option>)}
             </NativeSelect>
             <NativeSelect className="px-2" value={mapDirection} onChange={(e) => setMapDirection(e.target.value as 'IN' | 'OUT')}>
               <option value="IN">Incoming</option><option value="OUT">Outgoing</option>
@@ -736,7 +737,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
               {['RENT', 'UTILITIES', 'TRANSPORT', 'SUPPLIES', 'COMMS', 'REPAIRS',
                 'BANK_FEES', 'STAFF_WAGES', 'STAFF_ADVANCE', 'COMMISSION',
                 'STAFF_WELFARE', 'OTHER', 'INTEREST', 'INCOME_TAX']
-                .map((category) => <option key={category}>{category}</option>)}
+                .map((category) => <option key={category} value={category}>{codeLabel(category)}</option>)}
             </NativeSelect>
             <Input className="px-2" value={expensePayee} onChange={(e) => setExpensePayee(e.target.value)}
               placeholder="Payee" />
@@ -882,8 +883,8 @@ function ControlBox({ title, children, id }: {
   title: string; children: React.ReactNode; id?: string;
 }) {
   return (
-    <div id={id} className="bg-bg-deep border border-border p-4 scroll-mt-4">
-      <h3 className="text-xs uppercase tracking-wider text-text-tertiary mb-3">{title}</h3>
+    <div id={id} className="rounded-lg bg-bg-deep border border-border p-4 scroll-mt-4">
+      <h3 className="text-base font-semibold text-text-primary mb-3">{title}</h3>
       {children}
     </div>
   );
@@ -930,7 +931,7 @@ function QualityBanner({ quality, onFixCutover }: {
       : 'Figures from before the books started are estimates.';
 
   return (
-    <section className={`border p-4 ${tone}`}>
+    <section className={`rounded-lg border p-4 ${tone}`}>
       <div className="font-semibold">{headline}</div>
       <div className="text-sm text-text-secondary mt-1">{detail}</div>
 
@@ -970,7 +971,7 @@ function DrilldownPanel({ data, error, onClose }: {
   onClose: () => void;
 }) {
   return (
-    <section className="bg-bg-surface border border-accent/50 p-4 print:hidden">
+    <section className="rounded-lg bg-bg-surface border border-accent/50 p-4 print:hidden">
       <div className="flex justify-between gap-3 items-center mb-3">
         <div>
           <h2 className="font-semibold">Source events</h2>
@@ -1220,8 +1221,8 @@ function ObligationsView({ data, compact, pin, accounts, onPaid, onPinConsumed, 
           </Table>
         </div>
         {data.rows.length > 0 && accounts.length > 0 && (
-          <div className="border border-border p-3">
-            <div className="text-xs uppercase text-text-tertiary mb-2">Pay an obligation</div>
+          <div className="rounded-lg border border-border p-3">
+            <div className="text-base font-semibold text-text-primary mb-2">Pay an obligation</div>
             {message && <div className="text-sm mb-2">{message}</div>}
             <div className="grid @xl:grid-cols-3 gap-2">
               <NativeSelect className="px-2" value={obligationId} onChange={(e) => {
@@ -1291,8 +1292,8 @@ function ConcentrationView({ data, compact, pin, onRefresh, onPinConsumed }: {
         : 'No measured concentration is above its configured danger threshold.'}>
       <div className="grid @2xl:grid-cols-2 @6xl:grid-cols-5 gap-3">
         {data.dimensions.map((item) => (
-          <div key={item.dimension} className="bg-bg-deep border border-border p-3">
-            <div className="text-xs uppercase text-text-tertiary">{item.dimension.replace('_', ' ')}</div>
+          <div key={item.dimension} className="rounded-lg bg-bg-deep border border-border p-3">
+            <div className="text-sm text-text-secondary">{codeLabel(item.dimension)}</div>
             <div className="font-mono text-xl mt-1">{(item.topOneBps / 100).toFixed(1)}%</div>
             <div className={`text-xs mt-1 ${item.risk === 'DANGER' ? 'text-danger' : item.risk === 'WARNING' ? 'text-warning' : 'text-success'}`}>
               {item.risk} · HHI {item.hhi}
@@ -1414,7 +1415,7 @@ function DownsideView({ data, compact, pin, riskConfig, onRefresh, onPinConsumed
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <NativeSelect className="col-span-2 px-2" value={assumptionDriver} onChange={(e) => setAssumptionDriver(e.target.value)}>
-                  {Object.keys(data.drivers).map((driver) => <option key={driver}>{driver}</option>)}
+                  {Object.keys(data.drivers).map((driver) => <option key={driver} value={driver}>{codeLabel(driver)}</option>)}
                 </NativeSelect>
                 <Input className="px-2" value={assumptionBaseline} onChange={(e) => setAssumptionBaseline(e.target.value)}
                   placeholder="Baseline %" />
@@ -1439,7 +1440,7 @@ function ReportSection({ title, answer, children }: {
   return (
     <section className="panel p-5 flex flex-col gap-4 break-inside-avoid">
       <div>
-        <h2 className="text-xs uppercase tracking-wider text-text-tertiary">{title}</h2>
+        <h2 className="text-base font-semibold text-text-primary">{title}</h2>
         <p className="text-lg mt-2">{answer}</p>
       </div>
       {children}
@@ -1453,8 +1454,8 @@ function CardGrid({ items, className = 'grid-cols-2 @4xl:grid-cols-3' }: {
   return (
     <div className={`grid ${className} gap-3`}>
       {items.map(([label, amount]) => (
-        <div key={label} className="bg-bg-deep border border-border p-3">
-          <div className="text-xs uppercase text-text-tertiary">{label}</div>
+        <div key={label} className="rounded-lg bg-bg-deep border border-border p-3">
+          <div className="text-sm text-text-secondary">{label}</div>
           <div className={`font-mono tnum text-lg mt-1 ${amount < 0 ? 'text-danger' : ''}`}>
             {formatMoneyWithCurrency(amount)}
           </div>
@@ -1470,8 +1471,8 @@ function LineTable({ title, lines, onDrilldown }: {
   onDrilldown?: (line: { code: string; label: string; amountPesewas: number; note?: string | null }) => void | Promise<void>;
 }) {
   return (
-    <div className="border border-border overflow-hidden">
-      {title && <div className="px-3 py-2 text-xs uppercase text-text-tertiary bg-bg-deep">{title}</div>}
+    <div className="rounded-lg border border-border overflow-hidden">
+      {title && <div className="px-3 py-2 text-sm text-text-secondary bg-bg-deep">{title}</div>}
       <Table><TableBody>
         {lines.map((line, index) => (
           <TableRow key={`${line.code}-${index}`}>

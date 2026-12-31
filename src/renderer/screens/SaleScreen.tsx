@@ -745,7 +745,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             entered. Closing the shift, reports and export all still work.
           </p>
           <div className="bg-bg-deep border border-border-strong rounded p-4 text-center">
-            <div className="text-xs text-text-tertiary uppercase tracking-wider mb-1">
+            <div className="text-sm text-text-secondary mb-1">
               Machine code — send this to your supplier
             </div>
             <div className="font-mono text-xl font-bold tracking-widest">
@@ -933,9 +933,9 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
         {/* Right: cart + totals + payment. One scroll area of its own. */}
         <section className="flex flex-col bg-bg-surface lg:min-h-0 lg:overflow-y-auto">
           <div className={`${FRIENDLY_UI_ENABLED ? 'px-5 py-3 gap-2.5' : 'px-6 py-4 gap-3'} border-b border-border flex flex-col`}>
-            <div className={FRIENDLY_UI_ENABLED ? 'text-xl font-semibold' : 'text-text-secondary uppercase tracking-wider text-xs'}>Cart</div>
+            <div className={FRIENDLY_UI_ENABLED ? 'text-xl font-semibold' : 'text-base font-semibold text-text-primary'}>Cart</div>
             {!editing && (priceListsInUse || channel !== 'WALK_IN') && <div>
-              <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-tertiary uppercase tracking-wider text-[10px] mb-1'}>{FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}</div>
+              <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-secondary text-xs mb-1'}>{FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}</div>
               <Segmented
                 label={FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}
                 size={FRIENDLY_UI_ENABLED ? 'lg' : 'md'}
@@ -950,9 +950,9 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
               />
             </div>}
             {!editing && <div>
-              <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-tertiary uppercase tracking-wider text-[10px] mb-1'}>Customer</div>
+              <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-secondary text-xs mb-1'}>Customer</div>
               {customer ? (
-                <div className="flex items-baseline justify-between gap-2 bg-bg-deep border border-border px-3 py-1.5">
+                <div className="rounded-lg flex items-baseline justify-between gap-2 bg-bg-deep border border-border px-3 py-1.5">
                   <div className="min-w-0">
                     <div className="text-text-primary text-sm truncate">{customer.displayName}</div>
                     <div className="text-text-tertiary text-xs truncate">
@@ -981,7 +981,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
               )}
             </div>}
             {channelSwitchBanner && !editing && (
-              <div className="bg-bg-deep border border-warning px-3 py-2 text-warning text-xs flex items-center justify-between gap-2">
+              <div className="rounded-lg bg-bg-deep border border-warning px-3 py-2 text-warning text-xs flex items-center justify-between gap-2">
                 <span>{customer?.displayName} prefers <span className="font-semibold">{channelSwitchBanner.replace('_', ' ')}</span> pricing.</span>
                 <Button variant="warning" size="sm" className="h-7 px-2"
                   onClick={() => attemptChannelChange(channelSwitchBanner)}>
@@ -1063,15 +1063,15 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                    
                     aria-label="Increase quantity">+</Button>
                   {editing?.quantitiesOnly
-                    ? <span className="text-[10px] uppercase tracking-wider px-2">{l.unitName}</span>
-                    : <Button size="sm" className="text-[10px] uppercase tracking-wider h-7 px-2"
+                    ? <span className="text-xs px-2">{l.unitName}</span>
+                    : <Button size="sm" className="text-xs h-7 px-2"
                     onClick={() => setSwapUnitFor({ productId: l.productId, unitId: l.unitId })}
                    
                     title="Swap unit">{l.unitName}</Button>}
                   <LinePrice line={l} canSet={canSetPrice}
                     onSet={(pesewas) => setLinePrice(l.productId, l.unitId, pesewas)} />
                   {l.appliedTierId && l.appliedTierMinQuantity != null && (
-                    <span className="bg-accent-dim text-ink px-1.5 py-0.5 text-[10px] uppercase tracking-wider">
+                    <span className="bg-accent-dim text-ink px-1.5 py-0.5 text-xs">
                       ≥ {l.appliedTierMinQuantity} tier
                     </span>
                   )}
@@ -1102,7 +1102,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   <span className="inline-block font-mono tnum text-3xl font-bold text-accent whitespace-nowrap">{formatMoneyWithCurrency(edit.newTotalPesewas)}</span>
                 </div>
               ) : (
-                <Row label="NOW" value={formatMoney(edit.newTotalPesewas)} large />
+                <Row label="Now" value={formatMoney(edit.newTotalPesewas)} large />
               )}
               <div className="text-sm text-text-secondary">
                 {edit.deltaPesewas > 0 ? <>Collect <span className="font-mono tnum text-text-primary">{formatMoneyWithCurrency(edit.deltaPesewas)}</span> more</>
@@ -1121,7 +1121,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             <Row label="Subtotal" value={formatMoney(subtotal)} />
 
             <div className="grid grid-cols-[1fr_2fr] gap-2 items-baseline">
-              <span className="text-text-secondary uppercase tracking-wider text-xs">Discount</span>
+              <span className="text-text-secondary text-sm">Discount</span>
               <Input className="font-mono tnum text-right h-8 px-2"
                 value={discountRaw}
                 onChange={(e) => setDiscountRaw(e.target.value)}
@@ -1129,7 +1129,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             </div>
             {discount > 0 && (
               <div className="grid grid-cols-[1fr_2fr] gap-2 items-baseline">
-                <span className="text-text-secondary uppercase tracking-wider text-xs">Reason</span>
+                <span className="text-text-secondary text-sm">Reason</span>
                 <Input className="h-8 px-2"
                   value={discountReason}
                   onChange={(e) => setDiscountReason(e.target.value)}
@@ -1825,7 +1825,7 @@ function LinePrice({ line, canSet, onSet, large = false }: {
     <>
       × {formatMoney(line.unitPricePesewas)}
       {line.priceSet && (
-        <Badge tone="warning" className={`ml-1.5 ${large ? 'text-sm' : 'text-[10px] uppercase tracking-wider'}`}>price changed</Badge>
+        <Badge tone="warning" className={`ml-1.5 ${large ? 'text-sm' : 'text-xs'}`}>Price changed</Badge>
       )}
     </>
   );
@@ -1880,7 +1880,7 @@ function EditNote({ line }: { line: CartLine }) {
 function Row({ label, value, large }: { label: string; value: string; large?: boolean }) {
   return (
     <div className="flex items-baseline justify-between">
-      <span className={`text-text-secondary uppercase tracking-wider ${large ? 'text-sm' : 'text-xs'}`}>{label}</span>
+      <span className={`text-text-secondary ${large ? 'text-sm' : 'text-xs'}`}>{label}</span>
       {/* The large figure (the total) bumps when it changes. */}
       <span key={large ? value : undefined} className={`font-mono tnum ${large ? 'inline-block text-2xl text-accent animate-value-bump' : 'text-text-primary'}`}>{value}</span>
     </div>

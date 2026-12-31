@@ -21,6 +21,7 @@ import { Field } from './ui/field';
 import { Input } from './ui/input';
 import { NativeSelect } from './ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from './ui/table';
+import { formatDateTime } from '../lib/dates';
 
 interface Props {
   customerId: string;
@@ -136,7 +137,7 @@ export function CustomerReturnModal({ customerId, customerName, onClose, onRecor
               <option value="">Choose the sale</option>
               {recentSales.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {new Date(s.createdAt).toLocaleString()} · {s.customerName ?? 'Walk-in'} · GHS {formatMoney(s.totalPesewas)} · {s.id.slice(-8)}
+                  {formatDateTime(s.createdAt)} · {s.customerName ?? 'Walk-in'} · GHS {formatMoney(s.totalPesewas)} · {s.id.slice(-8)}
                 </option>
               ))}
             </NativeSelect>

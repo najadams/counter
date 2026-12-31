@@ -140,7 +140,7 @@ describe('Customers page', () => {
   it('shows no nudge when nobody needs chasing', async () => {
     api.debtChaseList.mockResolvedValue({ success: true, data: { rows: [], counts: { ...list.counts, chaseToday: 0, promisesDueToday: 0 } } });
     render(<CustomersScreen onExit={() => {}} />);
-    await screen.findByText('TOTAL OWED');
+    await screen.findByText('Total owed');
     await waitFor(() => expect(api.debtChaseList).toHaveBeenCalled());
     expect(screen.queryByText(/to chase today/)).not.toBeInTheDocument();
   });

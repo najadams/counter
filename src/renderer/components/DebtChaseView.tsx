@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { DebtFollowUpForm } from './DebtFollowUpForm';
 import { DebtReminderDialog } from './DebtReminderDialog';
 import { FeedbackBanner } from './FeedbackBanner';
+import { dayMonth } from '../lib/chartDates';
 
 type Filter = 'today' | 'overdue' | 'promised' | 'all';
 
@@ -37,7 +38,7 @@ const OUTCOME_LABEL: Record<DebtFollowupOutcome, string> = {
 };
 
 function shortDate(iso: string): string {
-  return new Date(`${iso.slice(0, 10)}T00:00:00.000Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return dayMonth(iso.slice(0, 10));
 }
 
 function daysAgo(iso: string): string {
@@ -115,7 +116,7 @@ export function DebtChaseView({
         {FILTERS.map((f) => (
           <button key={f.value} type="button" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)}
             className={`panel p-4 text-left hover:border-accent hover:bg-accent/5 ${filter === f.value ? 'border-accent' : 'border-border'}`}>
-            <div className="text-text-secondary uppercase tracking-wider text-xs">{f.label}</div>
+            <div className="text-text-secondary text-sm">{f.label}</div>
             <div className="font-mono tnum text-xl mt-1">{f.count(data.counts)}</div>
             {f.value === 'today' && data.counts.chaseToday > 0 && (
               <div className="text-text-tertiary text-xs mt-1 font-mono tnum">{formatMoneyWithCurrency(data.counts.chaseTodayPesewas)}</div>

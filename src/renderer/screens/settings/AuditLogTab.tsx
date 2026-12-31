@@ -11,6 +11,8 @@ import { Button } from '../../components/ui/button';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
+import { codeLabel, roleLabel } from '../../lib/labels';
+import { formatDateTime } from '../../lib/dates';
 
 interface Entry {
   id: string; workerId: string; workerName: string; workerRole: string;
@@ -85,7 +87,7 @@ export function AuditLogTab() {
   if (!isViewer) {
     return (
       <div className="bg-bg-elevated border border-border-subtle p-6 rounded text-text-tertiary">
-        Audit log is restricted to OWNER and FOUNDER roles.
+        Audit log is for owners and founders only.
       </div>
     );
   }
@@ -96,37 +98,37 @@ export function AuditLogTab() {
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-6 gap-3">
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">Worker</span>
+          <span className="block text-sm text-text-secondary mb-1">Worker</span>
           <NativeSelect value={filterWorker} onChange={(e) => setFilterWorker(e.target.value)}>
             <option value="">— anyone —</option>
             <option value="sys-system">SYSTEM</option>
-            {workers.map((w) => <option key={w.id} value={w.id}>{w.fullName} ({w.role})</option>)}
+            {workers.map((w) => <option key={w.id} value={w.id}>{w.fullName} ({roleLabel(w.role)})</option>)}
           </NativeSelect>
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">Action</span>
+          <span className="block text-sm text-text-secondary mb-1">Action</span>
           <NativeSelect value={filterAction} onChange={(e) => setFilterAction(e.target.value)}>
             <option value="">— any action —</option>
-            {actions.map((a) => <option key={a} value={a}>{a}</option>)}
+            {actions.map((a) => <option key={a} value={a}>{codeLabel(a)}</option>)}
           </NativeSelect>
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">Entity</span>
+          <span className="block text-sm text-text-secondary mb-1">Entity</span>
           <NativeSelect value={filterEntityType} onChange={(e) => setFilterEntityType(e.target.value)}>
             <option value="">— any —</option>
-            {entityTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+            {entityTypes.map((t) => <option key={t} value={t}>{codeLabel(t)}</option>)}
           </NativeSelect>
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">From</span>
+          <span className="block text-sm text-text-secondary mb-1">From</span>
           <Input type="date" value={filterFromDate} onChange={(e) => setFilterFromDate(e.target.value)} />
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">To</span>
+          <span className="block text-sm text-text-secondary mb-1">To</span>
           <Input type="date" value={filterToDate} onChange={(e) => setFilterToDate(e.target.value)} />
         </label>
         <label className="block">
-          <span className="block text-xs text-text-tertiary mb-1 uppercase tracking-wider">Search</span>
+          <span className="block text-sm text-text-secondary mb-1">Search</span>
           <Input value={filterSearch} onChange={(e) => setFilterSearch(e.target.value)}
             placeholder="text in notes/JSON…" />
         </label>
@@ -151,10 +153,10 @@ export function AuditLogTab() {
           {totalPages > 1 && (
             <>
               <Button size="sm" disabled={page === 0}
-                onClick={() => { setPage(p => Math.max(0, p - 1)); setTimeout(() => void refresh(), 0); }}>prev</Button>
+                onClick={() => { setPage(p => Math.max(0, p - 1)); setTimeout(() => void refresh(), 0); }}>Previous</Button>
               <span>page {page + 1} / {totalPages}</span>
               <Button size="sm" disabled={page + 1 >= totalPages}
-                onClick={() => { setPage(p => p + 1); setTimeout(() => void refresh(), 0); }}>next</Button>
+                onClick={() => { setPage(p => p + 1); setTimeout(() => void refresh(), 0); }}>Next</Button>
             </>
           )}
         </div>
@@ -215,8 +217,7 @@ function RowExpandable({ entry, expanded, onToggle, idNames }: {
   entry: Entry; expanded: boolean; onToggle: () => void;
   idNames: Record<string, string>;
 }) {
-  const ts = new Date(entry.createdAt);
-  const dateStr = ts.toLocaleString();
+  const dateStr = formatDateTime(entry.createdAt);
   // Friendly label for the entity column: prefer the resolved name; fall back
   // to the raw ID for entity types we don't know how to look up.
   const entityLabel = entry.entityName ?? entry.entityId;
@@ -227,12 +228,12 @@ function RowExpandable({ entry, expanded, onToggle, idNames }: {
         <TableCell className="px-3 py-2 font-mono text-xs text-text-secondary">{dateStr}</TableCell>
         <TableCell className="px-3 py-2">
           <div>{entry.workerName}</div>
-          <div className="text-xs text-text-tertiary">{entry.workerRole}</div>
+          <div className="text-xs text-text-tertiary">{roleLabel(entry.workerRole)}</div>
         </TableCell>
-        <TableCell className="px-3 py-2 font-medium">{entry.action}</TableCell>
+        <TableCell className="px-3 py-2 font-medium" title={entry.action}>{codeLabel(entry.action)}</TableCell>
         <TableCell className="px-3 py-2">
-          <div className="text-text-secondary">{entry.entityType}</div>
-          <div className="text-xs text-text-tertiary font-mono">{entityLabel}</div>
+          <div className="text-text-secondary">{codeLabel(entry.entityType)}</div>
+          <div className="text-xs text-text-tertiary font-mono break-all">{entityLabel}</div>
         </TableCell>
         <TableCell className="px-3 py-2 text-text-secondary">{entry.notes ?? '—'}</TableCell>
         <TableCell className="px-3 py-2 text-right text-text-tertiary text-xs">{expanded ? <ChevronUpIcon aria-label="Collapse" className="ml-auto size-4" /> : <ChevronDownIcon aria-label="Expand" className="ml-auto size-4" />}</TableCell>
@@ -242,13 +243,13 @@ function RowExpandable({ entry, expanded, onToggle, idNames }: {
           <TableCell colSpan={6} className="px-4 py-3">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <div className="text-xs text-text-tertiary uppercase tracking-wider mb-1">Before</div>
+                <div className="text-sm text-text-secondary mb-1">Before</div>
                 {entry.beforeValue
                   ? <pre className="text-xs bg-bg-deep rounded p-2 overflow-x-auto">{JSON.stringify(annotateIds(entry.beforeValue, idNames), null, 2)}</pre>
                   : <div className="text-text-tertiary text-sm italic">(none — create action)</div>}
               </div>
               <div>
-                <div className="text-xs text-text-tertiary uppercase tracking-wider mb-1">After</div>
+                <div className="text-sm text-text-secondary mb-1">After</div>
                 {entry.afterValue
                   ? <pre className="text-xs bg-bg-deep rounded p-2 overflow-x-auto">{JSON.stringify(annotateIds(entry.afterValue, idNames), null, 2)}</pre>
                   : <div className="text-text-tertiary text-sm italic">(none — delete action)</div>}

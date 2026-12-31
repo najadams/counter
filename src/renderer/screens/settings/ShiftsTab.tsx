@@ -45,7 +45,7 @@ export function ShiftsTab() {
   return (
     <div className="max-w-3xl flex flex-col gap-4">
       <div>
-        <h2 className="text-text-secondary uppercase tracking-wider text-xs">Closing shifts</h2>
+        <h2 className="text-base font-semibold text-text-primary">Closing shifts</h2>
         <p className="text-xs text-text-tertiary mt-1">What happens when someone goes home without closing their shift.</p>
       </div>
       <section className="panel p-4 flex flex-col gap-4">
@@ -71,7 +71,7 @@ export function ShiftsTab() {
           </Button>
         </div>
       </section>
-      {!isOwner && <p className="text-xs text-text-tertiary">Only OWNER or FOUNDER can change this.</p>}
+      {!isOwner && <p className="text-xs text-text-tertiary">Only an owner or founder can change this.</p>}
       {message && <FeedbackBanner tone={message.tone}>{message.text}</FeedbackBanner>}
     </div>
   );

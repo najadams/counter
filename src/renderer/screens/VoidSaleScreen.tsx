@@ -19,6 +19,10 @@ import { Input } from '../components/ui/input';
 import { Field } from '../components/ui/field';
 import { NativeSelect } from '../components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { formatDate, formatDateTime, formatTime } from '../lib/dates';
+import { channelLabel, paymentLabel } from '../lib/labels';
+import { dayMonth } from '../lib/chartDates';
+import { Segmented } from '../components/ui/segmented';
 
 interface RecentSale {
   id: string; createdAt: string; channel: string; totalPesewas: number;
@@ -82,11 +86,10 @@ function hasFilters(f: SaleFilters): boolean {
 /** Time alone for today's sales; date and time for older ones. */
 function saleWhen(iso: string): string {
   const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = formatTime(d);
   if (localDate(d) === localDate(new Date())) return time;
   const sameYear = d.getFullYear() === new Date().getFullYear();
-  const date = d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
-  return `${date} ${time}`;
+  return `${sameYear ? dayMonth(localDate(d)) : formatDate(d)}, ${time}`;
 }
 
 export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel, startWith }: {
@@ -313,15 +316,17 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel,
     await refresh();
   }
 
+  type Preset = 'today' | 'yesterday' | 'week' | 'all';
+  const preset: Preset | null = filters.from === '' && filters.to === '' ? 'all'
+    : filters.from === today && filters.to === today ? 'today'
+    : filters.from === yesterday && filters.to === yesterday ? 'yesterday'
+    : filters.from === weekAgo && filters.to === today ? 'week' : null;
+
   return (
     <div className="min-h-screen bg-bg-deep text-text-primary flex flex-col">
       <AppHeader subtitle="Recent sales" onBack={onExit} backLabel={backLabel} />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-12 py-8 flex flex-col gap-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-text-secondary uppercase tracking-wider text-xs">Recent sales</h2>
-          <span className="text-text-tertiary text-xs"><span className="kbd">F9</span> back</span>
-        </div>
-        {info && <div className="bg-bg-surface border border-success px-5 py-3 text-success text-sm">{info}</div>}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter py-6 flex flex-col gap-4">
+        {info && <FeedbackBanner tone="success">{info}</FeedbackBanner>}
         <div className="panel p-4 flex flex-col gap-3" role="search" aria-label="Find a sale">
           <Field label="Search">
             <Input ref={searchRef} autoFocus type="search" value={query}
@@ -367,14 +372,15 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel,
             </Field>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
-            <Button size="sm" aria-pressed={filters.from === today && filters.to === today} variant={filters.from === today && filters.to === today ? 'primary' : 'secondary'}
-              onClick={() => setRange(today, today)}>Today</Button>
-            <Button size="sm" aria-pressed={filters.from === yesterday && filters.to === yesterday} variant={filters.from === yesterday && filters.to === yesterday ? 'primary' : 'secondary'}
-              onClick={() => setRange(yesterday, yesterday)}>Yesterday</Button>
-            <Button size="sm" aria-pressed={filters.from === weekAgo && filters.to === today} variant={filters.from === weekAgo && filters.to === today ? 'primary' : 'secondary'}
-              onClick={() => setRange(weekAgo, today)}>Last 7 days</Button>
-            <Button size="sm" aria-pressed={filters.from === '' && filters.to === ''} variant={filters.from === '' && filters.to === '' ? 'primary' : 'secondary'}
-              onClick={() => setRange('', '')}>All dates</Button>
+            <Segmented label="Dates" value={preset} onChange={(p) => {
+              if (p === 'today') setRange(today, today);
+              else if (p === 'yesterday') setRange(yesterday, yesterday);
+              else if (p === 'week') setRange(weekAgo, today);
+              else setRange('', '');
+            }} options={[
+              { value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' },
+              { value: 'week', label: 'Last 7 days' }, { value: 'all', label: 'All dates' },
+            ]} />
             {filtered && <Button size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
             <span className="ml-auto text-xs text-text-tertiary" aria-live="polite">
               {totalInvalid ? 'Type the total as an amount, e.g. 24 or 24.50.'
@@ -385,13 +391,13 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel,
           </div>
         </div>
         {error && !selected && <FeedbackBanner>{error}</FeedbackBanner>}
-        <div className="panel overflow-y-auto" style={{ maxHeight: '60vh' }}>
+        <div className="panel overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>When</TableHead>
                 <TableHead>Worker</TableHead>
-                <TableHead>Channel · Payment</TableHead>
+                <TableHead>Customer and payment</TableHead>
                 <TableHead className="text-right">Total</TableHead>
                 <TableHead></TableHead>
               </TableRow>
@@ -405,16 +411,19 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel,
                     {s.voidRequest && <div className="mt-1"><Badge tone={reviewStatusTone(s.voidRequest.status)}>{s.voidRequest.status.toLowerCase()}</Badge></div>}
                   </TableCell>
                   <TableCell className="px-4 py-3">{s.workerName}</TableCell>
-                  <TableCell className="px-4 py-3">{s.channel} · {s.paymentMethod}{s.customerName ? ` · ${s.customerName}` : ''}</TableCell>
+                  <TableCell>
+                    <div>{s.customerName ?? 'Walk-in customer'}</div>
+                    <div className="text-xs text-text-secondary">{paymentLabel(s.paymentMethod)}{s.channel === 'WALK_IN' ? '' : ` · ${channelLabel(s.channel)}`}</div>
+                  </TableCell>
                   <TableCell className="px-4 py-3 text-right font-mono tnum">{formatMoney(s.totalPesewas)}</TableCell>
                   <TableCell className="px-4 py-3 text-right">
-                    <div className="flex gap-2 justify-end">
-                      <Button size="sm" className="text-text-tertiary"
+                    <div className="flex gap-1.5 justify-end">
+                      <Button size="sm" variant="ghost"
                         onClick={() => void reprint(s.id)}
                         disabled={loadingReceiptId === s.id}>
                         {loadingReceiptId === s.id ? 'Loading…' : 'Print receipt'}
                       </Button>
-                      <Button size="sm" className="text-text-tertiary"
+                      <Button size="sm" variant="ghost"
                         onClick={() => void duplicate(s.id)}>
                         Duplicate
                       </Button>
@@ -445,7 +454,7 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel,
               )).flatMap((row, index) => {
                 const sale = sales[index];
                 return sale?.voidRequest && sale.voidRequest.status !== 'PENDING'
-                  ? [row, <TableRow key={`${sale.id}-decision`} className="bg-bg-elevated/35"><TableCell colSpan={5} className="px-4 py-2 text-xs text-text-secondary">{sale.voidRequest.status === 'WITHDRAWN' ? `Withdrawn by ${sale.voidRequest.requesterName}.` : `${sale.voidRequest.status === 'APPROVED' ? 'Approved' : 'Declined'} by ${sale.voidRequest.reviewerName ?? 'senior worker'}${sale.voidRequest.reviewedAt ? ` on ${new Date(sale.voidRequest.reviewedAt).toLocaleString()}` : ''}.`}{sale.voidRequest.reviewNote ? ` ${sale.voidRequest.reviewNote}` : ''}</TableCell></TableRow>]
+                  ? [row, <TableRow key={`${sale.id}-decision`} className="bg-bg-elevated/35"><TableCell colSpan={5} className="px-4 py-2 text-xs text-text-secondary">{sale.voidRequest.status === 'WITHDRAWN' ? `Withdrawn by ${sale.voidRequest.requesterName}.` : `${sale.voidRequest.status === 'APPROVED' ? 'Approved' : 'Declined'} by ${sale.voidRequest.reviewerName ?? 'senior worker'}${sale.voidRequest.reviewedAt ? ` on ${formatDateTime(sale.voidRequest.reviewedAt)}` : ''}.`}{sale.voidRequest.reviewNote ? ` ${sale.voidRequest.reviewNote}` : ''}</TableCell></TableRow>]
                   : [row];
               })}
               {sales.length === 0 && (
@@ -471,11 +480,11 @@ export default function VoidSaleScreen({ onExit, onDuplicate, onEdit, backLabel,
               <h3 className="text-lg font-semibold mt-1">{senior ? 'Void' : 'Request void for'} receipt #{selected.id.slice(-8)}</h3>
             </div>
             <div className="text-text-tertiary text-sm">
-              {selected.workerName} · {selected.channel} · {selected.paymentMethod} ·
+              {selected.workerName} · {channelLabel(selected.channel)} · {paymentLabel(selected.paymentMethod)} ·
               <span className="ml-2 font-mono tnum text-text-primary">{formatMoneyWithCurrency(selected.totalPesewas)}</span>
             </div>
             {!reasonOptional && (<>
-              <label className="text-text-secondary text-xs uppercase tracking-wider">Reason (required)</label>
+              <label className="text-text-secondary text-sm">Reason (required)</label>
               <Input className="h-12 px-4"
                 autoFocus value={reason} onChange={(e) => setReason(e.target.value)}
                 placeholder="e.g. customer changed mind, wrong product, accidental double-scan" />
