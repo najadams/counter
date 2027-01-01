@@ -3521,6 +3521,8 @@ export interface ManagementPositionResponse {
   equationDifferencePesewas: number; integrityOk: boolean;
   /** Kept profit and free cash. Null before the ledger cutover. */
   keptAndFree: ManagementKeptAndFree | null;
+  /** Sales counted here whose void still waits for a decision. */
+  waitingVoids: { count: number; totalPesewas: number };
 }
 export interface ManagementKeptAndFree {
   cutoverDate: string;

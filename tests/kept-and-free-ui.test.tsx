@@ -88,6 +88,7 @@ const position: ManagementPositionResponse = {
   },
   equity: { totalPesewas: 200_000, lines: [{ code: 'OPENING_EQUITY', label: 'Opening balance equity', amountPesewas: 200_000 }] },
   workingCapitalPesewas: 200_000, currentRatioBps: null, equationDifferencePesewas: 0, integrityOk: true, keptAndFree: null,
+  waitingVoids: { count: 0, totalPesewas: 0 },
 };
 
 const obligations: ManagementObligationsResponse = {
@@ -158,6 +159,18 @@ describe('the owner\'s money in plain words', () => {
     expect(beside('Transport')).toContain('− GHS 20.00');
     fireEvent.click(screen.getByRole('button', { name: 'See entries for Transport' }));
     expect(opened).toHaveBeenCalledWith('EXP_TRANSPORT');
+  });
+
+  it('says when sales in the figures are waiting to be cancelled, and nothing when none are', () => {
+    const page = (waitingVoids: ManagementPositionResponse['waitingVoids']) => (
+      <MoneySummary profit={profit()} position={{ ...position, waitingVoids }} obligations={obligations} />
+    );
+    const { rerender } = render(page({ count: 0, totalPesewas: 0 }));
+    expect(screen.queryByText(/waiting to be cancelled/)).toBeNull();
+    rerender(page({ count: 1, totalPesewas: 15_000 }));
+    expect(screen.getByRole('status')).toHaveTextContent('1 sale worth GHS 150.00 is waiting to be cancelled. It still counts');
+    rerender(page({ count: 2, totalPesewas: 19_000 }));
+    expect(screen.getByRole('status')).toHaveTextContent('2 sales worth GHS 190.00 are waiting to be cancelled. They still count');
   });
 
   it('puts the whole page in words a shop owner uses', () => {
