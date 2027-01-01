@@ -139,17 +139,17 @@ describe('Home', () => {
     return onNavigate;
   };
 
-  it('leads with Sell drinks, then the four everyday screens', () => {
+  it('leads with Sell items, then the four everyday screens', () => {
     home();
     const main = within(screen.getByRole('region', { name: 'Main actions' }));
     expect(main.getAllByRole('button').map((b) => b.textContent)).toEqual([
-      expect.stringMatching(/^Sell drinks/), expect.stringContaining('Recent sales'), expect.stringContaining('Customers'),
+      expect.stringMatching(/^Sell items/), expect.stringContaining('Recent sales'), expect.stringContaining('Customers'),
       expect.stringContaining('Money out'), expect.stringContaining('Receive stock'),
     ]);
   });
 
-  it('says items, not drinks, in a shop that sells something else', () => {
-    useBusiness.getState().setSettings({ profile: 'HARDWARE', emptiesInUse: false });
+  it.each(['DRINKS', 'HARDWARE'] as const)('says items, never drinks, in a %s shop', (profile) => {
+    useBusiness.getState().setSettings({ profile });
     home();
     expect(screen.getByRole('button', { name: /^Sell items/ })).toBeInTheDocument();
     expect(screen.queryByText(/drink/i)).toBeNull();

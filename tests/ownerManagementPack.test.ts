@@ -8,6 +8,7 @@ import { openShift } from '../src/main/services/shifts';
 import { completeSaleCore } from '../src/main/services/sales';
 import { VAT_ENABLED, inputTaxForCost, vatForSale } from '../src/shared/lib/vat';
 import { setPaymentSettings } from '../src/main/services/paymentSettings';
+import { createSaleVoidRequest, reviewSaleVoidRequest } from '../src/main/services/voids';
 import {
   activateFinancialCutover,
   createAccountTransfer,
@@ -585,6 +586,69 @@ describe('owner management ledger foundation', () => {
     });
     expect(drilldown.rows).toHaveLength(1);
     expect(drilldown.rows[0]).toMatchObject({ sourceType: 'SALE', sourceId: expect.any(String), amountPesewas: expectedNetSales });
+  });
+});
+
+describe('depending on one way of paying', () => {
+  function sellPaidBy(paymentMethod: string) {
+    activate();
+    const shiftId = openShift(db, {
+      workerId: CASHIER, locationId: LOCATION, shiftType: 'COUNTER', openingCashPesewas: 0, deviceId: DEVICE,
+    }).shiftId;
+    completeSaleCore(db, {
+      shiftId, workerId: CASHIER, workerName: 'Dev Counter', locationId: LOCATION,
+      channel: 'WALK_IN', lines: [{ productId, quantity: 1, unitPricePesewas: 800 }],
+      paymentMethod, paymentReference: paymentMethod === 'CASH' ? null : 'REF-1',
+      cashGivenPesewas: paymentMethod === 'CASH' ? 800 : null, deviceId: DEVICE, shopName: 'Shop',
+    });
+    return getConcentrationReport(db, {
+      actorWorkerId: OWNER, deviceId: DEVICE, locationId: LOCATION, fromDate: cutoverDate, toDate: cutoverDate,
+    }).dimensions.find((row) => row.dimension === 'PAYMENT_RAIL');
+  }
+
+  it('does not warn a shop that takes only cash', () => {
+    expect(sellPaidBy('CASH')).toMatchObject({ topOneBps: 10_000, risk: 'OK' });
+  });
+
+  it('still warns a shop that takes only one MoMo network', () => {
+    expect(sellPaidBy('MOMO_MTN')).toMatchObject({ topOneBps: 10_000, risk: 'DANGER' });
+  });
+});
+
+describe('a void waiting for approval', () => {
+  it('counts the sale until it is approved, then takes it out of every figure', () => {
+    activate();
+    const access = { actorWorkerId: OWNER, deviceId: DEVICE, locationId: LOCATION };
+    const figures = () => {
+      const { accrual } = getIncomeStatement(db, { ...access, fromDate: cutoverDate, toDate: cutoverDate });
+      const position = getManagementBalanceSheet(db, { ...access, asOfDate: cutoverDate });
+      return {
+        sales: accrual.netSalesPesewas, profit: accrual.netManagementProfitPesewas,
+        money: position.keptAndFree!.cashOnHandPesewas, stake: position.equity.totalPesewas,
+        stock: position.assets.lines.find((line) => line.code === 'INVENTORY')?.amountPesewas,
+      };
+    };
+    const before = figures();
+    const shiftId = openShift(db, {
+      workerId: CASHIER, locationId: LOCATION, shiftType: 'COUNTER', openingCashPesewas: 0, deviceId: DEVICE,
+    }).shiftId;
+    const { saleId } = completeSaleCore(db, {
+      shiftId, workerId: CASHIER, workerName: 'Dev Counter', locationId: LOCATION,
+      channel: 'WALK_IN', lines: [{ productId, quantity: 1, unitPricePesewas: 800 }],
+      paymentMethod: 'CASH', cashGivenPesewas: 800, deviceId: DEVICE, shopName: 'Shop',
+    });
+    const sold = figures();
+    expect(sold.money).toBe(before.money + 800);
+
+    const request = createSaleVoidRequest(db, {
+      saleId, reason: 'Customer changed mind', requesterWorkerId: CASHIER, deviceId: DEVICE,
+    });
+    expect(figures()).toEqual(sold);
+
+    reviewSaleVoidRequest(db, {
+      requestId: request.id, decision: 'APPROVE', reviewerWorkerId: OWNER, deviceId: DEVICE,
+    });
+    expect(figures()).toEqual(before);
   });
 });
 

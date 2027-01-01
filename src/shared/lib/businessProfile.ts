@@ -2,12 +2,13 @@
 //
 // Counter started in a beverage shop and still serves them, but it now also
 // runs provisions stores, hardware shops and others. The profile is chosen at
-// first-run setup (stored in device_config.business_profile) and decides three
-// things, none of which change how money or stock are recorded:
+// first-run setup (stored in device_config.business_profile) and decides two
+// things, neither of which changes how money or stock are recorded:
 //
 //   * the starter product categories a new shop gets,
-//   * the words staff see ("Sell drinks" vs "Sell items"),
 //   * whether the empties/deposit fields show by default.
+//
+// Staff see the same words in every shop ("Sell items"), drinks shops included.
 //
 // An install with no profile on file predates this and is a beverage shop, so
 // it reads as DRINKS and nothing on it changes.
@@ -31,11 +32,11 @@ export interface BusinessProfileDef {
   vocabulary: BusinessVocabulary;
 }
 
-/** The words that differ between a drinks shop and every other shop. */
+/** What the screens call the things a shop sells. Every profile uses ITEM_WORDS. */
 export interface BusinessVocabulary {
-  /** "drink" / "item" — one thing on the shelf, lower case. */
+  /** One thing on the shelf, lower case. */
   item: string;
-  /** "drinks" / "items". */
+  /** More than one. */
   items: string;
   /** Home tile and F3 action for stock staff use themselves. */
   staffUse: string;
@@ -66,12 +67,7 @@ export const BUSINESS_PROFILE_DEFS: Record<BusinessProfile, BusinessProfileDef> 
       { code: 'NON_BEVERAGE', label: 'Non-beverage' },
     ],
     emptiesByDefault: true,
-    vocabulary: {
-      item: 'drink',
-      items: 'drinks',
-      staffUse: 'Staff drinks',
-      staffUseCaption: 'Log a drink a worker took',
-    },
+    vocabulary: ITEM_WORDS,
   },
   PROVISIONS: {
     label: 'Provisions',

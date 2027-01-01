@@ -1233,6 +1233,10 @@ screens** (equity, COGS, receivables, reconcile): account names come from
 the accounting names, for an accountant. The other Money pages use the same words and
 open the entries behind a figure (*See entries*).
 
+A sale with a void waiting for approval still counts everywhere; approving it takes the
+sale out of every figure. Under Risks, taking mostly cash is never a warning; taking
+mostly one MoMo network or bank is.
+
 "Spend" and "stayed in the shop" come from the kept-and-free figures, as of the last
 day of the chosen dates and from the day the books started (§18); before that the card
 only points there.
@@ -1316,16 +1320,16 @@ Verify with `npx vitest --run tests/startTheBooks.test.ts tests/start-the-books-
 
 Counter began in a beverage shop and now also runs provisions, hardware and
 cosmetics shops. Nothing about money, stock or the books differs between them;
-what differs is wording, starter categories and whether empties show.
+what differs is the starter categories and whether empties show.
 
 **The shop type** is picked in first-run setup (*What does your shop sell?*) and
 changed in Settings → Shop → **Shop type** (OWNER/FOUNDER, audited as
 `BUSINESS_SETTINGS_CHANGED`). It's stored in `device_config.business_profile`;
 an install with none is a drinks shop, so existing shops see no change. The
-profiles, their starter categories and their words ("Sell drinks" / "Sell
-items", "Staff drinks" / "Staff use") live in
-`src/shared/lib/businessProfile.ts`; the renderer reads them through
-`useVocabulary()` in `src/renderer/store/business.ts`. Unlike VAT and Friendly
+profiles and their starter categories live in
+`src/shared/lib/businessProfile.ts`. The screens use the same words in every shop,
+drinks shops included: "Sell items", "Find an item", "Staff use" (`useVocabulary()`
+in `src/renderer/store/business.ts`); don't write "drink" on a screen. Unlike VAT and Friendly
 this is a runtime setting, not a build: one installer serves every kind of shop.
 
 **Categories** are the shop's own list (`product_categories`, migration 0057),

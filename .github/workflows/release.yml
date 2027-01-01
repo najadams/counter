@@ -223,7 +223,7 @@ jobs:
             - **macOS**: download the `.dmg` for your Mac (`arm64` for Apple Silicon, `x64` for Intel), drag Counter Friendly to Applications, and right-click → Open the first time (unsigned). Allow it on the local network when macOS asks, or network printers can't be reached.
             - **Linux**: download `Counter-Friendly-*.AppImage`, `chmod +x`, run.
 
-            **Receipt printer:** Settings → Appearance → Printers. Pick a USB printer from the list (on Windows, *Set up USB receipt printer* adds one with no driver), or choose Network IP for an Ethernet/Wi‑Fi printer. Phones on the LAN print on the same printer.
+            **Receipt printer:** Settings → Shop → Look & printers. Pick a USB printer from the list (on Windows, *Set up USB receipt printer* adds one with no driver), or choose Network IP for an Ethernet/Wi‑Fi printer. Phones on the LAN print on the same printer.
 
             See [CLAUDE.md](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CLAUDE.md) for setup, backup, and runbook.
         env:

@@ -50,7 +50,7 @@ export const useBusiness = create<BusinessState>((set) => ({
   setSettings: (s) => set(s),
 }));
 
-/** The words for this shop: "drinks" in a beverage shop, "items" elsewhere. */
+/** What this shop's screens call the things it sells. */
 export function useVocabulary(): BusinessVocabulary {
   return BUSINESS_PROFILE_DEFS[useBusiness((s) => s.profile)].vocabulary;
 }
