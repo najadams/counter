@@ -33,7 +33,7 @@ import { codeLabel, paymentLabel } from '../../lib/labels';
 import { billWord, driverWord, moneyWord } from '../../lib/moneyWords';
 import {
   BillsSum, KeptCard, MoneyCard, MoneyMovedCard, MoneySummary, ProfitCard, SpendCard, Sum, TradingMoneyCard,
-  WorthCard, billsAnswer, day,
+  WaitingVoidsNote,  WorthCard, billsAnswer, day,
 } from './MoneySummary';
 
 export type OwnerManagementView =
@@ -1046,6 +1046,7 @@ function PositionView({ data, onStartBooks, onDrilldown }: {
 }) {
   return (
     <>
+      <WaitingVoidsNote data={data.waitingVoids} />
       <WorthCard data={data} source={(accountCode) => () => void onDrilldown({ accountCode, asOfDate: data.asOfDate })} />
       <SpendCard data={data.keptAndFree} onStartBooks={onStartBooks} />
       {data.keptAndFree && <KeptCard data={data.keptAndFree} />}

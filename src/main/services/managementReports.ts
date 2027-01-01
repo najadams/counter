@@ -477,6 +477,17 @@ export interface ManagementBalanceSheetResult {
   integrityOk: boolean;
   /** Kept profit and free cash. Null before the ledger cutover. */
   keptAndFree: KeptAndFree | null;
+  /** Sales counted here whose void still waits for a decision. */
+  waitingVoids: { count: number; totalPesewas: number };
+}
+
+function waitingVoids(db: DB, locationId: string, asOfDate: string): { count: number; totalPesewas: number } {
+  return db.prepare(
+    `SELECT COUNT(*) AS count, COALESCE(SUM(s.total_pesewas), 0) AS totalPesewas
+       FROM sale_void_requests vr JOIN sales s ON s.id = vr.sale_id
+      WHERE vr.status = 'PENDING' AND s.voided = 0
+        AND s.location_id = ? AND date(s.created_at) <= ?`,
+  ).get(locationId, asOfDate) as { count: number; totalPesewas: number };
 }
 
 /**
@@ -719,6 +730,7 @@ export function getManagementBalanceSheet(
       equationDifferencePesewas: 0,
       integrityOk: true,
       keptAndFree: null,
+      waitingVoids: waitingVoids(db, locationId, input.asOfDate),
     };
   }
 
@@ -792,6 +804,7 @@ export function getManagementBalanceSheet(
     keptAndFree: buildKeptAndFree(
       db, locationId, cutover.cutoverDate, input.asOfDate, rows, currentEarnings,
     ),
+    waitingVoids: waitingVoids(db, locationId, input.asOfDate),
   };
 }
 

@@ -336,6 +336,18 @@ function BillsCard({ data, onOpenBills }: { data: ManagementObligationsResponse;
   );
 }
 
+/** Says when a figure may drop: a sale counts until its void is approved. */
+export function WaitingVoidsNote({ data }: { data: ManagementPositionResponse['waitingVoids'] }) {
+  if (data.count === 0) return null;
+  const one = data.count === 1;
+  return (
+    <p role="status" className="panel p-4 text-sm border-warning">
+      <strong>{one ? '1 sale' : `${data.count} sales`} worth {money(data.totalPesewas)} {one ? 'is' : 'are'} waiting to be cancelled.</strong>{' '}
+      {one ? 'It still counts' : 'They still count'} in these figures until the void is approved. Decide on Home, or under Management access if you have no shift open.
+    </p>
+  );
+}
+
 export function MoneySummary({ profit, position, obligations, onStartBooks, onOpenBills }: {
   profit: ManagementIncomeStatementResponse;
   position: ManagementPositionResponse;
@@ -345,6 +357,7 @@ export function MoneySummary({ profit, position, obligations, onStartBooks, onOp
 }) {
   return (
     <>
+      <WaitingVoidsNote data={position.waitingVoids} />
       <div className="grid items-start gap-5 @4xl:grid-cols-2">
         <SpendCard data={position.keptAndFree} onStartBooks={onStartBooks} />
         <ProfitCard data={profit} />

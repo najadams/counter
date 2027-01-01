@@ -624,7 +624,7 @@ describe('a void waiting for approval', () => {
       const position = getManagementBalanceSheet(db, { ...access, asOfDate: cutoverDate });
       return {
         sales: accrual.netSalesPesewas, profit: accrual.netManagementProfitPesewas,
-        money: position.keptAndFree!.cashOnHandPesewas, stake: position.equity.totalPesewas,
+        waiting: position.waitingVoids, money: position.keptAndFree!.cashOnHandPesewas, stake: position.equity.totalPesewas,
         stock: position.assets.lines.find((line) => line.code === 'INVENTORY')?.amountPesewas,
       };
     };
@@ -643,7 +643,9 @@ describe('a void waiting for approval', () => {
     const request = createSaleVoidRequest(db, {
       saleId, reason: 'Customer changed mind', requesterWorkerId: CASHIER, deviceId: DEVICE,
     });
-    expect(figures()).toEqual(sold);
+    // Nothing moves yet, but the owner is told the sale may go.
+    expect(sold.waiting).toEqual({ count: 0, totalPesewas: 0 });
+    expect(figures()).toEqual({ ...sold, waiting: { count: 1, totalPesewas: 800 } });
 
     reviewSaleVoidRequest(db, {
       requestId: request.id, decision: 'APPROVE', reviewerWorkerId: OWNER, deviceId: DEVICE,
