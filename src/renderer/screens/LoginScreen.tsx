@@ -24,7 +24,8 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const login = useSession((s) => s.login);
-  const error = useSession((s) => s.loginError);
+  const clearLoginError = useSession((s) => s.clearLoginError);
+  const loginError = useSession((s) => s.loginError);
   const lockedUntil = useSession((s) => s.loginLockedUntil);
   const pinInputRef = useRef<HTMLInputElement>(null);
   const [showRecovery, setShowRecovery] = useState(false);
@@ -40,9 +41,24 @@ export default function LoginScreen() {
     return () => { cancelled = true; };
   }, []);
 
+  // A lock belongs to one worker, so picking another name lifts it here.
   useEffect(() => {
+    clearLoginError();
     pinInputRef.current?.focus();
-  }, [selectedIdx]);
+  }, [selectedIdx, clearLoginError]);
+
+  // Without this the screen stayed locked after the time it gave had passed.
+  useEffect(() => {
+    if (!lockedUntil) return;
+    const timer = window.setTimeout(clearLoginError, Math.max(0, new Date(lockedUntil).getTime() - Date.now()) + 500);
+    return () => window.clearTimeout(timer);
+  }, [lockedUntil, clearLoginError]);
+  useEffect(() => { if (!lockedUntil) pinInputRef.current?.focus(); }, [lockedUntil]);
+
+  const selectedRole = candidates[selectedIdx]?.role;
+  const error = loginError && lockedUntil && selectedRole !== 'OWNER' && selectedRole !== 'FOUNDER'
+    ? `${loginError} Or ask the owner or a supervisor to reset your PIN.`
+    : loginError;
 
   async function submit() {
     if (submitting) return;

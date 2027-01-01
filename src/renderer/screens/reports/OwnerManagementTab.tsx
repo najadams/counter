@@ -1,15 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { counter } from '../../lib/ipc';
 import { formatMoneyWithCurrency } from '../../../shared/lib/money';
-import { VAT_ENABLED } from '../../../shared/lib/vat';
 import { useBankInUse } from '../../store/paymentSettings';
 import type {
+  IpcResponse,
   ManagementCashflowResponse,
   ManagementConcentrationResponse,
   ManagementDataQuality,
   ManagementDownsideResponse,
   ManagementIncomeStatementResponse,
-  ManagementKeptAndFree,
   ManagementAccountsListResponse,
   ManagementObligationsResponse,
   ManagementPositionResponse,
@@ -30,8 +29,12 @@ import { NativeSelect } from '../../components/ui/native-select';
 import { Input } from '../../components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table';
 import { ReportSkeleton } from '../../components/ReportSkeleton';
-import { StartTheBooksPanel } from './StartTheBooksPanel';
 import { codeLabel, paymentLabel } from '../../lib/labels';
+import { billWord, driverWord, moneyWord } from '../../lib/moneyWords';
+import {
+  BillsSum, KeptCard, MoneyCard, MoneyMovedCard, MoneySummary, ProfitCard, SpendCard, Sum, TradingMoneyCard,
+  WorthCard, billsAnswer, day,
+} from './MoneySummary';
 
 export type OwnerManagementView =
   | 'summary' | 'profit' | 'position' | 'cash'
@@ -51,9 +54,17 @@ function today(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerManagementView; reportAccessToken: string }) {
+export function OwnerManagementTab({ view, reportAccessToken, onStartBooks, onOpenBills }: {
+  view: OwnerManagementView;
+  reportAccessToken: string;
+  /** Opens the Start the books page. */
+  onStartBooks?: () => void;
+  onOpenBills?: () => void;
+}) {
   const [range, setRange] = useReportRange();
-  const [asOfDate, setAsOfDate] = useState(today);
+  const [pickedDate, setAsOfDate] = useState(today);
+  // The summary has one date control: what the shop has is as of the last day.
+  const asOfDate = view !== 'summary' ? pickedDate : range.toDate < today() ? range.toDate : today();
   const [pin, setPin] = useState('');
   const [preset, setPreset] = useState<ManagementDownsideResponse['preset']>('MILD');
   const [horizonDays, setHorizonDays] = useState<30 | 90 | 180>(90);
@@ -79,56 +90,35 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bankInUse = useBankInUse();
+  const latestLoad = useRef(0);
 
   async function load() {
-    if (loading) return;
+    if (!range.fromDate || !range.toDate || !asOfDate) return;
+    const turn = ++latestLoad.current;
+    const stale = () => turn !== latestLoad.current;
     setLoading(true);
     setError(null);
     const rangeReq = { ...range, reportAccessToken };
     const asOfReq = { asOfDate, reportAccessToken };
     if (view === 'summary') {
-      const [profit, position, cash, obligations, concentration, downside, accounts, risks, assets, shadowStatus] = await Promise.all([
+      const [profit, position, obligations, accounts, assets, shadowStatus] = await Promise.all([
         counter.managementIncomeStatement(rangeReq),
         counter.managementPosition(asOfReq),
-        counter.managementCashflow(rangeReq),
         counter.managementObligations(asOfReq),
-        counter.managementConcentration(rangeReq),
-        counter.managementDownside({
-          ...asOfReq, preset, horizonDays,
-          drivers: preset === 'CUSTOM' ? customDrivers : undefined,
-        }),
         counter.managementAccounts({ reportAccessToken }),
-        counter.managementRiskConfig({ reportAccessToken }),
         counter.managementFixedAssets({ reportAccessToken }),
         counter.managementShadowStatus({ reportAccessToken }),
       ] as const);
-      if (!profit.success || !position.success || !cash.success
-          || !obligations.success || !concentration.success || !downside.success
-          || !accounts.success) {
-        const message =
-          (!profit.success && profit.error)
-          || (!position.success && position.error)
-          || (!cash.success && cash.error)
-          || (!obligations.success && obligations.error)
-          || (!concentration.success && concentration.error)
-          || (!downside.success && downside.error)
-          || (!accounts.success && accounts.error)
-          || 'Management pack could not be built.';
+      if (stale()) return;
+      if (!profit.success || !position.success || !obligations.success || !accounts.success) {
+        const failed = [profit, position, obligations, accounts].find((result) => !result.success);
         setData(null);
-        setError(message);
+        setError(failed && !failed.success ? failed.error : 'The money report could not be made.');
       } else {
         setAccountData(accounts.data);
-        if (risks.success) setRiskConfig(risks.data);
         if (assets.success) setFixedAssets(assets.data);
         if (shadowStatus.success) setShadow(shadowStatus.data);
-        setData({
-          profit: profit.data,
-          position: position.data,
-          cash: cash.data,
-          obligations: obligations.data,
-          concentration: concentration.data,
-          downside: downside.data,
-        });
+        setData({ profit: profit.data, position: position.data, obligations: obligations.data });
       }
       setLoading(false);
       return;
@@ -143,6 +133,7 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
           ...asOfReq, preset, horizonDays,
           drivers: preset === 'CUSTOM' ? customDrivers : undefined,
         });
+    if (stale()) return;
     setLoading(false);
     if (!response.success) {
       setData(null);
@@ -173,27 +164,33 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
     setDrilldown(result.data);
   }
 
-  async function printMonthlyPack() {
-    if (view !== 'summary' || !data?.profit || !data.position || !data.cash
-        || !data.obligations || !data.concentration || !data.downside) {
-      setLoading(true);
-      const [profit, position, cash, obligations, concentration, downside] = await Promise.all([
-        counter.managementIncomeStatement({ ...range, reportAccessToken }),
-        counter.managementPosition({ asOfDate, reportAccessToken }),
-        counter.managementCashflow({ ...range, reportAccessToken }),
-        counter.managementObligations({ asOfDate, reportAccessToken }),
-        counter.managementConcentration({ ...range, reportAccessToken }),
-        counter.managementDownside({ asOfDate, reportAccessToken, preset, horizonDays, drivers: preset === 'CUSTOM' ? customDrivers : undefined }),
-      ] as const);
-      setLoading(false);
-      if (!profit.success || !position.success || !cash.success || !obligations.success
-          || !concentration.success || !downside.success) {
-        setError('The complete monthly pack could not be assembled for printing.');
-        return;
-      }
-      setData({ profit: profit.data, position: position.data, cash: cash.data,
-        obligations: obligations.data, concentration: concentration.data, downside: downside.data });
+  /** Everything the printed report and the CSV hold, whatever is on screen. */
+  async function loadFullReport(): Promise<LoadedPack | null> {
+    setLoading(true);
+    const [profit, position, cash, obligations, concentration, downside] = await Promise.all([
+      counter.managementIncomeStatement({ ...range, reportAccessToken }),
+      counter.managementPosition({ asOfDate, reportAccessToken }),
+      counter.managementCashflow({ ...range, reportAccessToken }),
+      counter.managementObligations({ asOfDate, reportAccessToken }),
+      counter.managementConcentration({ ...range, reportAccessToken }),
+      counter.managementDownside({ asOfDate, reportAccessToken, preset, horizonDays, drivers: preset === 'CUSTOM' ? customDrivers : undefined }),
+    ] as const);
+    setLoading(false);
+    if (!profit.success || !position.success || !cash.success || !obligations.success
+        || !concentration.success || !downside.success) {
+      setError('The full report could not be made. Try again.');
+      return null;
     }
+    return {
+      profit: profit.data, position: position.data, cash: cash.data,
+      obligations: obligations.data, concentration: concentration.data, downside: downside.data,
+    };
+  }
+
+  async function printMonthlyPack() {
+    const full = await loadFullReport();
+    if (!full) return;
+    setData(full);
     const audited = await counter.reportsAuditAction({
       reportAccessToken, action: 'PRINT', report: 'OWNER_MANAGEMENT_PACK',
     });
@@ -202,15 +199,16 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
   }
 
   async function exportCurrentPack() {
-    if (!data) return;
+    const pack = view === 'summary' ? await loadFullReport() : data;
+    if (!pack) return;
     const audited = await counter.reportsAuditAction({
       reportAccessToken, action: 'EXPORT', report: 'OWNER_MANAGEMENT_PACK',
     });
     if (!audited.success) { setError(audited.error); return; }
-    exportPackCsv(data, range.fromDate, range.toDate);
+    exportPackCsv(pack, range.fromDate, range.toDate);
   }
 
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, reportAccessToken]);
+  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [view, reportAccessToken, range.fromDate, range.toDate, asOfDate, preset, horizonDays]);
   useEffect(() => { setPin(''); }, [view]);
 
   const quality = data
@@ -223,27 +221,27 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
         {(view === 'summary' || view === 'profit' || view === 'cash' || view === 'concentration') && (
           <DateRangePicker value={range} onChange={(next) => { setRange(next); setData(null); }} />
         )}
-        {(view === 'summary' || view === 'position' || view === 'obligations' || view === 'downside') && (
+        {(view === 'position' || view === 'obligations' || view === 'downside') && (
           <label>
-            <span className="block text-text-secondary text-sm mb-1">As of</span>
-            <Input className="font-mono" type="date" value={asOfDate}
+            <span className="block text-text-secondary text-sm mb-1">On this day</span>
+            <Input className="font-mono" type="date" value={pickedDate}
               onChange={(e) => { setAsOfDate(e.target.value); setData(null); }} />
           </label>
         )}
-        {(view === 'summary' || view === 'downside') && (
+        {view === 'downside' && (
           <>
             <label>
-              <span className="block text-text-secondary text-sm mb-1">Scenario</span>
+              <span className="block text-text-secondary text-sm mb-1">What if…</span>
               <NativeSelect value={preset} onChange={(e) => setPreset(e.target.value as typeof preset)}>
-                <option value="BASELINE">Baseline</option>
-                <option value="MILD">Mild stress</option>
-                <option value="SEVERE">Severe stress</option>
-                <option value="TOP_DEPENDENCY">Top dependency loss</option>
-                <option value="CUSTOM">Custom drivers</option>
+                <option value="BASELINE">Things stay as they are</option>
+                <option value="MILD">Things get a bit worse</option>
+                <option value="SEVERE">Things get much worse</option>
+                <option value="TOP_DEPENDENCY">You lose your biggest customer</option>
+                <option value="CUSTOM">Choose the changes yourself</option>
               </NativeSelect>
             </label>
             <label>
-              <span className="block text-text-secondary text-sm mb-1">Horizon</span>
+              <span className="block text-text-secondary text-sm mb-1">Look ahead</span>
               <NativeSelect value={horizonDays}
                 onChange={(e) => setHorizonDays(Number(e.target.value) as 30 | 90 | 180)}>
                 <option value={30}>30 days</option>
@@ -253,20 +251,20 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
             </label>
           </>
         )}
-        {(view === 'downside' || view === 'summary') && preset === 'CUSTOM' && (
+        {view === 'downside' && preset === 'CUSTOM' && (
           <div className="basis-full grid grid-cols-2 @2xl:grid-cols-4 gap-2">
             {([
-              ['salesVolumeChangeBps', 'Sales volume %'],
-              ['sellingPriceChangeBps', 'Selling price %'],
-              ['cogsChangeBps', 'COGS %'],
-              ['fixedExpenseChangeBps', 'Fixed expense %'],
-              ['variableExpenseChangeBps', 'Variable expense %'],
-              ['collectionChangeBps', 'Collection rate %'],
-              ['badDebtBps', 'Bad debt %'],
-              ['additionalInventoryLossBps', 'Additional loss %'],
-            ] as const).map(([key, label]) => (
+              'salesVolumeChangeBps',
+              'sellingPriceChangeBps',
+              'cogsChangeBps',
+              'fixedExpenseChangeBps',
+              'variableExpenseChangeBps',
+              'collectionChangeBps',
+              'badDebtBps',
+              'additionalInventoryLossBps',
+            ] as const).map((key) => (
               <label key={key} className="text-xs text-text-secondary">
-                {label}
+                {driverWord(key)} (%)
                 <Input className="mt-1 px-2" type="number" step="0.1" value={customDrivers[key] / 100}
                   onChange={(e) => setCustomDrivers((current) => ({
                     ...current, [key]: Math.round(Number(e.target.value) * 100),
@@ -275,22 +273,24 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
             ))}
           </div>
         )}
-        <label>
-          <span className="block text-text-secondary text-xs mb-1">Fresh PIN for changes</span>
+        {(view === 'obligations' || view === 'concentration' || view === 'downside') && (
+          <label>
+          <span className="block text-text-secondary text-xs mb-1">PIN for changes</span>
           <Input className="font-mono tnum w-64" type="password" inputMode="numeric" value={pin} maxLength={6}
             onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            placeholder="Required only to change financial records" />
+            placeholder="Only needed to change something" />
         </label>
+        )}
         <Button variant="primary" onClick={() => void load()} disabled={loading}>
-          {loading ? 'Building pack…' : 'Refresh'}
+          {loading ? 'Working it out…' : 'Refresh'}
         </Button>
         {data && (
           <>
             <Button onClick={() => void exportCurrentPack()}>
-              Export CSV
+              Save for accountant (CSV)
             </Button>
             <Button onClick={() => void printMonthlyPack()}>
-              Print monthly pack
+              Print full report
             </Button>
           </>
         )}
@@ -300,9 +300,7 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
       {quality && (
         <QualityBanner
           quality={quality}
-          onFixCutover={view === 'summary'
-            ? () => document.getElementById('cutover-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            : undefined}
+          onFixCutover={onStartBooks}
         />
       )}
       {(drilldown || drilldownError) && (
@@ -310,29 +308,26 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
           setDrilldown(null); setDrilldownError(null);
         }} />
       )}
-      {loading && !data && <ReportSkeleton label="Building pack…" />}
+      {loading && !data && <ReportSkeleton label="Working it out…" />}
       {!data && !loading && (
         <section className="panel p-6 text-text-tertiary text-sm">
-          No management data is available for this selection.
+          Nothing to show for these dates.
         </section>
       )}
       <div className={view === 'summary' ? 'contents print:hidden' : 'contents'}>
-      {data?.position && (view === 'summary' || view === 'position') && (
-        <KeptAndFreeView
-          data={data.position.keptAndFree}
-          compact={view === 'summary'}
-          onFixCutover={view === 'summary'
-            ? () => document.getElementById('cutover-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            : undefined}
-        />
+      {view === 'summary' && data?.profit && data.position && data.obligations && (
+        <MoneySummary profit={data.profit} position={data.position} obligations={data.obligations}
+          onStartBooks={onStartBooks} onOpenBills={onOpenBills} />
       )}
-      {data?.profit && (view === 'summary' || view === 'profit') && <ProfitView data={data.profit} compact={view === 'summary'} onDrilldown={openDrilldown} />}
-      {data?.position && (view === 'summary' || view === 'position') && <PositionView data={data.position} compact={view === 'summary'} onDrilldown={openDrilldown} />}
-      {data?.cash && (view === 'summary' || view === 'cash') && <CashView data={data.cash} compact={view === 'summary'} onDrilldown={openDrilldown} />}
-      {data?.obligations && (view === 'summary' || view === 'obligations') && (
+      {view === 'profit' && data?.profit && <ProfitView data={data.profit} onDrilldown={openDrilldown} />}
+      {view === 'position' && data?.position && (
+        <PositionView data={data.position} onStartBooks={onStartBooks} onDrilldown={openDrilldown} />
+      )}
+      {view === 'cash' && data?.cash && <CashView data={data.cash} onDrilldown={openDrilldown} />}
+      {view === 'obligations' && data?.obligations && (
         <ObligationsView
           data={data.obligations}
-          compact={view === 'summary'}
+          compact={false}
           pin={pin}
           accounts={withoutIdleBank(accountData?.accounts ?? [], bankInUse)}
           onPaid={load}
@@ -340,28 +335,27 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
           onDrilldown={openDrilldown}
         />
       )}
-      {data?.concentration && (view === 'summary' || view === 'concentration') && (
+      {data?.concentration && view === 'concentration' && (
         <ConcentrationView
           data={data.concentration}
-          compact={view === 'summary'}
+          compact={false}
           pin={pin}
           onRefresh={load}
           onPinConsumed={() => setPin('')}
         />
       )}
-      {data?.downside && (view === 'summary' || view === 'downside') && <DownsideView data={data.downside} compact={view === 'summary'} pin={pin} riskConfig={riskConfig} onRefresh={load} onPinConsumed={() => setPin('')} onUseScenario={(scenario) => {
+      {data?.downside && view === 'downside' && <DownsideView data={data.downside} compact={false} pin={pin} riskConfig={riskConfig} onRefresh={load} onPinConsumed={() => setPin('')} onUseScenario={(scenario) => {
         setPreset('CUSTOM'); setHorizonDays(scenario.horizonDays);
         setCustomDrivers(scenario.drivers as unknown as ManagementScenarioDrivers); setData(null);
       }} />}
       {view === 'summary' && data && accountData && (
         <FinancialControls
           pin={pin}
-          reportAccessToken={reportAccessToken}
+          onPinChange={setPin}
           onPinConsumed={() => setPin('')}
           data={accountData}
           fixedAssets={fixedAssets?.assets ?? []}
           shadow={shadow}
-          onBooksStarted={load}
           onRefresh={async () => {
             const [accounts, assets, shadowStatus] = await Promise.all([
               counter.managementAccounts({ reportAccessToken }), counter.managementFixedAssets({ reportAccessToken }),
@@ -378,12 +372,11 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
       {view === 'summary' && data?.profit && data.position && data.cash && data.obligations
         && data.concentration && data.downside && (
         <div className="hidden print:block">
-          <h1 className="text-2xl mb-1">Counter Owner Management Pack</h1>
-          <p className="text-sm mb-5">{range.fromDate} to {range.toDate} · position as of {asOfDate}</p>
-          <KeptAndFreeView data={data.position.keptAndFree} compact={false} />
-          <ProfitView data={data.profit} compact={false} onDrilldown={openDrilldown} />
-          <PositionView data={data.position} compact={false} onDrilldown={openDrilldown} />
-          <CashView data={data.cash} compact={false} onDrilldown={openDrilldown} />
+          <h1 className="text-2xl mb-1">Counter: the shop's money</h1>
+          <p className="text-sm mb-5">{day(range.fromDate)} to {day(range.toDate)} · what the shop has on {day(asOfDate)}</p>
+          <ProfitView data={data.profit} onDrilldown={openDrilldown} />
+          <PositionView data={data.position} onDrilldown={openDrilldown} />
+          <CashView data={data.cash} onDrilldown={openDrilldown} />
           <ObligationsView data={data.obligations} compact pin={pin} accounts={[]} onPaid={load} onPinConsumed={() => setPin('')} onDrilldown={openDrilldown} />
           <ConcentrationView data={data.concentration} compact pin={pin} onRefresh={load} onPinConsumed={() => setPin('')} />
           <DownsideView data={data.downside} compact pin={pin} riskConfig={riskConfig} onRefresh={load} onPinConsumed={() => setPin('')} onUseScenario={() => undefined} />
@@ -393,17 +386,17 @@ export function OwnerManagementTab({ view, reportAccessToken }: { view: OwnerMan
   );
 }
 
-function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, onRefresh, onBooksStarted, onPinConsumed }: {
+function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinChange, onPinConsumed }: {
   pin: string;
-  reportAccessToken: string;
+  onPinChange: (pin: string) => void;
   data: ManagementAccountsListResponse;
   fixedAssets: ManagementFixedAssetsListResponse['assets'];
   shadow: ManagementShadowResponse | null;
   onRefresh: () => Promise<void>;
-  onBooksStarted: () => Promise<void>;
   onPinConsumed: () => void;
 }) {
   const [message, setMessage] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [accountName, setAccountName] = useState('');
   const [accountKind, setAccountKind] = useState<'TILL' | 'SAFE' | 'BANK' | 'MOMO' | 'OTHER_CASH'>('BANK');
   const [provider, setProvider] = useState('');
@@ -452,8 +445,16 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
   const bankInUse = useBankInUse();
   const moneyAccounts = withoutIdleBank(data.accounts, bankInUse);
 
-  async function runMutation<T>(operation: () => Promise<T>): Promise<T> {
-    try { return await operation(); } finally { onPinConsumed(); }
+  async function runMutation<T>(operation: () => Promise<IpcResponse<T>>): Promise<IpcResponse<T>> {
+    if (pin.length < 4) {
+      setFailed(true);
+      return { success: false, error: 'Type your PIN here first. Nothing was changed.' };
+    }
+    try {
+      const result = await operation();
+      setFailed(!result.success);
+      return result;
+    } finally { onPinConsumed(); }
   }
 
   async function createAccount() {
@@ -487,7 +488,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       paymentMethod: mapMethod, direction: mapDirection,
       financialAccountId: mapAccountId, pin,
     }));
-    setMessage(result.success ? 'Payment mapping saved.' : result.error);
+    setMessage(result.success ? 'Saved.' : result.error);
     if (result.success) await onRefresh();
   }
 
@@ -497,7 +498,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       fromFinancialAccountId: fromId, toFinancialAccountId: toId,
       amountPesewas, pin,
     }));
-    setMessage(result.success ? 'Transfer posted to both money accounts.' : result.error);
+    setMessage(result.success ? 'Money moved.' : result.error);
     if (result.success) {
       setTransferAmount('');
       await onRefresh();
@@ -510,7 +511,8 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       financialAccountId: reconcileId, observedPesewas, pin,
     }));
     setMessage(result.success
-      ? `Reconciled; variance ${formatMoneyWithCurrency(result.data.variancePesewas)}.`
+      ? result.data.variancePesewas === 0 ? 'Count saved. It matches the records.'
+        : `Count saved. There was ${formatMoneyWithCurrency(Math.abs(result.data.variancePesewas))} ${result.data.variancePesewas < 0 ? 'less' : 'more'} than the records said.`
       : result.error);
     if (result.success) {
       setObserved('');
@@ -537,7 +539,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       pin,
     }));
     if (!result.success) return setMessage(result.error);
-    setMessage(expenseAccountId ? 'Paid operating expense posted.' : 'Unpaid bill and obligation recorded.');
+    setMessage(expenseAccountId ? 'Cost saved.' : 'Bill saved. It is now in Bills owed.');
     setExpenseAmount('');
     setExpensePayee('');
     await onRefresh();
@@ -565,7 +567,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       pin,
     }));
     if (!result.success) return setMessage(result.error);
-    setMessage(`Loan recorded with ${result.data.obligationIds.length} installment(s).`);
+    setMessage(`Loan saved, with ${result.data.obligationIds.length} payment${result.data.obligationIds.length === 1 ? '' : 's'} to make.`);
     setLoanCreditor('');
     setLoanPrincipal('');
     setLoanScheduleCsv('');
@@ -585,7 +587,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       pin,
     }));
     if (!result.success) return setMessage(result.error);
-    setMessage(`${assetName} recorded as a fixed asset.`);
+    setMessage(`${assetName} saved.`);
     setAssetName('');
     setAssetCost('');
     setAssetVendor('');
@@ -598,7 +600,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       fixedAssetId: manageAssetId, throughDate: assetActionDate, pin,
     }));
     setMessage(result.success
-      ? `${formatMoneyWithCurrency(result.data.depreciationPesewas)} depreciation posted.`
+      ? `${formatMoneyWithCurrency(result.data.depreciationPesewas)} of wear recorded.`
       : result.error);
     if (result.success) await onRefresh();
   }
@@ -613,7 +615,7 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       pin,
     }));
     setMessage(result.success
-      ? `Asset disposed; gain/(loss) ${formatMoneyWithCurrency(result.data.gainLossPesewas)}.`
+      ? `Saved. You ${result.data.gainLossPesewas < 0 ? 'lost' : 'gained'} ${formatMoneyWithCurrency(Math.abs(result.data.gainLossPesewas))} on it.`
       : result.error);
     if (result.success) {
       setAssetProceeds('');
@@ -628,41 +630,104 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
       pin,
     }));
     if (!result.success) return setMessage(result.error);
-    setMessage('Owner contribution posted to capital, not business profit.');
+    setMessage('Saved. Your own money is not counted as profit.');
     setCapitalAmount('');
     await onRefresh();
   }
 
   return (
-    <ReportSection title="Financial controls" answer="Configure where money lives, reconcile it, and activate the ledger only from a verified opening position.">
-      {message && <FeedbackBanner>{message}</FeedbackBanner>}
+    <MoneyCard title="Record money" answer="Write down costs, and money you move, count or put in. Each one needs your PIN, at the bottom of the screen.">
       <div className="grid @4xl:grid-cols-2 gap-4">
-        <ControlBox title="Money-location accounts">
+        <ControlBox title="Add a cost or a bill">
+          <div className="grid grid-cols-2 gap-2">
+            <NativeSelect className="px-2" value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)}>
+              {['RENT', 'UTILITIES', 'TRANSPORT', 'SUPPLIES', 'COMMS', 'REPAIRS',
+                'BANK_FEES', 'STAFF_WAGES', 'STAFF_ADVANCE', 'COMMISSION',
+                'STAFF_WELFARE', 'OTHER', 'INTEREST', 'INCOME_TAX']
+                .map((category) => <option key={category} value={category}>{moneyWord(category)}</option>)}
+            </NativeSelect>
+            <Input className="px-2" value={expensePayee} onChange={(e) => setExpensePayee(e.target.value)}
+              placeholder="Who is it for?" />
+            <Input className="px-2" value={expenseAmount} onChange={(e) => setExpenseAmount(e.target.value)}
+              placeholder="Amount (GHS)" inputMode="decimal" />
+            <label className="text-xs text-text-secondary">Pay by<Input className="px-2 mt-1" type="date" value={expenseDueDate} onChange={(e) => setExpenseDueDate(e.target.value)} /></label>
+            <NativeSelect className="col-span-2 px-2" value={expenseAccountId} onChange={(e) => setExpenseAccountId(e.target.value)}>
+              <option value="">Not paid yet</option>
+              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>Paid from {account.name}</option>)}
+            </NativeSelect>
+          </div>
+          <Button className="mt-2" onClick={() => void createExpense()} disabled={!(Number(expenseAmount) > 0)}>Save cost</Button>
+        </ControlBox>
+
+        <ControlBox title="Move money from one place to another">
+          <div className="grid grid-cols-1 @xl:grid-cols-3 gap-2">
+            <NativeSelect className="px-2" value={fromId} onChange={(e) => setFromId(e.target.value)}>
+              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </NativeSelect>
+            <NativeSelect className="px-2" value={toId} onChange={(e) => setToId(e.target.value)}>
+              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </NativeSelect>
+            <Input className="px-2" value={transferAmount} onChange={(e) => setTransferAmount(e.target.value)}
+              inputMode="decimal" placeholder="Amount (GHS)" />
+          </div>
+          <Button className="mt-2" onClick={() => void transfer()}
+            disabled={fromId === toId || !(Number(transferAmount) > 0)}>Move money</Button>
+        </ControlBox>
+
+        <ControlBox title="Count the money in a place">
+          <div className="grid grid-cols-1 @xl:grid-cols-2 gap-2">
+            <NativeSelect className="px-2" value={reconcileId} onChange={(e) => setReconcileId(e.target.value)}>
+              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </NativeSelect>
+            <Input className="px-2" value={observed} onChange={(e) => setObserved(e.target.value)}
+              inputMode="decimal" placeholder="What you counted (GHS)" />
+          </div>
+          <Button className="mt-2" onClick={() => void reconcile()} disabled={!observed.trim() || !(Number(observed) >= 0)}>Save count</Button>
+        </ControlBox>
+
+        <ControlBox title="Put your own money in">
+          <div className="grid grid-cols-2 gap-2">
+            <NativeSelect className="px-2" value={capitalAccountId} onChange={(e) => setCapitalAccountId(e.target.value)}>
+              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </NativeSelect>
+            <Input className="px-2" value={capitalAmount} onChange={(e) => setCapitalAmount(e.target.value)}
+              inputMode="decimal" placeholder="Amount (GHS)" />
+          </div>
+          <Button className="mt-2" onClick={() => void addOwnerCapital()} disabled={!(Number(capitalAmount) > 0)}>Save</Button>
+        </ControlBox>
+      </div>
+
+      <details>
+        <summary className="cursor-pointer text-sm font-semibold mb-3">Loans, equipment and the places you keep money</summary>
+      <div className="grid @4xl:grid-cols-2 gap-4">
+        <ControlBox title="Places you keep money">
           <div className="space-y-2 mb-3">
             {moneyAccounts.map((account) => (
               <div key={account.id} className="flex justify-between gap-3 text-sm border-b border-border-subtle pb-2">
                 <span>{account.name} <span className="text-text-tertiary">({codeLabel(account.kind)})</span></span>
-                <span className="font-mono">{formatMoneyWithCurrency(account.balancePesewas)}</span>
+                {cutoverActive
+                  ? <span className="font-mono">{formatMoneyWithCurrency(account.balancePesewas)}</span>
+                  : <span className="text-text-secondary">Not counted yet</span>}
               </div>
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Input className="px-2" value={accountName} onChange={(e) => setAccountName(e.target.value)}
-              placeholder="Account name" />
+              placeholder="Name" />
             <NativeSelect className="px-2" value={accountKind} onChange={(e) => setAccountKind(e.target.value as typeof accountKind)}>
               <option value="TILL">Till</option><option value="SAFE">Safe</option>
               <option value="BANK">Bank</option><option value="MOMO">MoMo</option>
               <option value="OTHER_CASH">Other cash</option>
             </NativeSelect>
             <Input className="px-2" value={provider} onChange={(e) => setProvider(e.target.value)}
-              placeholder="Provider" />
+              placeholder="Bank or network" />
             <Input className="px-2" value={masked} onChange={(e) => setMasked(e.target.value)}
-              placeholder="Masked ID ••••1234" />
+              placeholder="Last 4 digits" />
           </div>
-          <Button className="mt-2" onClick={() => void createAccount()} disabled={!accountName.trim()}>Add account</Button>
+          <Button className="mt-2" onClick={() => void createAccount()} disabled={!accountName.trim()}>Add place</Button>
         </ControlBox>
 
-        <ControlBox title="Edit or deactivate account">
+        <ControlBox title="Rename a place, or stop using it">
           <div className="grid grid-cols-2 gap-2">
             <NativeSelect className="col-span-2 px-2" value={editAccountId} onChange={(e) => {
               const next = data.accounts.find((account) => account.id === e.target.value);
@@ -672,23 +737,23 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
               setEditMasked(next?.maskedIdentifier ?? '');
               setEditActive(next?.active ?? true);
             }}>
-              {data.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.active ? '' : ' — inactive'}</option>)}
+              {data.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.active ? '' : ' — not in use'}</option>)}
             </NativeSelect>
             <Input className="px-2" value={editAccountName} onChange={(e) => setEditAccountName(e.target.value)}
-              placeholder="Account name" />
+              placeholder="Name" />
             <Input className="px-2" value={editProvider} onChange={(e) => setEditProvider(e.target.value)}
-              placeholder="Provider" />
+              placeholder="Bank or network" />
             <Input className="px-2" value={editMasked} onChange={(e) => setEditMasked(e.target.value)}
-              placeholder="Masked identifier" />
+              placeholder="Last 4 digits" />
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={editActive} onChange={(e) => setEditActive(e.target.checked)} /> Active
+              <input type="checkbox" checked={editActive} onChange={(e) => setEditActive(e.target.checked)} /> In use
             </label>
           </div>
-          <Button className="mt-2" onClick={() => void saveAccount()} disabled={!editAccount || !editAccountName.trim()}>Save account</Button>
-          <p className="text-xs text-text-tertiary mt-2">An account must be unmapped, unused by an open shift and at zero before deactivation.</p>
+          <Button className="mt-2" onClick={() => void saveAccount()} disabled={!editAccount || !editAccountName.trim()}>Save place</Button>
+          <p className="text-xs text-text-tertiary mt-2">To stop using a place, empty it first, close any shift using it, and send its payments somewhere else.</p>
         </ControlBox>
 
-        <ControlBox title="Payment-method mapping">
+        <ControlBox title="Where each kind of payment goes">
           <div className="grid grid-cols-1 @xl:grid-cols-3 gap-2">
             <NativeSelect className="px-2" value={mapMethod} onChange={(e) => setMapMethod(e.target.value)}>
               {['CASH', 'MOMO_MTN', 'MOMO_VODAFONE', 'MOMO_AIRTELTIGO', 'BANK_TRANSFER']
@@ -696,159 +761,103 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
                 .map((method) => <option key={method} value={method}>{paymentLabel(method)}</option>)}
             </NativeSelect>
             <NativeSelect className="px-2" value={mapDirection} onChange={(e) => setMapDirection(e.target.value as 'IN' | 'OUT')}>
-              <option value="IN">Incoming</option><option value="OUT">Outgoing</option>
+              <option value="IN">Money coming in</option><option value="OUT">Money going out</option>
             </NativeSelect>
             <NativeSelect className="px-2" value={mapAccountId} onChange={(e) => setMapAccountId(e.target.value)}>
               {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
             </NativeSelect>
           </div>
-          <Button className="mt-2" onClick={() => void saveMapping()}>Save mapping</Button>
+          <Button className="mt-2" onClick={() => void saveMapping()}>Save</Button>
         </ControlBox>
 
-        <ControlBox title="Internal transfer">
-          <div className="grid grid-cols-1 @xl:grid-cols-3 gap-2">
-            <NativeSelect className="px-2" value={fromId} onChange={(e) => setFromId(e.target.value)}>
-              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </NativeSelect>
-            <NativeSelect className="px-2" value={toId} onChange={(e) => setToId(e.target.value)}>
-              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </NativeSelect>
-            <Input className="px-2" value={transferAmount} onChange={(e) => setTransferAmount(e.target.value)}
-              inputMode="decimal" placeholder="GH¢ amount" />
-          </div>
-          <Button className="mt-2" onClick={() => void transfer()}
-            disabled={fromId === toId || !(Number(transferAmount) > 0)}>Post transfer</Button>
-        </ControlBox>
-
-        <ControlBox title="Reconcile account">
-          <div className="grid grid-cols-1 @xl:grid-cols-2 gap-2">
-            <NativeSelect className="px-2" value={reconcileId} onChange={(e) => setReconcileId(e.target.value)}>
-              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </NativeSelect>
-            <Input className="px-2" value={observed} onChange={(e) => setObserved(e.target.value)}
-              inputMode="decimal" placeholder="Counted/statement GH¢" />
-          </div>
-          <Button className="mt-2" onClick={() => void reconcile()} disabled={!(Number(observed) >= 0)}>Reconcile and post variance</Button>
-        </ControlBox>
-
-        <ControlBox title="Expense or unpaid bill">
-          <div className="grid grid-cols-2 gap-2">
-            <NativeSelect className="px-2" value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)}>
-              {['RENT', 'UTILITIES', 'TRANSPORT', 'SUPPLIES', 'COMMS', 'REPAIRS',
-                'BANK_FEES', 'STAFF_WAGES', 'STAFF_ADVANCE', 'COMMISSION',
-                'STAFF_WELFARE', 'OTHER', 'INTEREST', 'INCOME_TAX']
-                .map((category) => <option key={category} value={category}>{codeLabel(category)}</option>)}
-            </NativeSelect>
-            <Input className="px-2" value={expensePayee} onChange={(e) => setExpensePayee(e.target.value)}
-              placeholder="Payee" />
-            <Input className="px-2" value={expenseAmount} onChange={(e) => setExpenseAmount(e.target.value)}
-              placeholder="GH¢ amount" inputMode="decimal" />
-            <Input className="px-2" type="date" value={expenseDueDate} onChange={(e) => setExpenseDueDate(e.target.value)} />
-            <NativeSelect className="col-span-2 px-2" value={expenseAccountId} onChange={(e) => setExpenseAccountId(e.target.value)}>
-              <option value="">Unpaid — create obligation</option>
-              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>Paid from {account.name}</option>)}
-            </NativeSelect>
-          </div>
-          <Button className="mt-2" onClick={() => void createExpense()} disabled={!(Number(expenseAmount) > 0)}>Record expense</Button>
-        </ControlBox>
-
-        <ControlBox title="Loan with explicit schedule">
+        <ControlBox title="Add a loan">
           <div className="grid grid-cols-2 gap-2">
             <NativeSelect className="px-2" value={loanKind} onChange={(e) => setLoanKind(e.target.value as typeof loanKind)}>
-              <option value="BANK_LOAN">Bank loan</option><option value="OWNER_LOAN">Owner/director loan</option>
-              <option value="LEASE">Lease</option><option value="OTHER">Other financing</option>
+              <option value="BANK_LOAN">Bank loan</option><option value="OWNER_LOAN">Loan from the owner</option>
+              <option value="LEASE">Hire or lease</option><option value="OTHER">Other</option>
             </NativeSelect>
             <Input className="px-2" value={loanCreditor} onChange={(e) => setLoanCreditor(e.target.value)}
-              placeholder="Creditor" />
+              placeholder="Who lent it?" />
             <Input className="px-2" value={loanPrincipal} onChange={(e) => setLoanPrincipal(e.target.value)}
-              placeholder="Principal GH¢" inputMode="decimal" />
-            <Input className="px-2" type="date" value={loanStartDate} onChange={(e) => setLoanStartDate(e.target.value)} />
+              placeholder="Amount borrowed (GHS)" inputMode="decimal" />
+            <label className="text-xs text-text-secondary">Loan started<Input className="px-2 mt-1" type="date" value={loanStartDate} onChange={(e) => setLoanStartDate(e.target.value)} /></label>
             <NativeSelect className="col-span-2 px-2" value={loanReceivedAccountId} onChange={(e) => setLoanReceivedAccountId(e.target.value)}>
-              <option value="">Opening/existing loan — no cash receipt</option>
-              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>Receive into {account.name}</option>)}
+              <option value="">Old loan, no money coming in now</option>
+              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>Money goes into {account.name}</option>)}
             </NativeSelect>
             <Textarea className="col-span-2 min-h-24 font-mono text-xs px-2" value={loanScheduleCsv} onChange={(e) => setLoanScheduleCsv(e.target.value)}
-              placeholder={'One installment per line:\n2026-08-31, 1000.00, 75.00'} />
+              placeholder={'One payment on each line: date, loan, interest\n2027-08-31, 1000.00, 75.00'} />
           </div>
           <Button className="mt-2" onClick={() => void createLoan()}
-            disabled={!loanCreditor.trim() || !(Number(loanPrincipal) > 0) || !loanScheduleCsv.trim()}>Record loan and schedule</Button>
+            disabled={!loanCreditor.trim() || !(Number(loanPrincipal) > 0) || !loanScheduleCsv.trim()}>Save loan</Button>
         </ControlBox>
 
-        <ControlBox title="Fixed asset acquisition">
+        <ControlBox title="Add equipment you bought">
           <div className="grid grid-cols-2 gap-2">
             <Input className="px-2" value={assetName} onChange={(e) => setAssetName(e.target.value)}
-              placeholder="Asset name" />
+              placeholder="What is it?" />
             <Input className="px-2" value={assetClass} onChange={(e) => setAssetClass(e.target.value)}
-              placeholder="Asset class" />
+              placeholder="Kind" />
             <Input className="px-2" value={assetCost} onChange={(e) => setAssetCost(e.target.value)}
-              placeholder="Cost GH¢" inputMode="decimal" />
-            <Input className="px-2" type="date" value={assetDate} onChange={(e) => setAssetDate(e.target.value)} />
+              placeholder="What it cost (GHS)" inputMode="decimal" />
+            <label className="text-xs text-text-secondary">Bought on<Input className="px-2 mt-1" type="date" value={assetDate} onChange={(e) => setAssetDate(e.target.value)} /></label>
             <Input className="px-2" value={assetLife} onChange={(e) => setAssetLife(e.target.value)}
-              placeholder="Useful life, months" inputMode="numeric" />
+              placeholder="Months it will last" inputMode="numeric" />
             <NativeSelect className="px-2" value={assetAccountId} onChange={(e) => setAssetAccountId(e.target.value)}>
-              <option value="">Unpaid asset bill</option>
+              <option value="">Not paid yet</option>
               {moneyAccounts.map((account) => <option key={account.id} value={account.id}>Pay from {account.name}</option>)}
             </NativeSelect>
             {!assetAccountId && (
               <>
                 <Input className="px-2" value={assetVendor} onChange={(e) => setAssetVendor(e.target.value)}
-                  placeholder="Vendor/creditor" />
-                <Input className="px-2" type="date" value={assetDueDate} onChange={(e) => setAssetDueDate(e.target.value)} />
+                  placeholder="Who sold it?" />
+                <label className="text-xs text-text-secondary">Pay by<Input className="px-2 mt-1" type="date" value={assetDueDate} onChange={(e) => setAssetDueDate(e.target.value)} /></label>
               </>
             )}
           </div>
           <Button className="mt-2" onClick={() => void createAsset()}
-            disabled={!assetName.trim() || !(Number(assetCost) > 0) || (!assetAccountId && !assetDueDate)}>Record fixed asset</Button>
+            disabled={!assetName.trim() || !(Number(assetCost) > 0) || (!assetAccountId && !assetDueDate)}>Save equipment</Button>
         </ControlBox>
 
-        <ControlBox title="Depreciate or dispose fixed asset">
+        <ControlBox title="Equipment: wear, or selling it">
           {activeAssets.length === 0 ? (
-            <p className="text-sm text-text-tertiary">No active fixed assets.</p>
+            <p className="text-sm text-text-tertiary">No equipment recorded.</p>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-2">
                 <NativeSelect className="col-span-2 px-2" value={manageAssetId} onChange={(e) => setManageAssetId(e.target.value)}>
                   {activeAssets.map((asset) => (
                     <option key={asset.id} value={asset.id}>
-                      {asset.name} — carrying {formatMoneyWithCurrency(asset.carryingValuePesewas)}
+                      {asset.name} — worth {formatMoneyWithCurrency(asset.carryingValuePesewas)}
                     </option>
                   ))}
                 </NativeSelect>
-                <Input className="px-2" type="date" value={assetActionDate} onChange={(e) => setAssetActionDate(e.target.value)} />
+                <label className="text-xs text-text-secondary">Date<Input className="px-2 mt-1" type="date" value={assetActionDate} onChange={(e) => setAssetActionDate(e.target.value)} /></label>
                 <Input className="px-2" value={assetProceeds} onChange={(e) => setAssetProceeds(e.target.value)}
-                  placeholder="Disposal proceeds GH¢" inputMode="decimal" />
+                  placeholder="Sold for (GHS)" inputMode="decimal" />
                 <NativeSelect className="col-span-2 px-2" value={assetProceedsAccountId} onChange={(e) => setAssetProceedsAccountId(e.target.value)}>
                   {moneyAccounts.filter((account) => account.active).map((account) => (
-                    <option key={account.id} value={account.id}>Receive proceeds into {account.name}</option>
+                    <option key={account.id} value={account.id}>Money goes into {account.name}</option>
                   ))}
                 </NativeSelect>
               </div>
               <div className="flex gap-2 mt-2">
                 <Button onClick={() => void depreciateAsset()}>
-                  Post straight-line depreciation
+                  Record wear up to this date
                 </Button>
                 <Button variant="danger" onClick={() => void disposeAsset()}>
-                  Dispose asset
+                  Sell or throw away
                 </Button>
               </div>
             </>
           )}
         </ControlBox>
-
-        <ControlBox title="Owner capital contribution">
-          <div className="grid grid-cols-2 gap-2">
-            <NativeSelect className="px-2" value={capitalAccountId} onChange={(e) => setCapitalAccountId(e.target.value)}>
-              {moneyAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </NativeSelect>
-            <Input className="px-2" value={capitalAmount} onChange={(e) => setCapitalAmount(e.target.value)}
-              inputMode="decimal" placeholder="GH¢ amount" />
-          </div>
-          <Button className="mt-2" onClick={() => void addOwnerCapital()} disabled={!(Number(capitalAmount) > 0)}>Record contribution</Button>
-        </ControlBox>
       </div>
+      </details>
 
       {!cutoverActive && (
-        <>
+        <details>
+          <summary className="cursor-pointer text-sm text-text-secondary mb-3">For support: shadow check</summary>
         <ControlBox title="Shadow verification">
           <p className="text-sm text-text-secondary mb-3">
             Dual-post normal sales and stock events before cutover. Shadow journals stay outside official statements.
@@ -869,13 +878,21 @@ function FinancialControls({ pin, reportAccessToken, data, fixedAssets, shadow, 
             {shadow?.enabled ? 'Stop shadow run' : 'Start shadow run'}
           </Button>
         </ControlBox>
-        <ControlBox title="Start the books" id="cutover-setup">
-          <StartTheBooksPanel data={data} pin={pin} reportAccessToken={reportAccessToken}
-            onPinConsumed={onPinConsumed} onStarted={onBooksStarted} />
-        </ControlBox>
-        </>
+        </details>
       )}
-    </ReportSection>
+      {/* Stays on screen while the boxes above scroll, so the PIN and the
+          answer to a button are never five screens away from it. */}
+      <div className="sticky bottom-3 z-10 panel p-3 flex flex-wrap items-center gap-3 print:hidden">
+        <label className="flex items-center gap-2 text-sm">
+          PIN for changes
+          <Input className="font-mono tnum w-32" type="password" inputMode="numeric" value={pin} maxLength={6}
+            onChange={(e) => onPinChange(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+        </label>
+        {message && (
+          <FeedbackBanner tone={failed ? 'error' : 'success'} className="flex-1 min-w-60">{message}</FeedbackBanner>
+        )}
+      </div>
+    </MoneyCard>
   );
 }
 
@@ -919,15 +936,15 @@ function QualityBanner({ quality, onFixCutover }: {
     : watch.length > 0
       ? `Figures are usable — ${watch.length} thing${watch.length === 1 ? '' : 's'} to keep an eye on`
       : quality.status === 'COMPLETE'
-        ? 'Figures are fully supported'
-        : 'Figures include today — still trading';
+        ? 'These figures are complete'
+        : 'Today is still going, so these figures will change';
 
   const detail = blocking.length > 0
     ? (needsCutover
-        ? 'Profit and sales come from recorded takings. Cash and stock balances are not yet backed by the shop\'s books.'
+        ? 'Profit and sales come from recorded takings. Counter doesn\'t know yet how much money the shop has.'
         : 'Some figures below cannot be relied on until these are put right.')
     : quality.cutoverDate
-      ? `The books have run since ${quality.cutoverDate}.`
+      ? `The books have run since ${day(quality.cutoverDate)}.`
       : 'Figures from before the books started are estimates.';
 
   return (
@@ -974,8 +991,8 @@ function DrilldownPanel({ data, error, onClose }: {
     <section className="rounded-lg bg-bg-surface border border-accent/50 p-4 print:hidden">
       <div className="flex justify-between gap-3 items-center mb-3">
         <div>
-          <h2 className="font-semibold">Source events</h2>
-          {data?.legacyUnavailable && <p className="text-xs text-warning">Pre-cutover source detail remains in legacy operational reports.</p>}
+          <h2 className="font-semibold">What is behind this number</h2>
+          {data?.legacyUnavailable && <p className="text-xs text-warning">Anything from before the books started isn't listed here.</p>}
         </div>
         <Button size="sm" onClick={onClose}>Close</Button>
       </div>
@@ -984,20 +1001,18 @@ function DrilldownPanel({ data, error, onClose }: {
         <div className="overflow-x-auto max-h-96">
           <Table className="text-xs">
             <TableHeader><TableRow className="text-left text-text-tertiary">
-              <TableHead>Date</TableHead><TableHead>Source</TableHead><TableHead>Description</TableHead><TableHead>Account</TableHead><TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead>
+              <TableHead>Date</TableHead><TableHead>What happened</TableHead><TableHead>Part of</TableHead><TableHead className="text-right">Amount</TableHead>
             </TableRow></TableHeader>
             <TableBody>{data.rows.map((row) => (
               <TableRow key={`${row.journalEntryId}-${row.accountCode}`}>
-                <TableCell className="py-2 font-mono">{row.businessDate}</TableCell>
-                <TableCell>{row.sourceType}<div className="text-text-tertiary font-mono">{row.sourceId}</div></TableCell>
-                <TableCell>{row.description}</TableCell><TableCell>{row.accountName}</TableCell>
-                <TableCell className="text-right font-mono">{row.debitPesewas ? formatMoneyWithCurrency(row.debitPesewas) : '—'}</TableCell>
-                <TableCell className="text-right font-mono">{row.creditPesewas ? formatMoneyWithCurrency(row.creditPesewas) : '—'}</TableCell>
+                <TableCell className="py-2 whitespace-nowrap">{day(row.businessDate)}</TableCell>
+                <TableCell>{row.description}</TableCell><TableCell>{moneyWord(row.accountCode, row.accountName)}</TableCell>
+                <TableCell className="text-right font-mono">{row.amountPesewas < 0 ? '− ' : ''}{formatMoneyWithCurrency(Math.abs(row.amountPesewas))}</TableCell>
               </TableRow>
             ))}</TableBody>
           </Table>
-          {data.rows.length === 0 && <p className="text-sm text-text-tertiary py-3">No posted ledger source lines match this selection.</p>}
-          {data.truncated && <p className="text-xs text-warning mt-2">Showing the latest 500 source lines.</p>}
+          {data.rows.length === 0 && <p className="text-sm text-text-tertiary py-3">Nothing recorded for this yet.</p>}
+          {data.truncated && <p className="text-xs text-warning mt-2">Showing the latest 500.</p>}
         </div>
       )}
     </section>
@@ -1013,148 +1028,43 @@ function withoutIdleBank<T extends { kind: string; balancePesewas: number }>(
     : accounts.filter((account) => account.kind !== 'BANK' || account.balancePesewas !== 0);
 }
 
-const KEPT_AND_FREE_TITLE = 'Kept and free — how much is ours, and how much can we spend?';
+type OpenDrilldown = (req: Omit<ManagementDrilldownRequest, 'reportAccessToken'>) => Promise<void>;
 
-export function KeptAndFreeView({ data, compact, onFixCutover }: {
-  data: ManagementKeptAndFree | null; compact: boolean; onFixCutover?: () => void;
-}) {
-  if (!data) {
-    return (
-      <ReportSection title={KEPT_AND_FREE_TITLE}
-        answer="Shown once the shop's books have started. Until then Counter can't see every place the money is kept, so it can't say how much is free.">
-        {onFixCutover && (
-          <div>
-            <Button variant="primary" size="sm" className="print:hidden" onClick={onFixCutover}>
-              Start the books
-            </Button>
-          </div>
-        )}
-      </ReportSection>
-    );
-  }
-  const money = formatMoneyWithCurrency;
-  const free = data.freeCashAfter30DaysPesewas;
-  const kept = data.profitKeptPesewas;
-  const answer = (kept >= 0
-    ? `Since ${data.cutoverDate} the shop has kept ${money(kept)} of its profit. `
-    : `Since ${data.cutoverDate} the shop is ${money(-kept)} behind: losses and what the owner took out are more than the profit. `)
-    + (free >= 0
-      ? `${money(free)} of the ${money(data.cashOnHandPesewas)} on hand is free after bills due in the next 30 days.`
-      : `Bills due in the next 30 days are ${money(-free)} more than the ${money(data.cashOnHandPesewas)} on hand.`);
-  const keptLines = [
-    { code: 'PROFIT_SINCE_CUTOVER', label: `Profit since ${data.cutoverDate}`, amountPesewas: data.profitSinceCutoverPesewas },
-    { code: 'OWNER_DRAWINGS', label: 'Less taken out by the owner', amountPesewas: -data.ownerDrawingsPesewas },
-    { code: 'PROFIT_KEPT', label: 'Profit kept', amountPesewas: data.profitKeptPesewas },
-  ];
-  const freeLines = [
-    {
-      code: 'CASH_ON_HAND', label: 'Money on hand', amountPesewas: data.cashOnHandPesewas,
-      note: data.notCountedRecentlyPesewas > 0
-        ? `${money(data.notCountedRecentlyPesewas)} of this hasn't been counted recently.`
-        : null,
-    },
-    { code: 'OVERDUE', label: 'Less overdue bills', amountPesewas: -data.overdueBillsPesewas },
-    { code: 'UNDATED', label: 'Less bills with no due date', amountPesewas: -data.undatedBillsPesewas },
-    ...(VAT_ENABLED || data.taxOwedPesewas > 0
-      ? [{ code: 'TAX_OWED', label: 'Less tax collected, not yet paid', amountPesewas: -data.taxOwedPesewas }]
-      : []),
-    { code: 'DUE_30', label: 'Less bills due in the next 30 days', amountPesewas: -data.dueNext30DaysPesewas },
-    { code: 'FREE_30', label: 'Free after 30 days of bills', amountPesewas: free },
-  ];
+function ProfitView({ data, onDrilldown }: { data: ManagementIncomeStatementResponse; onDrilldown: OpenDrilldown }) {
   return (
-    <ReportSection title={KEPT_AND_FREE_TITLE} answer={answer}>
-      <CardGrid className="grid-cols-2 @4xl:grid-cols-4" items={[
-        ['Profit kept', data.profitKeptPesewas],
-        ['Money on hand', data.cashOnHandPesewas],
-        ['Free after 7 days of bills', data.freeCashAfter7DaysPesewas],
-        ['Free after 30 days of bills', free],
-      ]} />
-      <div className="grid @4xl:grid-cols-2 gap-3">
-        <LineTable title="Kept" lines={keptLines} />
-        <LineTable title="Free" lines={freeLines} />
-      </div>
-      {!compact && data.cashAccounts.length > 0 && (
-        <LineTable title="Where the money is" lines={data.cashAccounts} />
-      )}
-      <p className="text-sm text-text-secondary">
-        Kept profit includes money tied up in stock and in credit customers still owe. Free cash is what
-        can be spent now.
-      </p>
-    </ReportSection>
+    <>
+      <ProfitCard data={data} source={(accountCode) => () => void onDrilldown({
+        accountCode, fromDate: data.fromDate, toDate: data.toDate,
+      })} />
+      <TradingMoneyCard data={data} />
+    </>
   );
 }
 
-function ProfitView({ data, compact, onDrilldown }: {
-  data: ManagementIncomeStatementResponse; compact: boolean;
-  onDrilldown: (req: Omit<ManagementDrilldownRequest, 'reportAccessToken'>) => Promise<void>;
+function PositionView({ data, onStartBooks, onDrilldown }: {
+  data: ManagementPositionResponse; onStartBooks?: () => void; onDrilldown: OpenDrilldown;
 }) {
-  const a = data.accrual;
   return (
-    <ReportSection title="Profit — are we profitable?"
-      answer={`Net management profit was ${formatMoneyWithCurrency(a.netManagementProfitPesewas)}${a.changePct == null ? '' : `, ${a.changePct >= 0 ? 'up' : 'down'} ${Math.abs(a.changePct).toFixed(1)}% from the preceding period`}.`}>
-      <CardGrid items={[
-        ['Net sales', a.netSalesPesewas], ['COGS', a.cogsPesewas],
-        ['Gross profit', a.grossProfitPesewas], ['Operating profit', a.operatingProfitPesewas],
-        ['Net management profit', a.netManagementProfitPesewas],
-        ['Cash operating surplus', data.cash.cashOperatingSurplusPesewas],
-      ]} />
-      {!compact && (
-        <LineTable lines={[
-          ...a.operatingExpenseLines,
-          ...a.inventoryLossLines,
-          ...data.cash.reconciliationLines,
-        ]} onDrilldown={(line) => onDrilldown({
-          accountCode: line.code, fromDate: data.fromDate, toDate: data.toDate,
-        })} />
-      )}
-    </ReportSection>
+    <>
+      <WorthCard data={data} source={(accountCode) => () => void onDrilldown({ accountCode, asOfDate: data.asOfDate })} />
+      <SpendCard data={data.keptAndFree} onStartBooks={onStartBooks} />
+      {data.keptAndFree && <KeptCard data={data.keptAndFree} />}
+    </>
   );
 }
 
-function PositionView({ data, compact, onDrilldown }: {
-  data: ManagementPositionResponse; compact: boolean;
-  onDrilldown: (req: Omit<ManagementDrilldownRequest, 'reportAccessToken'>) => Promise<void>;
-}) {
-  return (
-    <ReportSection title="Position — what do we own and owe?"
-      answer={`Assets are ${formatMoneyWithCurrency(data.assets.totalPesewas)} against ${formatMoneyWithCurrency(data.liabilities.totalPesewas)} of liabilities. The accounting equation ${data.integrityOk ? 'balances exactly' : 'has an integrity error'}.`}>
-      <CardGrid items={[
-        ['Assets', data.assets.totalPesewas], ['Liabilities', data.liabilities.totalPesewas],
-        ['Equity', data.equity.totalPesewas], ['Working capital', data.workingCapitalPesewas],
-      ]} />
-      {!compact && (
-        <div className="grid @4xl:grid-cols-3 gap-3">
-          <LineTable title="Assets" lines={data.assets.lines} onDrilldown={(line) => onDrilldown({ accountCode: line.code, asOfDate: data.asOfDate })} />
-          <LineTable title="Liabilities" lines={data.liabilities.lines} onDrilldown={(line) => onDrilldown({ accountCode: line.code, asOfDate: data.asOfDate })} />
-          <LineTable title="Equity" lines={data.equity.lines} onDrilldown={(line) => onDrilldown({ accountCode: line.code, asOfDate: data.asOfDate })} />
-        </div>
-      )}
-    </ReportSection>
-  );
-}
-
-function CashView({ data, compact, onDrilldown }: {
-  data: ManagementCashflowResponse; compact: boolean;
-  onDrilldown: (req: Omit<ManagementDrilldownRequest, 'reportAccessToken'>) => Promise<void>;
-}) {
+function CashView({ data, onDrilldown }: { data: ManagementCashflowResponse; onDrilldown: OpenDrilldown }) {
   const bankInUse = useBankInUse();
   return (
-    <ReportSection title="Cash — where is the actual money?"
-      answer={`Ending cash is ${formatMoneyWithCurrency(data.endingCashPesewas)}. Opening cash plus external flow ${data.integrityOk ? 'reconciles exactly' : 'does not reconcile'}.`}>
-      <CardGrid items={[
-        ['Opening cash', data.openingCashPesewas], ['Operating cash', data.operatingPesewas],
-        ['Investing cash', data.investingPesewas], ['Financing cash', data.financingPesewas],
-        ['Ending cash', data.endingCashPesewas],
-      ]} />
-      {!compact && (
-        <LineTable title="Money by location" lines={withoutIdleBank(data.accounts, bankInUse).map((account) => ({
-          code: account.id, label: `${account.name}${account.lastReconciledAt ? '' : ' — unreconciled'}`,
-          amountPesewas: account.balancePesewas,
-        }))} onDrilldown={(line) => onDrilldown({
-          financialAccountId: line.code, fromDate: data.fromDate, toDate: data.toDate,
-        })} />
-      )}
-    </ReportSection>
+    <MoneyMovedCard data={data}>
+      <Sum title="Where the money is now" lines={withoutIdleBank(data.accounts, bankInUse).map((account) => ({
+        label: account.name, amountPesewas: account.balancePesewas, always: true,
+        help: account.lastReconciledAt
+          ? `Last counted ${day(account.lastReconciledAt.slice(0, 10))}`
+          : account.balancePesewas !== 0 ? 'Not counted yet' : undefined,
+        onSource: () => void onDrilldown({ financialAccountId: account.id, fromDate: data.fromDate, toDate: data.toDate }),
+      }))} />
+    </MoneyMovedCard>
   );
 }
 
@@ -1182,7 +1092,7 @@ function ObligationsView({ data, compact, pin, accounts, onPaid, onPinConsumed, 
       amountPesewas: Math.round(Number(amount) * 100), pin,
     }).finally(onPinConsumed);
     if (!result.success) return setMessage(result.error);
-    setMessage(`Payment posted; ${formatMoneyWithCurrency(result.data.outstandingPesewas)} remains.`);
+    setMessage(`Payment saved. ${formatMoneyWithCurrency(result.data.outstandingPesewas)} is still owed.`);
     setAmount('');
     await onPaid();
   }
@@ -1190,39 +1100,34 @@ function ObligationsView({ data, compact, pin, accounts, onPaid, onPinConsumed, 
     const result = await counter.managementUpdateObligation({
       obligationId, dueDate, disputed, notes: obligationNotes || null, pin,
     }).finally(onPinConsumed);
-    setMessage(result.success ? 'Obligation details updated.' : result.error);
+    setMessage(result.success ? 'Saved.' : result.error);
     if (result.success) await onPaid();
   }
   return (
-    <ReportSection title="Obligations — what must we repay, and when?"
-      answer={`${formatMoneyWithCurrency(data.dueNext30DaysPesewas)} is due in the next 30 days; ${formatMoneyWithCurrency(data.overduePesewas)} is overdue.`}>
-      <CardGrid items={[
-        ['Total outstanding', data.totalOutstandingPesewas], ['Overdue', data.overduePesewas],
-        ['Due in 7 days', data.dueNext7DaysPesewas], ['Due in 30 days', data.dueNext30DaysPesewas],
-        ['Reconciled cash', data.availableReconciledCashPesewas],
-      ]} />
+    <MoneyCard title="Who do I have to pay?" answer={billsAnswer(data)}>
+      <BillsSum data={data} />
       {!compact && (
         <>
         <div className="overflow-x-auto">
           <Table>
             <TableHeader><TableRow className="text-left text-text-tertiary">
-              <TableHead>Due</TableHead><TableHead>Creditor</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Outstanding</TableHead><TableHead></TableHead>
+              <TableHead>Pay by</TableHead><TableHead>Who</TableHead><TableHead>What for</TableHead><TableHead>State</TableHead><TableHead className="text-right">Still to pay</TableHead><TableHead></TableHead>
             </TableRow></TableHeader>
             <TableBody>{data.rows.map((row) => (
               <TableRow key={row.id}>
-                <TableCell className="py-2 font-mono">{row.dueDate ?? 'MISSING'}</TableCell>
-                <TableCell>{row.creditorName}</TableCell><TableCell>{row.obligationType.replace(/_/g, ' ')}</TableCell><TableCell>{row.status}</TableCell>
+                <TableCell className="py-2 whitespace-nowrap">{row.dueDate ? day(row.dueDate) : 'No date'}</TableCell>
+                <TableCell>{row.creditorName}</TableCell><TableCell>{billWord(row.obligationType)}</TableCell><TableCell>{row.bucket === 'OVERDUE' ? 'Late' : codeLabel(row.status)}</TableCell>
                 <TableCell className="text-right font-mono">{formatMoneyWithCurrency(row.outstandingPesewas)}</TableCell>
                 <TableCell className="text-right"><Button variant="link" className="text-inherit text-xs" onClick={() => void onDrilldown({
                   sourceType: row.sourceType, sourceId: row.sourceId, asOfDate: data.asOfDate,
-                })}>Source</Button></TableCell>
+                })}>See entries</Button></TableCell>
               </TableRow>
             ))}</TableBody>
           </Table>
         </div>
         {data.rows.length > 0 && accounts.length > 0 && (
           <div className="rounded-lg border border-border p-3">
-            <div className="text-base font-semibold text-text-primary mb-2">Pay an obligation</div>
+            <div className="text-base font-semibold text-text-primary mb-2">Pay a bill</div>
             {message && <div className="text-sm mb-2">{message}</div>}
             <div className="grid @xl:grid-cols-3 gap-2">
               <NativeSelect className="px-2" value={obligationId} onChange={(e) => {
@@ -1240,27 +1145,35 @@ function ObligationsView({ data, compact, pin, accounts, onPaid, onPinConsumed, 
                 {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
               </NativeSelect>
               <Input className="px-2" value={amount} onChange={(e) => setAmount(e.target.value)}
-                placeholder="GH¢ amount" inputMode="decimal" />
+                placeholder="Amount (GHS)" inputMode="decimal" />
             </div>
             <Button className="mt-2" onClick={() => void pay()} disabled={!(Number(amount) > 0)}>
-              Allocate payment
+              Save payment
             </Button>
             <div className="grid @xl:grid-cols-3 gap-2 mt-3 pt-3 border-t border-border-subtle">
-              <Input className="px-2" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <Input className="px-2" type="date" aria-label="Pay by" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={disputed} onChange={(e) => setDisputed(e.target.checked)} /> Disputed
+                <input type="checkbox" checked={disputed} onChange={(e) => setDisputed(e.target.checked)} /> We don't agree with this bill
               </label>
               <Input className="px-2" value={obligationNotes} onChange={(e) => setObligationNotes(e.target.value)}
-                placeholder="Maintenance note" />
+                placeholder="Note" />
             </div>
-            <Button className="mt-2" onClick={() => void maintain()} disabled={!dueDate}>Save due date/status</Button>
+            <Button className="mt-2" onClick={() => void maintain()} disabled={!dueDate}>Save date</Button>
           </div>
         )}
         </>
       )}
-    </ReportSection>
+    </MoneyCard>
   );
 }
+
+const RELIES_ON: Record<string, { name: string; of: string }> = {
+  CUSTOMER: { name: 'Biggest customer', of: 'your sales' },
+  PRODUCT: { name: 'Best product', of: 'what you make on goods' },
+  SUPPLIER: { name: 'Biggest supplier', of: 'the stock you buy' },
+  CATEGORY: { name: 'Best category', of: 'what you make on goods' },
+  PAYMENT_RAIL: { name: 'Main way customers pay', of: 'your sales' },
+};
 
 function ConcentrationView({ data, compact, pin, onRefresh, onPinConsumed }: {
   data: ManagementConcentrationResponse;
@@ -1282,23 +1195,27 @@ function ConcentrationView({ data, compact, pin, onRefresh, onPinConsumed }: {
       dangerBps: Math.round(dangerPct * 100),
       pin,
     }).finally(onPinConsumed);
-    setMessage(result.success ? `${dimension.dimension} thresholds saved.` : result.error);
+    setMessage(result.success ? 'Saved.' : result.error);
     if (result.success) await onRefresh();
   }
   return (
-    <ReportSection title="Concentration — where are we dangerously dependent?"
+    <MoneyCard title="Does the shop depend too much on one thing?"
       answer={danger.length > 0
-        ? `${danger.map((item) => item.dimension.toLowerCase().replace('_', ' ')).join(', ')} concentration is above the danger threshold.`
-        : 'No measured concentration is above its configured danger threshold.'}>
+        ? `Yes: ${danger.map((item) => (RELIES_ON[item.dimension]?.name ?? codeLabel(item.dimension)).toLowerCase()).join(', ')}. If that stopped, the shop would feel it.`
+        : 'No. Nothing is big enough to worry about in these dates.'}>
       <div className="grid @2xl:grid-cols-2 @6xl:grid-cols-5 gap-3">
         {data.dimensions.map((item) => (
           <div key={item.dimension} className="rounded-lg bg-bg-deep border border-border p-3">
-            <div className="text-sm text-text-secondary">{codeLabel(item.dimension)}</div>
+            <div className="text-sm text-text-secondary">{RELIES_ON[item.dimension]?.name ?? codeLabel(item.dimension)}</div>
             <div className="font-mono text-xl mt-1">{(item.topOneBps / 100).toFixed(1)}%</div>
             <div className={`text-xs mt-1 ${item.risk === 'DANGER' ? 'text-danger' : item.risk === 'WARNING' ? 'text-warning' : 'text-success'}`}>
-              {item.risk} · HHI {item.hhi}
+              {item.risk === 'DANGER' ? 'Too much' : item.risk === 'WARNING' ? 'Keep an eye on it' : 'Fine'}
             </div>
-            {!compact && item.exposures[0] && <div className="text-xs text-text-secondary mt-2">{item.exposures[0].name}</div>}
+            {item.exposures[0] && (
+              <div className="text-xs text-text-secondary mt-2">
+                {item.dimension === 'PAYMENT_RAIL' ? paymentLabel(item.exposures[0].id) : item.dimension === 'CATEGORY' ? codeLabel(item.exposures[0].name) : item.exposures[0].name}: this share of {RELIES_ON[item.dimension]?.of}
+              </div>
+            )}
             {!compact && (
               <ThresholdInputs
                 warningBps={item.warningBps}
@@ -1310,7 +1227,7 @@ function ConcentrationView({ data, compact, pin, onRefresh, onPinConsumed }: {
         ))}
       </div>
       {message && <div className="text-sm text-text-secondary">{message}</div>}
-    </ReportSection>
+    </MoneyCard>
   );
 }
 
@@ -1323,11 +1240,12 @@ function ThresholdInputs({ warningBps, dangerBps, onSave }: {
   const [danger, setDanger] = useState(String(dangerBps / 100));
   return (
     <div className="mt-3 grid grid-cols-2 gap-1">
+      <span className="col-span-2 text-xs text-text-secondary">Warn me at, and too much at (%)</span>
       <Input className="text-xs h-8 px-1" value={warning} onChange={(e) => setWarning(e.target.value)}
-        aria-label="Warning threshold percent" />
+        aria-label="Warn me at, percent" />
       <Input className="text-xs h-8 px-1" value={danger} onChange={(e) => setDanger(e.target.value)}
-        aria-label="Danger threshold percent" />
-      <Button size="sm" className="col-span-2" onClick={() => onSave(Number(warning), Number(danger))}>Save thresholds</Button>
+        aria-label="Too much at, percent" />
+      <Button size="sm" className="col-span-2" onClick={() => onSave(Number(warning), Number(danger))}>Save</Button>
     </div>
   );
 }
@@ -1369,26 +1287,34 @@ function DownsideView({ data, compact, pin, riskConfig, onRefresh, onPinConsumed
       reviewDate: assumptionReviewDate || null,
       pin,
     }).finally(onPinConsumed);
-    setMessage(result.success ? `${result.data.driver} assumption saved.` : result.error);
+    setMessage(result.success ? 'Saved.' : result.error);
     if (result.success) { setAssumptionRationale(''); await onRefresh(); }
   }
+  // A cash forecast with no cash to start from is made up, not cautious.
+  if (!data.dataQuality.cutoverDate) {
+    return (
+      <MoneyCard title="What if things change?"
+        answer="Shown once the shop's books have started. To look ahead, Counter needs to know how much money there is now." />
+    );
+  }
+  const p = data.projected;
   return (
-    <ReportSection title="Downside — what happens if our assumptions are wrong?"
-      answer={`${data.preset.replace('_', ' ')} leaves projected ending cash at ${formatMoneyWithCurrency(data.projected.endingCashPesewas)}${data.projected.firstNegativeCashDate ? ` and first turns negative on ${data.projected.firstNegativeCashDate}` : ''}.`}>
+    <MoneyCard title="What if things change?"
+      answer={`In ${data.horizonDays} days you would have ${formatMoneyWithCurrency(p.endingCashPesewas)}.${p.firstNegativeCashDate ? ` The money would run out on ${day(p.firstNegativeCashDate)}.` : ' The money would not run out.'}`}>
       <CardGrid items={[
-        ['Revenue', data.projected.revenuePesewas],
-        ['Gross profit', data.projected.grossProfitPesewas],
-        ['Operating profit', data.projected.operatingProfitPesewas],
-        ['Cash operating surplus', data.projected.cashOperatingSurplusPesewas],
-        ['Minimum cash', data.projected.minimumCashPesewas],
-        ['Break-even revenue', data.projected.breakEvenRevenuePesewas ?? 0],
+        ['You would sell', p.revenuePesewas],
+        ['Left after the cost of goods', p.grossProfitPesewas],
+        ['Profit after running costs', p.operatingProfitPesewas],
+        ['Lowest your money would get', p.minimumCashPesewas],
+        ...(p.breakEvenRevenuePesewas != null
+          ? [['You must sell this much to make no loss', p.breakEvenRevenuePesewas] as [string, number]] : []),
       ]} />
       {!compact && (
         <>
-          <p className="text-xs text-text-tertiary">{data.disclaimer}</p>
+          <p className="text-xs text-text-tertiary">This is a guess from your recent sales and the changes you picked, not a promise.</p>
           {message && <FeedbackBanner>{message}</FeedbackBanner>}
           <div className="grid @4xl:grid-cols-2 gap-3 print:hidden">
-            <ControlBox title="Saved management scenarios">
+            <ControlBox title="Your saved what-ifs">
               <div className="space-y-2 mb-3">
                 {(riskConfig?.scenarios ?? []).map((scenario) => (
                   <div key={scenario.id} className="flex justify-between items-center gap-2 text-sm">
@@ -1399,52 +1325,38 @@ function DownsideView({ data, compact, pin, riskConfig, onRefresh, onPinConsumed
               </div>
               <div className="flex gap-2">
                 <Input className="flex-1 px-2" value={scenarioName} onChange={(e) => setScenarioName(e.target.value)}
-                  placeholder="Scenario name" />
-                <Button onClick={() => void saveCurrentScenario()} disabled={!scenarioName.trim()}>Save current</Button>
+                  placeholder="Name it" />
+                <Button onClick={() => void saveCurrentScenario()} disabled={!scenarioName.trim()}>Save this one</Button>
               </div>
             </ControlBox>
-            <ControlBox title="Risk assumption register">
+            <ControlBox title="Things you are watching">
               <div className="space-y-2 mb-3">
                 {(riskConfig?.assumptions ?? []).map((assumption) => (
                   <div key={assumption.id} className="text-sm border-b border-border-subtle pb-2">
-                    <span className="font-medium">{assumption.driver}</span>
-                    <span className="text-text-tertiary"> · {(assumption.baselineBps / 100).toFixed(1)}% → {(assumption.downsideBps / 100).toFixed(1)}% · review {assumption.reviewDate ?? 'not set'}</span>
+                    <span className="font-medium">{driverWord(assumption.driver)}</span>
+                    <span className="text-text-tertiary"> · {(assumption.baselineBps / 100).toFixed(1)}% → {(assumption.downsideBps / 100).toFixed(1)}% · look again {assumption.reviewDate ? day(assumption.reviewDate) : 'any time'}</span>
                     {assumption.rationale && <div className="text-xs text-text-secondary">{assumption.rationale}</div>}
                   </div>
                 ))}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <NativeSelect className="col-span-2 px-2" value={assumptionDriver} onChange={(e) => setAssumptionDriver(e.target.value)}>
-                  {Object.keys(data.drivers).map((driver) => <option key={driver} value={driver}>{codeLabel(driver)}</option>)}
+                  {Object.keys(data.drivers).map((driver) => <option key={driver} value={driver}>{driverWord(driver)}</option>)}
                 </NativeSelect>
                 <Input className="px-2" value={assumptionBaseline} onChange={(e) => setAssumptionBaseline(e.target.value)}
-                  placeholder="Baseline %" />
+                  placeholder="Now %" />
                 <Input className="px-2" value={assumptionDownside} onChange={(e) => setAssumptionDownside(e.target.value)}
-                  placeholder="Downside %" />
+                  placeholder="Could become %" />
                 <Input className="col-span-2 px-2" value={assumptionRationale} onChange={(e) => setAssumptionRationale(e.target.value)}
-                  placeholder="Rationale" />
+                  placeholder="Why?" />
                 <Input className="px-2" type="date" value={assumptionReviewDate} onChange={(e) => setAssumptionReviewDate(e.target.value)} />
-                <Button onClick={() => void saveAssumption()}>Save assumption</Button>
+                <Button onClick={() => void saveAssumption()}>Save</Button>
               </div>
             </ControlBox>
           </div>
         </>
       )}
-    </ReportSection>
-  );
-}
-
-function ReportSection({ title, answer, children }: {
-  title: string; answer: string; children: React.ReactNode;
-}) {
-  return (
-    <section className="panel p-5 flex flex-col gap-4 break-inside-avoid">
-      <div>
-        <h2 className="text-base font-semibold text-text-primary">{title}</h2>
-        <p className="text-lg mt-2">{answer}</p>
-      </div>
-      {children}
-    </section>
+    </MoneyCard>
   );
 }
 
@@ -1461,29 +1373,6 @@ function CardGrid({ items, className = 'grid-cols-2 @4xl:grid-cols-3' }: {
           </div>
         </div>
       ))}
-    </div>
-  );
-}
-
-function LineTable({ title, lines, onDrilldown }: {
-  title?: string;
-  lines: Array<{ code: string; label: string; amountPesewas: number; note?: string | null }>;
-  onDrilldown?: (line: { code: string; label: string; amountPesewas: number; note?: string | null }) => void | Promise<void>;
-}) {
-  return (
-    <div className="rounded-lg border border-border overflow-hidden">
-      {title && <div className="px-3 py-2 text-sm text-text-secondary bg-bg-deep">{title}</div>}
-      <Table><TableBody>
-        {lines.map((line, index) => (
-          <TableRow key={`${line.code}-${index}`}>
-            <TableCell className="px-3 py-2">{line.label}{line.note && <div className="text-xs text-text-tertiary">{line.note}</div>}</TableCell>
-            <TableCell className="px-3 py-2 text-right font-mono tnum">{formatMoneyWithCurrency(line.amountPesewas)}</TableCell>
-            {onDrilldown && <TableCell className="px-3 py-2 text-right print:hidden">
-              <Button variant="link" className="text-inherit text-xs" onClick={() => void onDrilldown(line)}>Source</Button>
-            </TableCell>}
-          </TableRow>
-        ))}
-      </TableBody></Table>
     </div>
   );
 }

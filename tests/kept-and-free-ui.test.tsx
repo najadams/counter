@@ -3,7 +3,9 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ManagementKeptAndFree } from '../src/shared/types/ipc';
+import type {
+  ManagementIncomeStatementResponse, ManagementKeptAndFree, ManagementObligationsResponse, ManagementPositionResponse,
+} from '../src/shared/types/ipc';
 
 const api = vi.hoisted(() => ({
   paymentSettingsGet: vi.fn(),
@@ -14,7 +16,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../src/renderer/lib/ipc', () => ({ counter: api }));
 
-import { KeptAndFreeView } from '../src/renderer/screens/reports/OwnerManagementTab';
+import { KeptCard, MoneySummary, ProfitCard, SpendCard } from '../src/renderer/screens/reports/MoneySummary';
 import { SplitPaymentModal } from '../src/renderer/components/SplitPaymentModal';
 import { PaymentsTab } from '../src/renderer/screens/settings/PaymentsTab';
 import { usePaymentSettings } from '../src/renderer/store/paymentSettings';
@@ -46,38 +48,133 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('kept and free card', () => {
-  it('answers how much profit was kept and how much money is free to spend', () => {
-    render(<KeptAndFreeView data={keptAndFree()} compact={false} />);
-    expect(screen.getByText(
-      'Since 2026-09-01 the shop has kept GHS 3,800.00 of its profit. '
-      + 'GHS 6,850.00 of the GHS 9,000.00 on hand is free after bills due in the next 30 days.',
-    )).toBeInTheDocument();
-    expect(screen.getByText('Free after 7 days of bills')).toBeInTheDocument();
-    expect(screen.getByText('GHS 8,350.00')).toBeInTheDocument();
-    expect(screen.getByText('Less taken out by the owner')).toBeInTheDocument();
-    expect(screen.getByText("GHS 400.00 of this hasn't been counted recently.")).toBeInTheDocument();
-    expect(screen.getByText('Where the money is')).toBeInTheDocument();
+const quality = { status: 'PROVISIONAL' as const, cutoverDate: '2026-09-01', issues: [] };
+
+/** 10 hammers for 150 that cost 100, and 20 of transport. */
+function profit(overrides: Partial<ManagementIncomeStatementResponse['accrual']> = {}): ManagementIncomeStatementResponse {
+  return {
+    generatedAt: '', fromDate: '2026-09-01', toDate: '2026-09-03', locationId: 'loc', basis: 'ACCRUAL',
+    legacyEstimate: false, dataQuality: quality,
+    accrual: {
+      netSalesPesewas: 15_000, cogsPesewas: 10_000, grossProfitPesewas: 5_000, grossMarginBps: 3333,
+      otherOperatingIncomePesewas: 0, operatingExpensesPesewas: 2_000, inventoryLossesPesewas: 0,
+      operatingProfitPesewas: 3_000, depreciationPesewas: 0, financeCostsPesewas: 0,
+      profitBeforeIncomeTaxPesewas: 3_000, incomeTaxExpensePesewas: 0, netManagementProfitPesewas: 3_000,
+      comparisonNetManagementProfitPesewas: 0, changePct: null,
+      operatingExpenseLines: [{ code: 'EXP_TRANSPORT', label: 'Transport expense', amountPesewas: 2_000 }],
+      inventoryLossLines: [], ...overrides,
+    },
+    cash: {
+      customerCashReceivedPesewas: 15_000, inventoryCashPaidPesewas: 0, operatingExpensesPaidPesewas: 2_000,
+      taxPaidPesewas: 0, cashOperatingSurplusPesewas: 13_000, accrualToCashDifferencePesewas: 10_000, reconciliationLines: [],
+    },
+  };
+}
+
+const position: ManagementPositionResponse = {
+  generatedAt: '', asOfDate: '2026-09-03', locationId: 'loc', legacyEstimate: false, dataQuality: quality,
+  assets: {
+    totalPesewas: 260_000, currentPesewas: 260_000,
+    lines: [
+      { code: 'CASH_TILL_DEFAULT', label: 'Counter till', amountPesewas: 22_000 },
+      { code: 'CASH_SAFE_DEFAULT', label: 'Shop safe', amountPesewas: 80_000 },
+      { code: 'INVENTORY', label: 'Inventory', amountPesewas: 143_000 },
+      { code: 'AR', label: 'Customer receivables', amountPesewas: 15_000 },
+    ],
+  },
+  liabilities: {
+    totalPesewas: 60_000, currentPesewas: 60_000, nonCurrentPesewas: 0,
+    lines: [{ code: 'AP_TRADE', label: 'Supplier payables', amountPesewas: 60_000 }],
+  },
+  equity: { totalPesewas: 200_000, lines: [{ code: 'OPENING_EQUITY', label: 'Opening balance equity', amountPesewas: 200_000 }] },
+  workingCapitalPesewas: 200_000, currentRatioBps: null, equationDifferencePesewas: 0, integrityOk: true, keptAndFree: null,
+};
+
+const obligations: ManagementObligationsResponse = {
+  generatedAt: '', asOfDate: '2026-09-03', locationId: 'loc', dataQuality: quality,
+  rows: [{
+    id: 'o1', obligationType: 'SUPPLIER_INVOICE', creditorName: 'Kofi Supplies', sourceType: 'SUPPLIER_INVOICE', sourceId: 'i1',
+    issueDate: '2026-09-01', dueDate: '2026-09-28', principalPesewas: 60_000, interestPesewas: 0, paidPesewas: 0,
+    outstandingPesewas: 60_000, status: 'OPEN', disputed: false, bucket: 'DUE_8_30', daysUntilDue: 25,
+  }],
+  buckets: [], totalOutstandingPesewas: 60_000, overduePesewas: 0, dueNext7DaysPesewas: 0, dueNext30DaysPesewas: 60_000,
+  availableReconciledCashPesewas: 102_000, cashCoverageBps: null, projectedCoverageBps: null,
+};
+
+/** The figure beside a label, as the page shows it. */
+function beside(label: string): string | null {
+  return screen.getByText(label).closest('dt')!.nextElementSibling!.textContent;
+}
+
+describe('the owner\'s money in plain words', () => {
+  it('shows what is safe to spend as a sum that adds up, and where the money is', () => {
+    render(<SpendCard data={keptAndFree()} />);
+    expect(screen.getByText('GHS 6,850.00 is safe to spend. The rest is needed for bills in the next 30 days.')).toBeInTheDocument();
+    expect(beside('Money you have now')).toBe('GHS 9,000.00');
+    expect(beside('Late bills')).toBe('− GHS 100.00');
+    expect(beside('Bills with no date')).toBe('− GHS 50.00');
+    expect(beside('Bills to pay in the next 30 days')).toBe('− GHS 2,000.00');
+    expect(beside('Safe to spend')).toBe('GHS 6,850.00');
+    expect(screen.queryByText('Tax to pay')).not.toBeInTheDocument();
+    expect(screen.getByText(/GHS 400.00 of this hasn't been counted recently/)).toBeInTheDocument();
     expect(screen.getByText('MTN MoMo')).toBeInTheDocument();
   });
 
-  it('says plainly when the shop is behind and the bills coming due are more than the money on hand', () => {
-    render(<KeptAndFreeView data={keptAndFree({
-      profitKeptPesewas: -223_200, freeCashAfter30DaysPesewas: -25_000,
-    })} compact />);
-    expect(screen.getByText(
-      'Since 2026-09-01 the shop is GHS 2,232.00 behind: losses and what the owner took out are more than the profit. '
-      + 'Bills due in the next 30 days are GHS 250.00 more than the GHS 9,000.00 on hand.',
-    )).toBeInTheDocument();
-    expect(screen.queryByText('Where the money is')).not.toBeInTheDocument();
+  it('says plainly when the bills are more than the money, and when the shop has gone down', () => {
+    render(<SpendCard data={keptAndFree({ freeCashAfter30DaysPesewas: -25_000 })} />);
+    expect(screen.getByText('Nothing is safe to spend. The bills coming are GHS 250.00 more than the money you have.')).toBeInTheDocument();
+    render(<KeptCard data={keptAndFree({ profitKeptPesewas: -223_200 })} />);
+    expect(screen.getByText(/The shop has gone down by GHS 2,232.00 since 1 Sep 2026/)).toBeInTheDocument();
   });
 
-  it('points to the ledger cutover before there is anything to show', () => {
-    const onFixCutover = vi.fn();
-    render(<KeptAndFreeView data={null} compact onFixCutover={onFixCutover} />);
+  it('points to Start the books before the money is known', () => {
+    const onStartBooks = vi.fn();
+    render(<SpendCard data={null} onStartBooks={onStartBooks} />);
     expect(screen.getByText(/Shown once the shop's books have started/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Start the books' }));
-    expect(onFixCutover).toHaveBeenCalledOnce();
+    expect(onStartBooks).toHaveBeenCalledOnce();
+  });
+
+  it('works out the profit line by line, and compares only when there is something to compare', () => {
+    const { rerender } = render(<ProfitCard data={profit()} />);
+    expect(screen.getByText('You made GHS 30.00 profit from 1 Sep 2026 to 3 Sep 2026.')).toBeInTheDocument();
+    expect(beside('Sales')).toBe('GHS 150.00');
+    expect(beside('What those goods cost you')).toBe('− GHS 100.00');
+    expect(beside('Left from sales')).toBe('GHS 50.00');
+    expect(beside('Running costs')).toBe('− GHS 20.00');
+    expect(beside('Profit')).toBe('GHS 30.00');
+
+    rerender(<ProfitCard data={profit({ comparisonNetManagementProfitPesewas: 5_000 })} />);
+    expect(screen.getByText(/That is GHS 20.00 worse than the same number of days before/)).toBeInTheDocument();
+
+    rerender(<ProfitCard data={profit({ netManagementProfitPesewas: -1_000 })} />);
+    expect(screen.getByText(/You lost GHS 10.00/)).toBeInTheDocument();
+    expect(beside('Loss')).toBe('− GHS 10.00');
+  });
+
+  it('names each cost and opens what is behind it on the full profit page', () => {
+    const opened = vi.fn();
+    render(<ProfitCard data={profit()} source={(code) => () => opened(code)} />);
+    expect(beside('Transport')).toContain('− GHS 20.00');
+    fireEvent.click(screen.getByRole('button', { name: 'See entries for Transport' }));
+    expect(opened).toHaveBeenCalledWith('EXP_TRANSPORT');
+  });
+
+  it('puts the whole page in words a shop owner uses', () => {
+    const onOpenBills = vi.fn();
+    const { container } = render(
+      <MoneySummary profit={profit()} position={{ ...position, keptAndFree: keptAndFree() }} obligations={obligations} onOpenBills={onOpenBills} />,
+    );
+    expect(beside('Money you have')).toBe('GHS 1,020.00');
+    expect(beside('You owe suppliers')).toBe('− GHS 600.00');
+    expect(beside('Your stake in the shop')).toBe('GHS 2,000.00');
+    expect(screen.getByText('You owe GHS 600.00 in all. Nothing is late.')).toBeInTheDocument();
+    expect(screen.getByText(/First to pay: Kofi Supplies, GHS 600.00, by 28 Sep 2026/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'See and pay bills' }));
+    expect(onOpenBills).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toMatch(
+      /equity|COGS|accrual|receivable|payable|liabilit|assets|reconcil|surplus|working capital|obligation|operating|cutover/i,
+    );
   });
 });
 

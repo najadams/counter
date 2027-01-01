@@ -11,6 +11,7 @@ import { DEFAULT_LOCATION_ID } from '../../shared/lib/constants.js';
 import { logAudit } from '../db/audit.js';
 import { assertNotSealed, isDateSealed } from './periods.js';
 import { verifyPin } from './workers.js';
+import { creditPrincipalExpr } from './customerCredit.js';
 import { VAT_ENABLED, inclusiveBaseSql, inputTaxForCost, vatForSale } from '../../shared/lib/vat.js';
 import { maybeOpenFinancialAccountVarianceCase } from './varianceCases.js';
 
@@ -102,6 +103,7 @@ function requireOwnerPin(
   deviceId: string,
 ): WorkerAccess {
   const actor = requireOwnerFounder(db, actorWorkerId);
+  if (!pin?.trim()) throw new Error('Type your PIN first. Nothing was changed.');
   const result = verifyPin(db, actorWorkerId, pin, deviceId);
   if (!result.ok) {
     throw new Error(
@@ -1033,7 +1035,7 @@ export function getFinancialDataQuality(
     issues.push({
       code: 'UNMAPPED_PAYMENT_METHOD',
       severity: 'BLOCKING',
-      message: `${unmapped} active payment method(s) have no incoming financial account.`,
+      message: `Counter doesn't know where the money goes for ${unmapped} way(s) of paying. Set it under Record money → Where each kind of payment goes.`,
     });
   }
 
@@ -1051,7 +1053,7 @@ export function getFinancialDataQuality(
     issues.push({
       code: 'UNBALANCED_JOURNAL',
       severity: 'BLOCKING',
-      message: `${unbalanced} posted journal(s) do not balance.`,
+      message: `${unbalanced} entries in the books don't add up. Tell whoever looks after Counter for you.`,
     });
   }
   if (cutover?.status === 'ACTIVE') {
@@ -1078,7 +1080,7 @@ export function getFinancialDataQuality(
       issues.push({
         code: 'INVENTORY_VALUE_MISMATCH',
         severity: 'BLOCKING',
-        message: 'Ledger inventory does not equal the perpetual valuation ledger.',
+        message: 'The value of stock in the books differs from the stock records. Tell whoever looks after Counter for you.',
         amountPesewas: ledgerInventory - valuationInventory,
       });
     }
@@ -1095,7 +1097,7 @@ export function getFinancialDataQuality(
       issues.push({
         code: 'UNVALUED_STOCK_MOVEMENT',
         severity: 'BLOCKING',
-        message: `${unvalued} post-cutover stock movement(s) have no exact valuation entry.`,
+        message: `${unvalued} stock change(s) have no cost recorded, so the value of stock may be wrong.`,
       });
     }
   }
@@ -1125,7 +1127,9 @@ export function getFinancialDataQuality(
       issues.push({
         code: 'STALE_ACCOUNT_RECONCILIATION',
         severity: 'WARNING',
-        message: `${account.name} has ${age == null ? 'never been' : `not been in ${age} days`} reconciled.`,
+        message: age == null
+          ? `The money in ${account.name} has never been counted.`
+          : `The money in ${account.name} was last counted ${age} days ago.`,
         amountPesewas: account.balancePesewas,
       });
     }
@@ -1141,7 +1145,7 @@ export function getFinancialDataQuality(
       issues.push({
         code: 'MISSING_OBLIGATION_DUE_DATE',
         severity: 'BLOCKING',
-        message: `${missingDue} open obligation(s) have no due date.`,
+        message: `${missingDue} unpaid bill(s) have no date to pay by.`,
       });
     }
   }
@@ -1162,8 +1166,8 @@ export function getFinancialDataQuality(
       code: 'STALE_STOCKTAKE',
       severity: 'WARNING',
       message: stocktakeAge == null
-        ? 'No completed stocktake supports the inventory balance.'
-        : `The latest stocktake is ${stocktakeAge} days old.`,
+        ? 'The stock has never been counted, so its value may be wrong.'
+        : `The stock was last counted ${stocktakeAge} days ago.`,
     });
   }
 
@@ -1182,7 +1186,7 @@ export function getFinancialDataQuality(
       issues.push({
         code: 'PERIOD_NOT_SEALED',
         severity: 'WARNING',
-        message: `${throughDate} has finished but was never sealed.`,
+        message: `${throughDate} has not been sealed, so its records can still be changed.`,
       });
     }
   }
@@ -1249,6 +1253,55 @@ export function tradingHistory(db: DB, locationId = DEFAULT_LOCATION_ID): string
   return found;
 }
 
+/**
+ * Debts Counter already records, as they stand now. Nothing recorded before
+ * the books start ever reaches them, and the owner counts the money as it is
+ * now, so a payment made that same morning has to be in here as well: reading
+ * the debts as of midnight left it out of both sides.
+ */
+export function openingDebtsFromRecords(db: DB, locationId = DEFAULT_LOCATION_ID) {
+  const total = (sql: string, ...args: unknown[]) =>
+    (db.prepare(sql).get(...args) as { total: number }).total;
+  return {
+    customersOwe: total(
+      `SELECT COALESCE(SUM(MAX(0, ${creditPrincipalExpr('s')} -
+         COALESCE((SELECT SUM(amount_pesewas) FROM customer_payment_allocations
+                   WHERE sale_id = s.id), 0))), 0) AS total
+         FROM sales s WHERE s.location_id = ? AND s.is_credit = 1 AND s.voided = 0`,
+      locationId,
+    ),
+    suppliersOwed: total(
+      `SELECT COALESCE(SUM(MAX(0, si.total_pesewas - COALESCE((
+         SELECT SUM(a.amount_pesewas) FROM supplier_invoice_payment_allocations a
+          WHERE a.supplier_invoice_id = si.id
+       ), 0))), 0) AS total
+         FROM supplier_invoices si WHERE si.status != 'VOID'`,
+    ),
+    customerCredits: total(
+      `SELECT COALESCE(SUM(-current_balance_pesewas), 0) AS total
+         FROM customers WHERE deleted_at IS NULL AND current_balance_pesewas < 0`,
+    ),
+    unpaidBills: total(
+      `SELECT COALESCE(SUM(MAX(0, o.principal_pesewas - COALESCE((
+         SELECT SUM(a.principal_pesewas) FROM obligation_allocations a WHERE a.obligation_id = o.id
+       ), 0))), 0) AS total
+         FROM obligations o
+        WHERE o.location_id = ? AND o.obligation_type = 'OPERATING_BILL'
+          AND o.status IN ('OPEN','PARTIALLY_PAID','DISPUTED')`,
+      locationId,
+    ),
+    loans: total(
+      `SELECT COALESCE(SUM(MAX(0, o.principal_pesewas - COALESCE((
+         SELECT SUM(a.principal_pesewas) FROM obligation_allocations a WHERE a.obligation_id = o.id
+       ), 0))), 0) AS total
+         FROM obligations o
+        WHERE o.location_id = ? AND o.obligation_type NOT IN ('OPERATING_BILL','SUPPLIER_INVOICE','TAX')
+          AND o.status IN ('OPEN','PARTIALLY_PAID','DISPUTED')`,
+      locationId,
+    ),
+  };
+}
+
 export function previewFinancialCutover(
   db: DB,
   input: {
@@ -1273,6 +1326,15 @@ export function previewFinancialCutover(
       code: 'OPEN_SHIFTS',
       severity: 'BLOCKING',
       message: `Close the ${openShifts} open shift(s) first.`,
+    });
+  }
+  if (input.cutoverDate > new Date().toISOString().slice(0, 10)) {
+    // The money and debts are counted as they are now. Anything recorded
+    // between now and a later start date would be in neither.
+    issues.push({
+      code: 'START_DATE_IN_FUTURE',
+      severity: 'BLOCKING',
+      message: `Come back on ${input.cutoverDate}, before the first shift. The money has to be counted on the day the books start.`,
     });
   }
   const cutover = new Date(`${input.cutoverDate}T12:00:00`);
@@ -1379,6 +1441,40 @@ export function previewFinancialCutover(
       amountPesewas: derivedInventory - enteredInventory,
     });
   }
+  // Books that open with a different debt from the one on the customer's or
+  // supplier's own page can never agree with it again.
+  const debts = openingDebtsFromRecords(db, locationId);
+  for (const [code, label, recorded] of [
+    [LEDGER_CODES.AR, 'Customers owe the shop', debts.customersOwe],
+    [LEDGER_CODES.AP_TRADE, 'The shop owes suppliers', debts.suppliersOwed],
+    [LEDGER_CODES.CUSTOMER_CREDITS, 'Customer credit the shop holds', debts.customerCredits],
+    [LEDGER_CODES.AP_BILLS, 'Unpaid bills', debts.unpaidBills],
+  ] as const) {
+    const entered = balances.find((balance) => balance.code === code)?.amountPesewas ?? 0;
+    if (entered === recorded) continue;
+    issues.push({
+      code: 'OPENING_DEBT_MISMATCH',
+      severity: 'BLOCKING',
+      message: `${label}: Counter's records say GHS ${(recorded / 100).toFixed(2)}, not GHS ${(entered / 100).toFixed(2)}.`,
+      amountPesewas: recorded - entered,
+    });
+  }
+  const switchedOff = db.prepare(
+    `SELECT COUNT(*) AS count, COALESCE(SUM(qty * cost), 0) AS total FROM (
+       SELECT p.cost_price_pesewas AS cost, SUM(sm.quantity) AS qty
+         FROM products p JOIN stock_movements sm ON sm.product_id = p.id AND sm.location_id = ?
+        WHERE p.active = 0 AND p.deleted_at IS NULL AND date(sm.created_at) <= ?
+        GROUP BY p.id HAVING qty > 0
+     )`,
+  ).get(locationId, priorDate) as { count: number; total: number };
+  if (switchedOff.count > 0) {
+    issues.push({
+      code: 'SWITCHED_OFF_STOCK',
+      severity: 'WARNING',
+      message: `${switchedOff.count} switched-off product(s) still have stock worth GHS ${(switchedOff.total / 100).toFixed(2)}. It is left out. If the goods are still in the shop, switch those products on again first.`,
+      amountPesewas: switchedOff.total,
+    });
+  }
   const openingEquity = debit - credit;
   return {
     locationId,
@@ -1440,7 +1536,7 @@ export function startBooksForNewShop(
   const history = tradingHistory(db, locationId);
   if (history.length > 0) {
     throw new Error(
-      `This shop already has ${history.join(', ')}. Start the books from Reports → Owner Summary instead.`,
+      `This shop already has ${history.join(', ')}. Start the books from Reports → Money instead.`,
     );
   }
   const seen = new Set<string>();

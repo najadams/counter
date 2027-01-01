@@ -3,10 +3,10 @@
 //   Overview — how did we do?          Summary (KPI cards) · Charts
 //   Sales    — what sold, to whom?     Sales · Customers · Prices
 //   Stock    — what do I have?         Inventory valuation, days of supply
-//   Profit   — am I making money?      By product (margin) · Profit & loss (owner)
+//   Profit   — am I making money?      By product (margin) · Whole shop (owner)
 //   Money    — what can I spend, what do I owe?
-//              Summary (Kept and free, and every owner card) · Cash · Position ·
-//              Bills owed · Drawings · Taxes · Risks (who the shop relies on,
+//              Summary (MoneySummary) · Money in and out · What it's worth ·
+//              Bills owed · Owner took out · Taxes · Risks (who the shop relies on,
 //              what if). Owners only, except Taxes.
 //
 // Every report shares one date range (useReportRange). Each view loads its own
@@ -24,6 +24,7 @@ import { PriceIntelligenceTab } from './reports/PriceIntelligenceTab';
 import { CustomerIntelligenceTab } from './reports/CustomerIntelligenceTab';
 import { TaxesTab } from './reports/TaxesTab';
 import { OwnerManagementTab } from './reports/OwnerManagementTab';
+import { StartTheBooksView } from './reports/StartTheBooksView';
 import { counter } from '../lib/ipc';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { useSession } from '../store/session';
@@ -39,7 +40,9 @@ type View =
   | 'sales' | 'customers' | 'prices'
   | 'stock'
   | 'margin' | 'pnl'
-  | 'money' | 'cash' | 'position' | 'obligations' | 'drawings' | 'taxes' | 'risks';
+  | 'money' | 'cash' | 'position' | 'obligations' | 'drawings' | 'taxes' | 'risks'
+  // Reached from the Start the books buttons, not from the page switch.
+  | 'start-books';
 
 const TAB_LABELS: Record<Tab, string> = {
   overview: 'Overview', sales: 'Sales', stock: 'Stock', profit: 'Profit', money: 'Money',
@@ -54,12 +57,12 @@ function viewsFor(tab: Tab, owner: boolean): Array<{ value: View; label: string 
     ];
     case 'stock': return [{ value: 'stock', label: 'Stock' }];
     case 'profit': return owner
-      ? [{ value: 'margin', label: 'By product' }, { value: 'pnl', label: 'Profit & loss' }]
+      ? [{ value: 'margin', label: 'By product' }, { value: 'pnl', label: 'Whole shop' }]
       : [{ value: 'margin', label: 'By product' }];
     case 'money': return owner
       ? [
-        { value: 'money', label: 'Summary' }, { value: 'cash', label: 'Cash' }, { value: 'position', label: 'Position' },
-        { value: 'obligations', label: 'Bills owed' }, { value: 'drawings', label: 'Drawings' },
+        { value: 'money', label: 'Summary' }, { value: 'cash', label: 'Money in and out' }, { value: 'position', label: 'What it\'s worth' },
+        { value: 'obligations', label: 'Bills owed' }, { value: 'drawings', label: 'Owner took out' },
         { value: 'taxes', label: 'Taxes' }, { value: 'risks', label: 'Risks' },
       ]
       : [{ value: 'taxes', label: 'Taxes' }];
@@ -128,6 +131,7 @@ export default function ReportsScreen({
   }
 
   const t = accessToken!;
+  const openStartBooks = () => { setTabState('money'); setView('start-books'); };
   const tabContent = (
     <>
       {view === 'summary' && (
@@ -146,10 +150,13 @@ export default function ReportsScreen({
       {view === 'prices' && <PriceIntelligenceTab reportAccessToken={t} />}
       {view === 'stock' && <InventoryTab reportAccessToken={t} />}
       {view === 'margin' && <MarginTab reportAccessToken={t} />}
-      {view === 'pnl' && <OwnerManagementTab view="profit" reportAccessToken={t} />}
-      {view === 'money' && <OwnerManagementTab view="summary" reportAccessToken={t} />}
-      {view === 'cash' && <OwnerManagementTab view="cash" reportAccessToken={t} />}
-      {view === 'position' && <OwnerManagementTab view="position" reportAccessToken={t} />}
+      {view === 'pnl' && <OwnerManagementTab view="profit" reportAccessToken={t} onStartBooks={openStartBooks} />}
+      {view === 'money' && <OwnerManagementTab view="summary" reportAccessToken={t} onStartBooks={openStartBooks} onOpenBills={() => setView('obligations')} />}
+      {view === 'start-books' && (
+        <StartTheBooksView reportAccessToken={t} onExit={() => setView('money')} onOpenStocktake={onOpenStocktake} />
+      )}
+      {view === 'cash' && <OwnerManagementTab view="cash" reportAccessToken={t} onStartBooks={openStartBooks} />}
+      {view === 'position' && <OwnerManagementTab view="position" reportAccessToken={t} onStartBooks={openStartBooks} />}
       {view === 'obligations' && <OwnerManagementTab view="obligations" reportAccessToken={t} />}
       {view === 'drawings' && <DrawingsTab reportAccessToken={t} />}
       {view === 'taxes' && <TaxesTab reportAccessToken={t} />}

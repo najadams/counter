@@ -129,6 +129,13 @@ export function verifyPin(
     return { ok: false, reason: 'LOCKED_OUT', lockedUntil: attemptsRow.locked_until };
   }
 
+  // Nothing typed is not a guess: a button pressed before the PIN must not
+  // count towards a lockout.
+  if (!pin?.trim()) {
+    const used = attemptsRow?.locked_until ? 0 : attemptsRow?.attempt_count ?? 0;
+    return { ok: false, reason: 'INVALID_PIN', attemptsRemaining: PIN_MAX_ATTEMPTS - used };
+  }
+
   // Lock has expired: clear it before checking the PIN.
   if (attemptsRow?.locked_until && attemptsRow.locked_until <= nowIso) {
     db.prepare(

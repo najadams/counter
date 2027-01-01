@@ -210,6 +210,38 @@ describe('LoginScreen', () => {
     expect(await screen.findByText(/Wrong PIN/)).toBeInTheDocument();
     expect(pinInput).toHaveValue('');
   });
+
+  async function lockAs(name: RegExp, lockedUntil: string) {
+    counterMock.login.mockResolvedValue({ success: true, data: { ok: false, reason: 'LOCKED_OUT', lockedUntil } });
+    render(<LoginScreen />);
+    fireEvent.click(await screen.findByRole('button', { name }));
+    fireEvent.change(screen.getByLabelText('PIN'), { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByText(/Too many wrong PINs/);
+  }
+
+  it('lets the worker try again by itself once the lock has run out', async () => {
+    await lockAs(/Kofi Boateng/, new Date(Date.now() + 300).toISOString());
+    expect(screen.getByLabelText('PIN')).toBeDisabled();
+    await waitFor(() => expect(screen.getByLabelText('PIN')).toBeEnabled(), { timeout: 3000 });
+    expect(screen.queryByText(/Too many wrong PINs/)).not.toBeInTheDocument();
+  });
+
+  it('locks only the worker who got it wrong, and does not send an owner to a supervisor', async () => {
+    counterMock.listLoginCandidates.mockResolvedValue({
+      success: true,
+      data: { workers: [{ id: 'w1', fullName: 'Ama Mensah', role: 'OWNER' }, { id: 'w2', fullName: 'Kofi Boateng', role: 'COUNTER' }] },
+    });
+    await lockAs(/Kofi Boateng/, new Date(Date.now() + 15 * 60_000).toISOString());
+    expect(screen.getByText(/Or ask the owner or a supervisor/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ama Mensah/ }));
+    await waitFor(() => expect(screen.getByLabelText('PIN')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('PIN'), { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText(/Too many wrong PINs. Try again at/)).toBeInTheDocument();
+    expect(screen.queryByText(/ask the owner or a supervisor/)).not.toBeInTheDocument();
+  });
 });
 
 describe('SaleScreen checkout', () => {

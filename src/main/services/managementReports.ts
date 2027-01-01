@@ -16,6 +16,7 @@ import {
   saleLineNetCostSql,
   type DataQualityResult,
   type FinancialAccountRow,
+  openingDebtsFromRecords,
 } from './ledger.js';
 import { logAudit } from '../db/audit.js';
 import { getPaymentSettings } from './paymentSettings.js';
@@ -496,40 +497,19 @@ export interface CutoverSuggestion {
 }
 
 /**
- * Opening figures for "Start the books" that Counter can read from its own
- * records, as they stood when the start date began. Stock must equal the
- * stock records, so it is locked. The rest are filled in for the owner to
- * check: left at zero, customer and supplier debts would go below zero the
- * first time an old one was paid.
+ * Opening figures for "Start the books" that Counter reads from its own
+ * records. Stock is as it stood when the start date began (a day with stock
+ * records is refused); debts are as they stand now, to go with money counted
+ * now. Figures with a record behind them are locked: different ones would
+ * leave the books disagreeing with the customer's or supplier's own page.
  */
 export function suggestedOpeningBalances(db: DB, preview: CutoverPreview): CutoverSuggestion[] {
-  const { locationId, cutoverDate, priorDate } = preview;
-  const boundary = `${cutoverDate}T00:00:00.000Z`;
+  const { locationId, priorDate } = preview;
   const accountId = (code: string) => (db.prepare(
     'SELECT id FROM ledger_accounts WHERE location_id = ? AND code = ? AND active = 1',
   ).get(locationId, code) as { id: string } | undefined)?.id;
-  const receivables = (db.prepare(
-    `SELECT COALESCE(SUM(outstanding), 0) AS total FROM (
-       SELECT MAX(0, ${creditPrincipalExpr('s')} -
-         COALESCE((SELECT SUM(amount_pesewas) FROM customer_payment_allocations
-                   WHERE sale_id = s.id AND created_at < ?), 0)) AS outstanding
-         FROM sales s WHERE s.location_id = ? AND s.is_credit = 1
-           AND s.voided = 0 AND s.created_at < ?
-     )`,
-  ).get(boundary, locationId, boundary) as { total: number }).total;
-  const supplierPayables = (db.prepare(
-    `SELECT COALESCE(SUM(MAX(0, si.total_pesewas - COALESCE((
-       SELECT SUM(a.amount_pesewas) FROM supplier_invoice_payment_allocations a
-        WHERE a.supplier_invoice_id = si.id AND a.created_at < ?
-     ), 0))), 0) AS total
-       FROM supplier_invoices si
-      WHERE si.status != 'VOID' AND si.invoice_date < ?`,
-  ).get(boundary, cutoverDate) as { total: number }).total;
-  const customerCredits = Math.abs((db.prepare(
-    `SELECT COALESCE(SUM(current_balance_pesewas), 0) AS total
-       FROM customers WHERE deleted_at IS NULL AND current_balance_pesewas < 0`,
-  ).get() as { total: number }).total);
-  const taxOwed = VAT_ENABLED ? Math.max(0, getTaxBalanceAsOf(db, locationId, boundary)) : 0;
+  const debts = openingDebtsFromRecords(db, locationId);
+  const taxOwed = VAT_ENABLED ? Math.max(0, getTaxBalanceAsOf(db, locationId, new Date().toISOString())) : 0;
 
   const out: CutoverSuggestion[] = [];
   const add = (code: string, label: string, amountPesewas: number, locked: boolean, note: string, always: boolean) => {
@@ -540,14 +520,18 @@ export function suggestedOpeningBalances(db: DB, preview: CutoverPreview): Cutov
   };
   add(LEDGER_CODES.INVENTORY, 'Stock at cost', preview.derivedInventoryPesewas, true,
     `From the stock records up to ${priorDate}. It has to match them, so it can't be changed here.`, true);
-  add(LEDGER_CODES.AR, 'Customers owe the shop', receivables, false,
-    `Unpaid credit sales before ${cutoverDate}.`, true);
-  add(LEDGER_CODES.AP_TRADE, 'The shop owes suppliers', supplierPayables, false,
-    `Unpaid supplier invoices before ${cutoverDate}.`, true);
-  add(LEDGER_CODES.CUSTOMER_CREDITS, 'Customer credit the shop holds', customerCredits, false,
-    'Customers who paid ahead, as recorded now.', false);
+  add(LEDGER_CODES.AR, 'Customers owe the shop', debts.customersOwe, true,
+    "Every unpaid credit sale, less what has been paid. If it's wrong, put the customer's account right first.", true);
+  add(LEDGER_CODES.AP_TRADE, 'The shop owes suppliers', debts.suppliersOwed, true,
+    "Every unpaid supplier invoice. If it's wrong, put the supplier's account right first.", true);
+  add(LEDGER_CODES.CUSTOMER_CREDITS, 'Customer credit the shop holds', debts.customerCredits, true,
+    'Customers who paid ahead.', false);
+  add(LEDGER_CODES.AP_BILLS, 'Unpaid bills', debts.unpaidBills, true,
+    'Rent, power and other bills recorded but not paid.', false);
+  add(LEDGER_CODES.LOANS_PAYABLE, 'Loans still to repay', debts.loans, false,
+    'From the loans recorded in Counter, without interest.', false);
   add(LEDGER_CODES.TAX_PAYABLE, 'Tax collected, not yet paid', taxOwed, false,
-    `VAT, NHIL and GETFund before ${cutoverDate}, less what was paid.`, false);
+    'VAT, NHIL and GETFund, less what was paid.', false);
   return out;
 }
 

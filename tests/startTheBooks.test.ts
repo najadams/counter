@@ -8,10 +8,15 @@ import { createFirstOwner } from '../src/main/services/setup';
 import { receiveStock } from '../src/main/services/stockReceipts';
 import { openShift } from '../src/main/services/shifts';
 import { completeSaleCore } from '../src/main/services/sales';
+import { recordSupplierPayment } from '../src/main/services/supplierPaymentsAdmin';
+import { createCustomer } from '../src/main/services/customersAdmin';
+import { recordCustomerPayment } from '../src/main/services/customerCredit';
 import {
+  createBusinessExpense,
   getFinancialDataQuality,
   isLedgerActive,
   listFinancialAccounts,
+  openingDebtsFromRecords,
   previewFinancialCutover,
   startBooksForNewShop,
   tradingHistory,
@@ -225,8 +230,8 @@ describe('starting the books for a shop that already trades', () => {
     const suggestions = suggestedOpeningBalances(db, trading);
     expect(suggestions.find((row) => row.code === 'INVENTORY'))
       .toMatchObject({ amountPesewas: 30 * cost, locked: true });
-    expect(suggestions.find((row) => row.code === 'AR')).toMatchObject({ amountPesewas: 0, locked: false });
-    expect(suggestions.find((row) => row.code === 'AP_TRADE')).toMatchObject({ amountPesewas: 0, locked: false });
+    expect(suggestions.find((row) => row.code === 'AR')).toMatchObject({ amountPesewas: 0, locked: true });
+    expect(suggestions.find((row) => row.code === 'AP_TRADE')).toMatchObject({ amountPesewas: 0, locked: true });
   });
 
   it('refuses to start on a day that already had sales or deliveries', () => {
@@ -243,5 +248,88 @@ describe('starting the books for a shop that already trades', () => {
     const tomorrow = new Date(`${today}T00:00:00.000Z`);
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     expect(issue?.message).toContain(`Start the books on ${tomorrow.toISOString().slice(0, 10)}`);
+  });
+
+  const codes = (balances: Array<{ ledgerAccountId: string; amountPesewas: number }>, date = today) =>
+    previewFinancialCutover(db, { locationId: LOCATION, cutoverDate: date, balances }).issues.map((issue) => issue.code);
+  const suggested = () => suggestedOpeningBalances(db,
+    previewFinancialCutover(db, { locationId: LOCATION, cutoverDate: today, balances: [] }));
+
+  it('counts a supplier payment made the same morning, and refuses any other debt', () => {
+    const supplierId = (db.prepare('SELECT id FROM suppliers LIMIT 1').get() as { id: string }).id;
+    db.prepare(
+      `INSERT INTO supplier_invoices (id, supplier_id, invoice_number, invoice_date, total_pesewas,
+         created_by, updated_by, device_id) VALUES ('si-1', ?, 'INV-1', ?, 60000, ?, ?, ?)`,
+    ).run(supplierId, yesterday, owner, owner, DEVICE);
+    const owed = () => suggested().find((row) => row.code === 'AP_TRADE')!;
+    expect(owed()).toMatchObject({ amountPesewas: 60_000, locked: true });
+
+    recordSupplierPayment(db, {
+      supplierId, amountPesewas: 10_000, paymentMethod: 'CASH',
+      allocations: [{ supplierInvoiceId: 'si-1', amountPesewas: 10_000 }], actorWorkerId: owner, deviceId: DEVICE,
+    });
+    expect(owed().amountPesewas).toBe(50_000);
+
+    const line = (amountPesewas: number) => [{ ledgerAccountId: owed().ledgerAccountId, amountPesewas }];
+    expect(codes(line(50_000))).not.toContain('OPENING_DEBT_MISMATCH');
+    expect(codes(line(60_000))).toContain('OPENING_DEBT_MISMATCH');
+    expect(codes([])).toContain('OPENING_DEBT_MISMATCH');
+  });
+
+  it('counts a customer payment made the same morning', () => {
+    const { id: productId } = product();
+    receiveStock(db, {
+      supplierId: null, isOpeningStock: true, locationId: LOCATION, workerId: owner,
+      supervisorApprovalId: owner, lines: [{ productId, quantity: 24, unitCostPesewas: 600 }],
+      allowLargeCostSwing: true, deviceId: DEVICE,
+    });
+    const { customerId } = createCustomer(db, {
+      displayName: 'Ama', phone: '0244555666', customerType: 'WALK_IN_REGULAR', creditLimitPesewas: 100_000,
+      actorWorkerId: owner, deviceId: DEVICE,
+    } as Parameters<typeof createCustomer>[1]);
+    const { shiftId } = openShift(db, {
+      workerId: owner, locationId: LOCATION, shiftType: 'COUNTER', openingCashPesewas: 0,
+      financialAccountId: moneyAccount('TILL').id, deviceId: DEVICE,
+    });
+    completeSaleCore(db, {
+      shiftId, workerId: owner, workerName: 'Ama Owner', locationId: LOCATION, channel: 'WALK_IN',
+      lines: [{ productId, quantity: 2, unitPricePesewas: 900 }], paymentMethod: 'CREDIT', customerId,
+      deviceId: DEVICE, shopName: 'Shop',
+    });
+    expect(openingDebtsFromRecords(db, LOCATION).customersOwe).toBe(1_800);
+    recordCustomerPayment(db, {
+      customerId, amountPesewas: 500, paymentMethod: 'CASH', shiftId, workerId: owner, deviceId: DEVICE,
+    });
+    expect(openingDebtsFromRecords(db, LOCATION).customersOwe).toBe(1_300);
+  });
+
+  it('carries in a bill recorded but not paid', () => {
+    createBusinessExpense(db, {
+      locationId: LOCATION, category: 'RENT', payee: 'Landlord', incurredDate: yesterday,
+      dueDate: today, amountPesewas: 30_000, actorWorkerId: owner, deviceId: DEVICE,
+    });
+    expect(suggested().find((row) => row.code === 'AP_BILLS')).toMatchObject({ amountPesewas: 30_000, locked: true });
+    expect(codes([])).toContain('OPENING_DEBT_MISMATCH');
+  });
+
+  it('refuses a start date that has not come yet', () => {
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+    expect(codes([], tomorrow)).toContain('START_DATE_IN_FUTURE');
+    expect(codes([])).not.toContain('START_DATE_IN_FUTURE');
+  });
+
+  it('says when switched-off products still hold stock', () => {
+    const { id: productId, cost } = product();
+    db.prepare(
+      `INSERT INTO stock_movements (
+         id, product_id, location_id, quantity, reason_code, worker_id,
+         unit_cost_pesewas, total_value_pesewas, created_at, created_by, updated_by, device_id
+       ) VALUES ('sm-off', ?, ?, 5, 'OPENING_STOCK', ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(productId, LOCATION, owner, cost, 5 * cost, `${yesterday}T09:00:00.000Z`, owner, owner, DEVICE);
+    expect(codes([])).not.toContain('SWITCHED_OFF_STOCK');
+    db.prepare('UPDATE products SET active = 0 WHERE id = ?').run(productId);
+    const issue = previewFinancialCutover(db, { locationId: LOCATION, cutoverDate: today, balances: [] })
+      .issues.find((row) => row.code === 'SWITCHED_OFF_STOCK');
+    expect(issue).toMatchObject({ severity: 'WARNING', amountPesewas: 5 * cost });
   });
 });
