@@ -86,7 +86,6 @@ export function ShopTab() {
           })}
         </div>
         <p className="text-xs text-text-tertiary mt-3">
-          Changes the words staff see, such as “Sell {BUSINESS_PROFILE_DEFS[profile].vocabulary.items}”.
           Products, stock, prices and your category list stay as they are.
         </p>
       </section>

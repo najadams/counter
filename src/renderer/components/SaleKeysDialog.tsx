@@ -14,7 +14,7 @@ export interface SaleKey {
 }
 
 /** What each key does on the sale screen, in the order a sale runs. */
-export function saleKeys(quickPickCount: number, item = 'drink'): SaleKey[] {
+export function saleKeys(quickPickCount: number, item = 'item'): SaleKey[] {
   return [
     { keys: ['↑', '↓'], action: 'Move through the list' },
     { keys: ['Enter'], action: FRIENDLY_UI_ENABLED ? `Add the highlighted ${item}` : 'Add the highlighted product' },
