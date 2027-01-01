@@ -1233,6 +1233,10 @@ screens** (equity, COGS, receivables, reconcile): account names come from
 the accounting names, for an accountant. The other Money pages use the same words and
 open the entries behind a figure (*See entries*).
 
+A sale with a void waiting for approval still counts everywhere; approving it takes the
+sale out of every figure. Under Risks, taking mostly cash is never a warning; taking
+mostly one MoMo network or bank is.
+
 "Spend" and "stayed in the shop" come from the kept-and-free figures, as of the last
 day of the chosen dates and from the day the books started (§18); before that the card
 only points there.

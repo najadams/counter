@@ -1151,6 +1151,9 @@ function concentrationStats(
     return sum + pct * pct;
   }, 0));
   const topOne = top(1);
+  // Taking mostly cash is how many shops trade, and cash has no network or
+  // provider that can go down. Mostly one MoMo network or bank is a real risk.
+  const mostlyCash = dimension === 'PAYMENT_RAIL' && exposures[0]?.id === 'CASH';
   return {
     dimension,
     metric,
@@ -1162,7 +1165,7 @@ function concentrationStats(
     changeBps: topOne - previousTopOneBps,
     hhi,
     hhiLabel: hhi < 1500 ? 'DIVERSIFIED' : hhi <= 2500 ? 'MODERATE' : 'CONCENTRATED',
-    risk: topOne >= dangerBps ? 'DANGER' : topOne >= warningBps ? 'WARNING' : 'OK',
+    risk: mostlyCash ? 'OK' : topOne >= dangerBps ? 'DANGER' : topOne >= warningBps ? 'WARNING' : 'OK',
     warningBps,
     dangerBps,
     exposures: exposures.slice(0, 20),

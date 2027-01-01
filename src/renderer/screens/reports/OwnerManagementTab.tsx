@@ -1214,6 +1214,7 @@ function ConcentrationView({ data, compact, pin, onRefresh, onPinConsumed }: {
             {item.exposures[0] && (
               <div className="text-xs text-text-secondary mt-2">
                 {item.dimension === 'PAYMENT_RAIL' ? paymentLabel(item.exposures[0].id) : item.dimension === 'CATEGORY' ? codeLabel(item.exposures[0].name) : item.exposures[0].name}: this share of {RELIES_ON[item.dimension]?.of}
+                {item.dimension === 'PAYMENT_RAIL' && item.exposures[0].id === 'CASH' && '. Taking mostly cash is normal.'}
               </div>
             )}
             {!compact && (
