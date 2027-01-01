@@ -52,6 +52,13 @@ describe('listLoginCandidates', () => {
 });
 
 describe('verifyPin', () => {
+  it('never counts an empty PIN towards a lockout', () => {
+    for (let i = 0; i < 8; i++) {
+      expect(verifyPin(db, 'dev-counter-1', '', DEVICE)).toMatchObject({ ok: false, reason: 'INVALID_PIN' });
+    }
+    expect(verifyPin(db, 'dev-counter-1', '1234', DEVICE).ok).toBe(true);
+  });
+
   const DEVICE = 'test-device';
 
   it('accepts the correct PIN', () => {

@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   setupCreateOwner: vi.fn(),
   setupBooksOptions: vi.fn(),
   setupStartBooks: vi.fn(),
+  managementAccounts: vi.fn(),
   managementCutoverPreview: vi.fn(),
   managementCutoverActivate: vi.fn(),
   periodSeal: vi.fn(),
@@ -21,7 +22,8 @@ const api = vi.hoisted(() => ({
 vi.mock('../src/renderer/lib/ipc', () => ({ counter: api }));
 
 import SetupScreen from '../src/renderer/screens/SetupScreen';
-import { StartTheBooksPanel } from '../src/renderer/screens/reports/StartTheBooksPanel';
+import { StartTheBooksView } from '../src/renderer/screens/reports/StartTheBooksView';
+import { useBooksDraft } from '../src/renderer/store/booksDraft';
 import { usePaymentSettings } from '../src/renderer/store/paymentSettings';
 import { useSession } from '../src/renderer/store/session';
 
@@ -37,6 +39,7 @@ beforeEach(() => {
   api.paymentSettingsGet.mockResolvedValue({ success: true, data: { bankInUse: true } });
   usePaymentSettings.setState({ bankInUse: true, loaded: false });
   useSession.setState({ workerId: null, workerName: null, workerRole: null });
+  useBooksDraft.getState().clear();
 });
 afterEach(() => cleanup());
 
@@ -128,45 +131,55 @@ describe('Start the books for a shop that already trades', () => {
     };
   }
 
-  it('lists what stands in the way, seals the day before, and starts with the records filled in', async () => {
+  const open = (onExit = vi.fn()) => ({
+    onExit, ...render(<StartTheBooksView reportAccessToken="tok" onExit={onExit} />),
+  });
+  const next = (name: string) => screen.findByRole('button', { name });
+  const pressNext = async (name: string) => {
+    const button = await next(name);
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+  };
+
+  beforeEach(() => {
+    api.managementAccounts.mockResolvedValue({ success: true, data });
+    api.managementCutoverPreview.mockResolvedValue({ success: true, data: preview([]) });
+  });
+
+  it('puts right what stands in the way, counts the money, shows the sum and starts', async () => {
     api.managementCutoverPreview.mockResolvedValue({ success: true, data: preview([
       { code: 'PRIOR_DAY_NOT_SEALED', severity: 'BLOCKING', message: 'Seal 2026-10-01, the day before the books start.' },
-      { code: 'OPEN_SHIFTS', severity: 'BLOCKING', message: 'Close the 1 open shift(s) first.' },
     ]) });
-    api.periodSeal.mockResolvedValue({ success: true, data: { closeId: 'pc-1' } });
+    api.periodSeal.mockImplementation(async () => {
+      api.managementCutoverPreview.mockResolvedValue({ success: true, data: preview([]) });
+      return { success: true, data: { closeId: 'pc-1' } };
+    });
     api.managementCutoverActivate.mockResolvedValue({
       success: true, data: { cutoverId: 'fc-1', openingJournalEntryId: 'je-1', openingEquityPesewas: 82_000 },
     });
-    const onStarted = vi.fn().mockResolvedValue(undefined);
-    const onPinConsumed = vi.fn();
-    const { rerender } = render(
-      <StartTheBooksPanel data={data} pin="" reportAccessToken="tok"
-        onPinConsumed={onPinConsumed} onStarted={onStarted} />,
-    );
+    const { onExit } = open();
 
-    expect(await screen.findByText('Seal 2026-10-01, the day before the books start.')).toBeInTheDocument();
-    expect(screen.getByText('Stock at cost')).toBeInTheDocument();
-    expect(screen.getByText('GHS 500.00')).toBeInTheDocument();
-    expect(screen.queryByText('Opening balance equity')).not.toBeInTheDocument();
-    const start = screen.getByRole('button', { name: /Start the books on/ });
-    expect(start).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Seal 2026-10-01' }));
-    await waitFor(() => expect(api.periodSeal).toHaveBeenCalledWith('2026-10-01'));
-
-    api.managementCutoverPreview.mockResolvedValue({ success: true, data: preview([]) });
-    const till = screen.getByText('Counter till').parentElement!.querySelector('input')!;
-    fireEvent.change(till, { target: { value: '200' } });
+    expect(await screen.findByText('Seal 1 Oct 2026, the day before the books start.')).toBeInTheDocument();
+    expect(await next('Next: count the money')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Seal 1 Oct 2026' }));
     expect(await screen.findByText('Nothing stands in the way.')).toBeInTheDocument();
-    expect(screen.getByText(/Type your PIN/)).toBeInTheDocument();
+    expect(api.periodSeal).toHaveBeenCalledWith('2026-10-01');
 
-    rerender(
-      <StartTheBooksPanel data={data} pin="4321" reportAccessToken="tok"
-        onPinConsumed={onPinConsumed} onStarted={onStarted} />,
-    );
-    await waitFor(() => expect(screen.getByRole('button', { name: /Start the books on/ })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: /Start the books on/ }));
-    await waitFor(() => expect(api.managementCutoverActivate).toHaveBeenCalled());
+    await pressNext('Next: count the money');
+    fireEvent.change(screen.getByLabelText('Counter till'), { target: { value: '200' } });
+    await pressNext('Next: check the figures');
+
+    // 200 money + 500 stock + 120 owed by customers.
+    expect(screen.getByText('Your stake in the shop').parentElement).toHaveTextContent('GHS 820.00');
+    // Counter's own figures can't be typed over.
+    expect(screen.queryByLabelText('Customers owe the shop')).not.toBeInTheDocument();
+    const start = screen.getByRole('button', { name: 'Start the books' });
+    expect(start).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Your PIN'), { target: { value: '4321' } });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+
+    expect(await screen.findByText(/Your books have started/)).toBeInTheDocument();
     expect(api.managementCutoverActivate.mock.calls[0]![0]).toMatchObject({
       pin: '4321',
       balances: [
@@ -175,7 +188,52 @@ describe('Start the books for a shop that already trades', () => {
         { ledgerAccountId: 'la-ar', amountPesewas: 12_000 },
       ],
     });
-    await waitFor(() => expect(onStarted).toHaveBeenCalled());
-    expect(onPinConsumed).toHaveBeenCalled();
+    expect(screen.getByText('Open the first shift with GHS 200.00 in the till.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: "See the shop's money" }));
+    expect(onExit).toHaveBeenCalled();
+  });
+
+  it('stops at a mistyped amount instead of reading it as nothing', async () => {
+    open();
+    await pressNext('Next: count the money');
+    fireEvent.change(screen.getByLabelText('Primary bank'), { target: { value: '0q' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Type an amount like 250 or 250.50.');
+    expect(screen.getByRole('button', { name: 'Next: check the figures' })).toBeDisabled();
+  });
+
+  it('takes away what the shop owes', async () => {
+    open();
+    await pressNext('Next: count the money');
+    await pressNext('Next: check the figures');
+    fireEvent.change(screen.getByLabelText('Loans payable'), { target: { value: '700' } });
+    expect(screen.getByText('The shop owes more than it has, by').parentElement).toHaveTextContent('GHS 80.00');
+  });
+
+  it('shows a refused start beside the button and keeps the figures, even after Reports lock', async () => {
+    api.managementCutoverActivate.mockResolvedValue({ success: false, error: 'That PIN is wrong. Nothing was changed.' });
+    const { unmount } = open();
+    await pressNext('Next: count the money');
+    fireEvent.change(screen.getByLabelText('Counter till'), { target: { value: '200' } });
+    await pressNext('Next: check the figures');
+    fireEvent.change(screen.getByLabelText('Your PIN'), { target: { value: '9999' } });
+    const start = screen.getByRole('button', { name: 'Start the books' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    expect(await screen.findByText('That PIN is wrong. Nothing was changed.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your PIN')).toHaveValue('');
+
+    unmount();
+    open();
+    expect((await screen.findByText('Your stake in the shop')).parentElement).toHaveTextContent('GHS 820.00');
+    expect(screen.getByLabelText('Your PIN')).toHaveValue('');
+  });
+
+  it('says so when the books are already running', async () => {
+    api.managementAccounts.mockResolvedValue({
+      success: true, data: { ...data, dataQuality: { status: 'COMPLETE', cutoverDate: '2026-10-02', issues: [] } },
+    });
+    open();
+    expect(await screen.findByText(/running since 2 Oct 2026/)).toBeInTheDocument();
+    expect(api.managementCutoverPreview).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@
 import { IPC_CHANNELS, type IpcResponse } from '../../shared/types/ipc';
 import { createCounterApi, type CounterApi } from '../../shared/counterApi';
 import { httpInvoke } from './httpInvoke';
+import { formatTimeOver } from './dates';
 
 declare global {
   interface Window { counter: CounterApi }
@@ -73,10 +74,10 @@ const ERROR_PATTERNS: ErrorPattern[] = [
     replace: () => 'That supervisor PIN is wrong. Try again, or get a different supervisor.' },
   { match: /^Financial statement PIN check failed/i,
     replace: () => 'That PIN is wrong. Re-enter your own PIN to unlock this statement.' },
-  { match: /Financial statement locked out until\s+(.+)/i,
-    replace: (m) => `Account locked until ${m[1]}. Wait or have an OWNER reset the PIN.` },
+  { match: /financial management PIN check failed/i,
+    replace: () => 'That PIN is wrong. Nothing was changed.' },
   { match: /Locked out until\s+(.+)/i,
-    replace: (m) => `Account locked until ${m[1]}. Wait or have an OWNER reset the PIN.` },
+    replace: (m) => `Too many wrong PINs. Try again at ${formatTimeOver(m[1]!.replace(/\.$/, ''))}, or ask another owner to reset your PIN. Nothing was changed.` },
   { match: /^EBUSY|database is locked/i,
     replace: () => 'The database is busy. Wait a second and try again.' },
   { match: /^ENOSPC|disk.*full/i,

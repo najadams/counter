@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { counter } from '../lib/ipc';
 import { clearReportAccessState } from './reportAccess';
-import { formatTime } from '../lib/dates';
+import { formatTimeOver } from '../lib/dates';
 
 export interface SessionState {
   // Auth
@@ -27,6 +27,8 @@ export interface SessionState {
   // Actions
   hydrateFromMain: () => Promise<void>;
   login: (workerId: string, pin: string) => Promise<boolean>;
+  /** The lock has run out, or another name was picked. Main still decides. */
+  clearLoginError: () => void;
   logout: () => Promise<void>;
   setOpenShift: (
     shiftId: string,
@@ -106,7 +108,7 @@ export const useSession = create<SessionState>((set) => ({
         break;
       case 'LOCKED_OUT':
         set({
-          loginError: `Locked out until ${formatTime(r.lockedUntil)}. Ask a supervisor to reset.`,
+          loginError: `Too many wrong PINs. Try again at ${formatTimeOver(r.lockedUntil)}.`,
           loginLockedUntil: r.lockedUntil,
         });
         break;
@@ -119,6 +121,8 @@ export const useSession = create<SessionState>((set) => ({
     }
     return false;
   },
+
+  clearLoginError: () => set({ loginError: null, loginAttemptsRemaining: null, loginLockedUntil: null }),
 
   logout: async () => {
     await counter.logout();

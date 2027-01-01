@@ -359,7 +359,7 @@ migrations. Anything recorded after the upgrade is not in the snapshot.
 | "Migration failed: 00xx_*.sql"                     | Same log. The failed migration rolled back, so data is as it was before the upgrade |
 | Data missing or wrong right after an upgrade       | Roll back to the pre-migration snapshot (§4) |
 | Receipt printer silent                             | Windows print queue + `pending_receipt_reprints` |
-| Cashier locked out (5 PIN attempts)                | Wait 15 min, or OWNER → Settings → Workers → Reset PIN |
+| Cashier locked out (5 PIN attempts; an empty PIN doesn't count) | Wait 15 min, or OWNER → Settings → Workers → Reset PIN |
 | Stock count off                                    | Run a stocktake; daily summary uses the corrected count |
 | Customer balance disagrees with sales              | Audit log viewer (Session 12); auto-reconcile on next boot |
 | OWNER PIN forgotten                                | Login screen → "Forgot OWNER PIN?" + recovery code (see §7) |
@@ -1223,9 +1223,19 @@ Verify with `npx vitest --run tests/auto-update.test.ts tests/about-update-ui.te
 
 ## 17. Kept and free — what the owner can actually spend
 
-Reports → Money → Summary opens with a **Kept and free** card (also on the Position
-tab, in the printed pack and the CSV). It answers two questions as of the "As of"
-date, from the day the books started (§18); before that it only points there.
+Reports → Money → Summary answers the owner's questions in everyday words
+(`MoneySummary.tsx`): *How much can I spend?*, *Did the shop make a profit?*, *What
+is the shop worth to me?*, *Who do I have to pay?* and *How much profit has stayed in
+the shop?* Each card is one sentence and a sum that adds up down the page, with a
+short explanation under a figure that needs one. **Keep accounting words off these
+screens** (equity, COGS, receivables, reconcile): account names come from
+`src/renderer/lib/moneyWords.ts`, and a test fails if they creep back. The CSV keeps
+the accounting names, for an accountant. The other Money pages use the same words and
+open the entries behind a figure (*See entries*).
+
+"Spend" and "stayed in the shop" come from the kept-and-free figures, as of the last
+day of the chosen dates and from the day the books started (§18); before that the card
+only points there.
 
 - **Profit kept** = profit since the cutover − what the owner took out. It includes
   money tied up in stock and in credit customers owe.
@@ -1263,19 +1273,38 @@ expenses or customer/supplier balances (`tradingHistory`, `startBooksForNewShop`
 in `src/main/services/ledger.ts`). "Not now" skips it; the guided panel below
 still works later, and needs no sealed day or stocktake until the shop trades.
 
-**A shop that already trades** uses Reports → Money → Summary → *Start the books*
-(`StartTheBooksPanel.tsx`). It lists what stands in the way, with the fix:
-every shift closed (the owner's own too — Reports is reachable without a shift
-from the open-shift screen, Management access → Reports), the day before sealed
-(a button), a stocktake within 30 days. The owner counts the money in each
-place; Counter fills in stock at cost (locked — it must equal the stock
-records), what customers owe and what the shop owes suppliers
-(`suggestedOpeningBalances` in `managementReports.ts`); loans, deposits and
-equipment sit under *Other balances*. Start needs the owner's PIN.
+**A shop that already trades** uses Reports → Money → *Start the books*, a page
+of its own (`StartTheBooksView.tsx`) in three steps:
 
-Start on a morning before the first shift. A day that already had sales or
-deliveries is refused (`TRADED_BEFORE_START`) because those would never reach
-the books — start the next day instead.
+1. **Get ready** lists what stands in the way, with the fix: every shift closed
+   (the owner's own too — Reports is reachable without a shift from the
+   open-shift screen, Management access → Reports), the day before sealed (a
+   button), a stocktake within 30 days. It warns when switched-off products
+   still hold stock, which is left out.
+2. **Count the money** in each place. A mistyped amount ("0q") is an error, not
+   zero.
+3. **Check and start** shows the sum that makes the owner's stake, and takes the
+   owner's PIN beside the button. Loans, deposits and equipment can be added.
+
+What has been typed survives the five-minute Reports lock (`store/booksDraft.ts`,
+in memory, never the PIN).
+
+Counter fills in, **locked**, everything it has records for: stock at cost, what
+customers owe, what the shop owes suppliers, unpaid bills and customer credit
+(`suggestedOpeningBalances`, `openingDebtsFromRecords`). Main refuses any other
+figure (`OPENING_INVENTORY_MISMATCH`, `OPENING_DEBT_MISMATCH`): fix the
+customer's or supplier's account instead. Recorded loans are filled in but can
+be changed. Debts are read as they stand **now**, because the money is counted
+now; a payment made that morning is then in both. For the same reason a start
+date in the future is refused (`START_DATE_IN_FUTURE`).
+
+Start on a morning before the first shift. A day that already had sales,
+deliveries or a stocktake that found a difference is refused
+(`TRADED_BEFORE_START`) because those would never reach the books — start the
+next day instead. So do the stocktake the evening before.
+
+Before the books start, the Money page doesn't show cash, a cash forecast or a
+balance for any money account, since Counter doesn't know them.
 
 Opening Stock entered after the books start posts as stock the owner brought
 in (Dr inventory, Cr opening-balance equity — `postOpeningStockIfActive`), not
@@ -1423,9 +1452,9 @@ Verify with `npx vitest --run tests/debtPromises.test.ts tests/debt-collection-u
 
 **Reports** has five tabs, each answering one question (`ReportsScreen.tsx`):
 Overview (Summary · Charts), Sales (Sales · Customers · Prices), Stock, Profit
-(By product · Profit & loss) and Money (Summary with Kept and free and every
-owner card · Cash · Position · Bills owed · Drawings · Taxes · Risks). Profit &
-loss and Money are owner-only, except Taxes. All reports share one date range
+(By product · Whole shop) and Money (Summary, §17, with *Record money* under it ·
+Money in and out · What it's worth · Bills owed · Owner took out · Taxes · Risks).
+Whole shop and Money are owner-only, except Taxes. All reports share one date range
 (`useReportRange` in `DateRangePicker.tsx`). The old *Legacy position* and *Legacy
 cashflow* tabs are gone; their IPC channels remain.
 

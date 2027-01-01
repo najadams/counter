@@ -20,6 +20,11 @@ export function formatTime(when: When): string {
   return Number.isNaN(d.getTime()) ? '—' : `${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/** When a wait is over, rounded up: a lock that ends at 08:17:35 reads 08:18. */
+export function formatTimeOver(when: When): string {
+  return formatTime(new Date(when).getTime() + 59_999);
+}
+
 /** "30 Dec 2026, 14:05". */
 export function formatDateTime(when: When): string {
   const date = formatDate(when);
