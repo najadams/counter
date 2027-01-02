@@ -514,8 +514,15 @@ already present.
   so a load-shedding reboot doesn't sign everyone out mid-shift. Expired
   tokens are reaped on boot.
 
-Still **not** built yet (don't promise these): a touch-optimised layout —
-the till UI is keyboard-first, so a phone is usable but cramped — and remote
+**Tablets** get their own selling layout (both builds): products and cart side by
+side, Total and the pay button always on screen, number pads for quantity and
+money, one-tap note amounts at checkout, and no pop-up keyboard until search is
+tapped. A Bluetooth scanner types into search without tapping it first. Rules in
+`docs/design-system.md`, "Tablets". Verify with
+`npx vitest --run tests/tablet-selling-ui.test.tsx src/shared/lib/cashSuggestions.test.ts`.
+
+Still **not** built yet (don't promise these): a phone-sized layout beyond the
+one-column sale screen, tablet layouts for the back-office screens, and remote
 receipt printing. Phones can ring up sales; the receipt prints on the host.
 
 ## 10. Multiple shops — sync (LIVE — central store deployed, multi-tenant)

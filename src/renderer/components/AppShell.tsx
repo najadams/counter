@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
 import type { BusinessVocabulary } from '../../shared/lib/businessProfile';
+import { useIsTablet } from '../hooks/useIsTouch';
 import { cn } from '../lib/cn';
 import { mayLeaveScreen, useShell } from '../store/shell';
 import { Kbd } from './ui/kbd';
@@ -94,7 +95,7 @@ function readMoreOpen(): boolean {
   try { return window.localStorage.getItem(MORE_KEY) === '1'; } catch { return false; }
 }
 
-const ShellContext = createContext<{ openMenu: () => void } | null>(null);
+const ShellContext = createContext<{ openMenu: () => void; menuOnly: boolean } | null>(null);
 /** Null outside the frame (sign in, open shift), where the header stands alone. */
 export const useAppShell = () => useContext(ShellContext);
 
@@ -113,7 +114,12 @@ export function AppShell({ view, groups, onNavigate, onCloseShift, closingShift 
   const [moreOpen, setMoreOpen] = useState(readMoreOpen);
   const guard = useShell((s) => s.guard);
   const disabled = locked || guard?.kind === 'locked';
-  const context = useMemo(() => ({ openMenu: () => setMenuOpen(true) }), []);
+  // A rail of icons relies on hovering for its names, which fingers can't do.
+  // On a tablet the sale screen takes that room and the menu button, with
+  // named items, opens the sidebar instead.
+  const rail = view === 'sale';
+  const menuOnly = useIsTablet() && rail;
+  const context = useMemo(() => ({ openMenu: () => setMenuOpen(true), menuOnly }), [menuOnly]);
 
   function leave(go: () => void) {
     if (disabled || !mayLeaveScreen()) return;
@@ -133,13 +139,13 @@ export function AppShell({ view, groups, onNavigate, onCloseShift, closingShift 
       onCloseShift={() => leave(onCloseShift)}
     />
   );
-  const rail = view === 'sale';
 
   return (
     <ShellContext.Provider value={context}>
       <div className="flex min-h-screen bg-bg-deep">
         <aside className={cn(
-          'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-bg-elevated lg:flex print:hidden',
+          'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border bg-bg-elevated print:hidden',
+          !menuOnly && 'lg:flex',
           rail ? 'w-19' : FRIENDLY_UI_ENABLED ? 'w-66' : 'w-59',
         )}>
           {nav(rail)}

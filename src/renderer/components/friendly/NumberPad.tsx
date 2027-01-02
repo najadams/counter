@@ -51,7 +51,7 @@ export function NumberPad({
     <div role="group" aria-label={label} className="flex flex-col gap-2">
       <div className="grid grid-cols-3 gap-2">
         {keys.map((k) => (
-          <Button size="xl" className="min-h-16 rounded-xl border-2 text-3xl tnum"
+          <Button size="xl" className="min-h-16 short:min-h-12 rounded-xl border-2 text-3xl tnum"
             key={k}
             type="button"
             disabled={disabled}
@@ -63,7 +63,7 @@ export function NumberPad({
         ))}
       </div>
       {onEnter && (
-        <Button variant="primary" size="xl" className="min-h-16 rounded-xl text-xl"
+        <Button variant="primary" size="xl" className="min-h-16 short:min-h-12 rounded-xl text-xl"
           type="button"
           disabled={disabled || enterDisabled}
           onMouseDown={(e) => e.preventDefault()}

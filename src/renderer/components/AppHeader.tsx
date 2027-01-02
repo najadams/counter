@@ -43,7 +43,7 @@ export function AppHeader({ subtitle, onBack, backLabel = 'Home', backDisabled =
     return (
       <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-border bg-bg-elevated px-gutter py-2 print:hidden">
         <div className="flex min-w-0 items-center gap-3">
-          <Button variant="ghost" size="icon" className="size-11 min-h-11 shrink-0 lg:hidden" aria-label="Open menu" onClick={shell.openMenu} disabled={backDisabled}>
+          <Button variant="ghost" size="icon" className={`size-11 min-h-11 shrink-0 ${shell.menuOnly ? '' : 'lg:hidden'}`} aria-label="Open menu" onClick={shell.openMenu} disabled={backDisabled}>
             <MenuIcon aria-hidden="true" className="size-6" />
           </Button>
           {onBack && !goesHome && (

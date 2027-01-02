@@ -43,7 +43,7 @@ export function SaleKeysDialog({ quickPickCount, onClose }: { quickPickCount: nu
             {FRIENDLY_UI_ENABLED ? 'Everything here can also be done by tapping.' : 'These work anywhere on the sale screen.'}
           </DialogDescription>
         </DialogHeader>
-        <dl className={FRIENDLY_UI_ENABLED
+        <dl data-keep-keys className={FRIENDLY_UI_ENABLED
           ? 'grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-2.5 text-lg'
           : 'grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm'}>
           {saleKeys(quickPickCount, words.item).map(({ keys, action }) => (

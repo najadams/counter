@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* A small tablet held sideways, or any screen with its keyboard up. */
+@custom-variant short (@media (max-height: 560px));
 
 /* -----------------------------------------------------------------------
  * Tailwind token map
@@ -480,6 +482,15 @@ body.flash-warning::after { background: rgb(var(--c-warning) / 0.45); }
   :root:not([data-ui='friendly']) button, :root:not([data-ui='friendly']) [role='button'] {
     min-height: 2.75rem !important;
   }
+}
+
+/* Key names mean nothing without a keyboard. The keys themselves still work,
+   and the key list (data-keep-keys) and the printed runbook still show them. */
+[data-touch] :is(.kbd, [data-slot='kbd'], .key-hint):not([data-keep-keys] *, .runbook *) { display: none; }
+
+/* Quick repeated taps (+ + +) must count, not zoom the page. */
+@media (pointer: coarse) {
+  button, a, input, label, [role='button'] { touch-action: manipulation; }
 }
 
 /* -----------------------------------------------------------------------

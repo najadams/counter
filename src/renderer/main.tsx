@@ -8,10 +8,13 @@ import '@fontsource-variable/geist-mono';
 // Atkinson Hyperlegible in the Friendly build, empty elsewhere (vite.config.mts).
 import 'virtual:friendly-fonts';
 import './styles/index.css';
+import { markTouchDevice } from './hooks/useIsTouch';
 import { FRIENDLY_UI_ENABLED } from '../shared/lib/buildFlags';
 
 // The Friendly build restyles type, focus rings and illustrations through this hook.
 if (FRIENDLY_UI_ENABLED) document.documentElement.dataset.ui = 'friendly';
+
+markTouchDevice();
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {
