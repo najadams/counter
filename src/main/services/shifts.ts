@@ -9,7 +9,7 @@
 import type { Database as DB } from 'better-sqlite3';
 import { v4 as uuidv4 } from 'uuid';
 import { logAudit } from '../db/audit.js';
-import { isLedgerPostingEnabled, mappedFinancialAccount } from './ledger.js';
+import { isLedgerPostingEnabled, mappedFinancialAccount, postShiftVarianceIfActive } from './ledger.js';
 import { assertNoPendingVoidRequestsForShift } from './voids.js';
 import { cashFromSales, cashMovedNet, cashRefunded } from './drawerCash.js';
 import { maybeOpenTillVarianceCase } from './varianceCases.js';
@@ -415,7 +415,13 @@ export function computeAndCloseShift(
       deviceId,
     });
 
-    if (!uncounted) maybeOpenTillVarianceCase(db, {
+    if (uncounted) return;
+    const adjustmentJournalEntryId = postShiftVarianceIfActive(db, {
+      shiftId, countedPesewas: counted, variancePesewas: variance,
+      occurredAt: now, actorWorkerId: workerId, deviceId,
+    });
+    maybeOpenTillVarianceCase(db, {
+      adjustmentJournalEntryId,
       shiftId,
       locationId: shift.location_id,
       shiftWorkerId: shift.worker_id,

@@ -2776,6 +2776,59 @@ export function postLegacyExpenseIfActive(
   }).journalEntryId;
 }
 
+/**
+ * A till counted short or over at shift close, posted so the books hold what was
+ * counted. Posts the shift's own difference only: an opening count that didn't
+ * match the books is still for the owner to settle by counting the account.
+ *
+ * If the owner already counted this till while the shift was open, the books were
+ * set to that count, so part of the difference may be in them. Then only what
+ * still separates the books from the closing count is posted.
+ */
+export function postShiftVarianceIfActive(
+  db: DB,
+  input: {
+    shiftId: string; countedPesewas: number; variancePesewas: number;
+    occurredAt: string; actorWorkerId: string; deviceId: string;
+  },
+): string | null {
+  const shift = db.prepare(
+    `SELECT location_id AS locationId, financial_account_id AS accountId, opened_at AS openedAt
+       FROM shifts WHERE id = ?`,
+  ).get(input.shiftId) as { locationId: string; accountId: string | null; openedAt: string } | undefined;
+  if (!shift?.accountId || !isLedgerPostingEnabled(db, shift.locationId)) return null;
+  const till = financialAccount(db, shift.accountId);
+  const countedDuringShift = db.prepare(
+    `SELECT 1 FROM account_reconciliations
+      WHERE financial_account_id = ? AND reconciled_at >= ? AND created_at >= ? LIMIT 1`,
+  ).get(till.id, shift.openedAt, shift.openedAt);
+  const difference = countedDuringShift
+    ? input.countedPesewas - financialAccountBalanceAsOf(db, till.id)
+    : input.variancePesewas;
+  if (difference === 0) return null;
+  const amount = Math.abs(difference);
+  return postJournal(db, {
+    locationId: shift.locationId,
+    businessDate: businessDate(input.occurredAt),
+    occurredAt: input.occurredAt,
+    sourceType: 'SHIFT',
+    sourceId: input.shiftId,
+    postingType: 'CASH_VARIANCE',
+    description: `${till.name} ${difference < 0 ? 'short' : 'over'} at shift close`,
+    actorWorkerId: input.actorWorkerId,
+    deviceId: input.deviceId,
+    lines: difference < 0
+      ? [
+          { accountCode: LEDGER_CODES.CASH_OVER_SHORT, debitPesewas: amount },
+          { ledgerAccountId: till.ledgerAccountId, creditPesewas: amount },
+        ]
+      : [
+          { ledgerAccountId: till.ledgerAccountId, debitPesewas: amount },
+          { accountCode: LEDGER_CODES.CASH_OVER_SHORT, creditPesewas: amount },
+        ],
+  }).journalEntryId;
+}
+
 export function postOwnerDrawingIfActive(
   db: DB,
   cashCountId: string,

@@ -392,6 +392,14 @@ export function getIncomeStatement(
         AND cp.received_at >= ? AND cp.received_at < ?
         AND cp.payment_method != 'RETURN_CREDIT'`,
   ).get(locationId, locationId, fromISO, toExclusiveISO) as { total: number }).total;
+  // Cash handed back for returned goods. A voided sale is already left out above,
+  // so its refund isn't taken off a second time.
+  const returnsRefunded = (db.prepare(
+    `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
+       FROM cash_refunds
+      WHERE location_id = ? AND source_type = 'CUSTOMER_RETURN'
+        AND created_at >= ? AND created_at < ?`,
+  ).get(locationId, fromISO, toExclusiveISO) as { total: number }).total;
   const inventoryPaid = (db.prepare(
     `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
        FROM supplier_payments WHERE paid_at >= ? AND paid_at < ?`,
@@ -412,7 +420,7 @@ export function getIncomeStatement(
        FROM tax_payments
       WHERE location_id = ? AND paid_at >= ? AND paid_at < ?`,
   ).get(locationId, fromISO, toExclusiveISO) as { total: number }).total;
-  const customerCash = cashSales + collections;
+  const customerCash = cashSales + collections - returnsRefunded;
   const operatingExpensePaid = legacyExpensePaid + newExpensePaid;
   const cashSurplus = customerCash - inventoryPaid - operatingExpensePaid - taxPaid;
   const accrualToCashDifference = cashSurplus - current.netManagementProfitPesewas;

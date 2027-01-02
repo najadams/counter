@@ -141,7 +141,8 @@ export function openVarianceCase(db: DB, input: {
 
 export function maybeOpenTillVarianceCase(db: DB, input: {
   shiftId: string; locationId: string; shiftWorkerId: string; expectedPesewas: number;
-  countedPesewas: number; variancePesewas: number; actorWorkerId: string; deviceId: string; detectedAt?: string;
+  countedPesewas: number; variancePesewas: number; adjustmentJournalEntryId?: string | null;
+  actorWorkerId: string; deviceId: string; detectedAt?: string;
 }): { caseId: string; created: boolean } | null {
   if (input.variancePesewas === 0) return null;
   const settings = getVarianceCaseSettings(db, input.locationId);
@@ -153,6 +154,7 @@ export function maybeOpenTillVarianceCase(db: DB, input: {
     amountPesewas: input.variancePesewas, expectedPesewas: input.expectedPesewas,
     observedPesewas: input.countedPesewas, thresholdPesewas: threshold,
     sourceType: 'SHIFT', sourceId: input.shiftId, subjectWorkerId: input.shiftWorkerId,
+    adjustmentJournalEntryId: input.adjustmentJournalEntryId,
     actorWorkerId: input.actorWorkerId, deviceId: input.deviceId, detectedAt: input.detectedAt,
   });
 }

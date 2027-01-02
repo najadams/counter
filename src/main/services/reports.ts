@@ -2607,7 +2607,18 @@ export function getCashflowReport(db: DB, input: CashflowReportInput): CashflowR
     )
     .all(locationId, fromISO, toExclusiveISO) as Array<{ category: string; amountPesewas: number }>;
 
+  const returnsRefunded = (db
+    .prepare(
+      `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
+         FROM cash_refunds
+        WHERE location_id = ?
+          AND source_type = 'CUSTOMER_RETURN'
+          AND ${datedRangeWhere('created_at')}`,
+    )
+    .get(locationId, fromISO, toExclusiveISO) as { total: number }).total;
+
   const outflowLines: FinancialStatementLine[] = [
+    { label: 'Cash refunds for returned goods', amountPesewas: returnsRefunded, note: null },
     ...supplierPaymentRows.map((r) => ({
       label: `Supplier payments (${paymentMethodLabel(r.method)})`,
       amountPesewas: r.amountPesewas,

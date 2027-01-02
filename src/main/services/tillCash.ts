@@ -42,6 +42,23 @@ function openShiftOnTill(db: DB, account: { id: string; locationId: string }): s
 }
 
 /**
+ * The shift whose drawer a customer's cash goes into: the worker's own, else the
+ * one open shift (an owner taking the money at the cashier's till). Null when no
+ * shift is open: the cash is then part of what the next shift counts at opening.
+ */
+export function shiftForCustomerCash(db: DB, workerId: string, locationId: string): string | null {
+  const open = db.prepare(
+    'SELECT id, worker_id AS workerId FROM shifts WHERE location_id = ? AND closed_at IS NULL',
+  ).all(locationId) as Array<{ id: string; workerId: string }>;
+  const own = open.find((shift) => shift.workerId === workerId);
+  if (own) return own.id;
+  if (open.length > 1) {
+    throw new Error("More than one shift is open, so Counter can't tell which drawer this cash went into. Record the payment on the till that took it.");
+  }
+  return open[0]?.id ?? null;
+}
+
+/**
  * Tie cash paid from (negative) or into (positive) a till to the shift open on
  * it. Does nothing when no drawer is involved: another kind of account, no open
  * shift, or a payment dated before the shift opened. Call it inside the
