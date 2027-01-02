@@ -28,13 +28,13 @@ import { dayMonth, dayRange, weekdayDayMonth } from '../src/renderer/lib/chartDa
 
 const day = (date: string, revenue: number, profit: number, sales: number) => ({
   date, revenuePesewas: revenue, netProfitPesewas: profit, numSales: sales,
-  taxPayablePesewas: 0, expensesPesewas: 5_000, drawingsPesewas: 2_000,
+  taxPayablePesewas: 0, expensesPesewas: 5_000, drawingsPesewas: 2_000, supplierPaymentsPesewas: 15_000,
 });
 const data: ReportsGraphsResponse = {
   fromDate: '2026-12-05', toDate: '2026-12-06',
   totals: {
     revenuePesewas: 150_000, netProfitPesewas: -4_000, taxPayablePesewas: 0, expensesPesewas: 10_000, drawingsPesewas: 4_000,
-    supplierPaymentsPesewas: 0, taxPaidPesewas: 0, creditOutstandingPesewas: 7_000, stockAtCostPesewas: 900_000, numSales: 10,
+    supplierPaymentsPesewas: 30_000, taxPaidPesewas: 0, creditOutstandingPesewas: 7_000, stockAtCostPesewas: 900_000, numSales: 10,
   },
   series: [day('2026-12-05', 100_000, -9_000, 6), day('2026-12-06', 50_000, 5_000, 4)],
   previous: {
@@ -47,7 +47,7 @@ const data: ReportsGraphsResponse = {
   categoryProfit: [], slowStock: [],
   customerValue: [{ customerId: 'cu-1', name: 'Auntie Esi', revenuePesewas: 60_000, numSales: 1, avgBasketPesewas: 60_000, lastPurchaseAt: '2026-12-05T10:00:00.000Z', abcClass: 'A' }],
   creditAging: [], expensesByCategory: [], drawingsByCategory: [],
-  moneyOut: [{ kind: 'Drawings', amountPesewas: 4_000 }, { kind: 'Expenses', amountPesewas: 10_000 }],
+  moneyOut: [{ kind: 'Supplier payments', amountPesewas: 30_000 }, { kind: 'Drawings', amountPesewas: 4_000 }, { kind: 'Expenses', amountPesewas: 10_000 }],
   stockoutForecast: [{ productId: 'p2', sku: 'CLUB', name: 'Club 330ml', category: 'BEER', unitsOnHand: 20, unitsSold: 80, avgDailyUnitsSold: 10, daysCover: 2, reorderThreshold: 0, stockValuePesewas: 100 }],
   cashVarianceByWorker: [], deliveryByDay: [], deliveryByDriver: [],
 };
@@ -116,10 +116,16 @@ describe('Charts', () => {
     render(<GraphsTab reportAccessToken="t" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Money' }));
     const bars = await screen.findByRole('list', { name: 'Where the money went' });
-    expect(within(bars).getAllByRole('listitem')[0]).toHaveTextContent('Expenses');
+    expect(within(bars).getAllByRole('listitem')[0]).toHaveTextContent('Supplier payments');
+    const totals = within(screen.getByRole('region', { name: 'Totals' }));
+    expect(totals.getByText('Supplier payments')).toBeInTheDocument();
+    expect(totals.getByText('GHS 300.00')).toBeInTheDocument();
+    expect(totals.getByText('GHS 440.00')).toBeInTheDocument();
+    expect(screen.getByText('Money out by day')).toBeInTheDocument();
     expect(screen.queryByText(/Tax/)).toBeNull();
     expect(screen.queryByText(/Delivery/)).toBeNull();
     // A series can be hidden, but not the last one.
+    fireEvent.click(screen.getByRole('button', { name: 'Supplier payments' }));
     fireEvent.click(screen.getByRole('button', { name: 'Expenses' }));
     expect(screen.getByRole('button', { name: 'Expenses' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Drawings' })).toBeDisabled();

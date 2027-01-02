@@ -189,6 +189,16 @@ describe('getCurrentExpectedCash', () => {
   });
 });
 
+describe('recordExpense', () => {
+  it('needs no receipt photo, but still a supervisor from GHS 100', () => {
+    const expense = (amountPesewas: number) => recordExpense(db, {
+      shiftId, locationId: L, workerId: W, amountPesewas, category: 'OTHER', deviceId: D,
+    });
+    expect(expense(5000).expenseId).toBeTruthy();
+    expect(() => expense(10000)).toThrow(/supervisor approval/);
+  });
+});
+
 describe('shift close incorporates drops', () => {
   it('expected = opening + cash sales - drops at close', () => {
     addCashSale(3000); // expected without drops = 8000

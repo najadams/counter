@@ -64,6 +64,17 @@ async function approve() {
   fireEvent.click(pin.getByRole('button', { name: 'Approve' }));
 }
 
+describe('Expenses', () => {
+  it('records GHS 50 without a receipt photo', async () => {
+    api['recordExpense'] = vi.fn(() => ok({ expenseId: 'e1' }));
+    render(<MoneyOutScreen shiftId="s1" onExit={vi.fn()} />);
+    expect(screen.getByText('Receipt photo (optional)')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Record/ }));
+    await waitFor(() => expect(api['recordExpense']).toHaveBeenCalledWith(expect.objectContaining({ amountPesewas: 5000, photoBase64: null })));
+  });
+});
+
 describe('Cash moved out', () => {
   it('asks where it is going and who is taking it to the bank', async () => {
     await openCashOut();

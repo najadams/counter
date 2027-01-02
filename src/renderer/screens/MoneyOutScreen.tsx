@@ -61,7 +61,6 @@ const MOVE_STATUS: Record<MoneyMovePlacesResponse['moves'][number]['status'], st
 };
 
 const COMMON_RECIPIENTS = ['Owner', 'Bank deposit', 'Supplier payment', 'Other'];
-const PHOTO_THRESHOLD = 5000;
 const SUPERVISOR_THRESHOLD = 10000;
 
 export default function MoneyOutScreen({ shiftId, onExit }: { shiftId: string; onExit: () => void }) {
@@ -111,6 +110,8 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
   const [notes, setNotes] = useState('');
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [photoExt, setPhotoExt] = useState<string | null>(null);
+  // A new key empties the file box once the expense is saved.
+  const [photoInput, setPhotoInput] = useState(0);
   const [supervisorWorkerId, setSupervisorWorkerId] = useState('');
   const [supervisorPin, setSupervisorPin] = useState('');
   const [supervisors, setSupervisors] = useState<Array<{ id: string; fullName: string; role: string }>>([]);
@@ -119,7 +120,6 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
   const [info, setInfo] = useState<string | null>(null);
 
   const amount = parseCedisToPesewas(amountRaw);
-  const needsPhoto = amount != null && amount >= PHOTO_THRESHOLD;
   const needsSupervisor = amount != null && amount >= SUPERVISOR_THRESHOLD;
   const cashierCanApprove = myRole === 'SUPERVISOR' || myRole === 'OWNER' || myRole === 'FOUNDER';
 
@@ -166,7 +166,6 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
   async function submit() {
     setError(null);
     if (amount == null || amount <= 0) { setError('Enter a positive amount.'); return; }
-    if (needsPhoto && !photoBase64) { setError('Attach a receipt photo for expenses of GHS 50 or more.'); return; }
     if (needsSupervisor && (!supervisorWorkerId || !supervisorPin)) {
       setError('Supervisor PIN is required for expenses of GHS 100 or more.');
       return;
@@ -189,6 +188,7 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
     setNotes('');
     setPhotoBase64(null);
     setPhotoExt(null);
+    setPhotoInput((n) => n + 1);
     setSupervisorPin('');
     setInfo('Expense recorded.');
     window.setTimeout(() => setInfo(null), 3000);
@@ -222,13 +222,11 @@ function ExpensesPanel({ shiftId }: { shiftId: string }) {
             placeholder="Worker, utility company, driver, vendor" />
         </Field>
 
-        {needsPhoto && (
-          <Field label="Receipt photo" className="mt-3">
-            <input type="file" accept="image/*" onChange={onPickPhoto}
-              className="w-full text-sm text-text-secondary" />
-            {photoBase64 && <div className="text-success text-xs mt-1">Photo attached.</div>}
-          </Field>
-        )}
+        <Field label="Receipt photo (optional)" className="mt-3">
+          <input key={photoInput} type="file" accept="image/*" onChange={onPickPhoto}
+            className="w-full text-sm text-text-secondary" />
+          {photoBase64 && <div className="text-success text-xs mt-1">Photo attached.</div>}
+        </Field>
 
         {needsSupervisor && (
           <div className="rounded-lg mt-3 border border-warning/40 bg-warning/10 p-3">

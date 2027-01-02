@@ -2073,7 +2073,7 @@ export interface ExpenseRecordRequest {
   /** Required for amounts >= ₵100. */
   supervisorWorkerId?: string | null;
   supervisorPin?: string | null;
-  /** Receipt photo bytes — required for amounts >= ₵50. Base64-encoded. */
+  /** Receipt photo bytes — optional. Base64-encoded. */
   photoBase64?: string | null;
   photoExtension?: string | null;
 }
@@ -2858,6 +2858,7 @@ export interface ReportsGraphsResponse {
     taxPayablePesewas: number;
     expensesPesewas: number;
     drawingsPesewas: number;
+    supplierPaymentsPesewas: number;
     numSales: number;
   }>;
   /** The same number of days just before (a week back for 7 days or fewer).

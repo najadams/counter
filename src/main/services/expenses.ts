@@ -28,7 +28,6 @@ export const EXPENSE_CATEGORIES = [
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
-export const EXPENSE_PHOTO_THRESHOLD_PESEWAS = 5000;        // ₵50
 export const EXPENSE_SUPERVISOR_THRESHOLD_PESEWAS = 10000;  // ₵100
 
 export interface RecordExpenseInput {
@@ -54,11 +53,6 @@ export function recordExpense(db: DB, input: RecordExpenseInput): RecordExpenseR
   }
   if (!(EXPENSE_CATEGORIES as readonly string[]).includes(input.category)) {
     throw new Error(`recordExpense: invalid category '${input.category}'`);
-  }
-  if (input.amountPesewas >= EXPENSE_PHOTO_THRESHOLD_PESEWAS && !input.photoUrl) {
-    throw new Error(
-      `recordExpense: receipt photo required for expenses ≥ ₵50.`,
-    );
   }
   if (input.amountPesewas >= EXPENSE_SUPERVISOR_THRESHOLD_PESEWAS && !input.supervisorApprovalId) {
     throw new Error(

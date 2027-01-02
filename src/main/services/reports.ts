@@ -1098,6 +1098,7 @@ export interface GraphsReportResult {
     taxPayablePesewas: number;
     expensesPesewas: number;
     drawingsPesewas: number;
+    supplierPaymentsPesewas: number;
     numSales: number;
   }>;
   /** The same number of days just before (a week back for 7 days or fewer, so
@@ -1273,6 +1274,7 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
       taxPayablePesewas: 0,
       expensesPesewas: 0,
       drawingsPesewas: 0,
+      supplierPaymentsPesewas: 0,
       numSales: 0,
     });
   }
@@ -1338,14 +1340,21 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
     if (d) d.drawingsPesewas = row.drawingsPesewas;
   }
 
-  const rows = Array.from(series.values()).sort((a, b) => a.date.localeCompare(b.date));
-  const supplierPaymentsPesewas = (db
+  const supplierPaymentRows = db
     .prepare(
-      `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
+      `SELECT date(paid_at, 'localtime') AS date,
+              COALESCE(SUM(amount_pesewas), 0) AS supplierPaymentsPesewas
          FROM supplier_payments
-        WHERE paid_at >= ? AND paid_at < ?`,
+        WHERE paid_at >= ? AND paid_at < ?
+        GROUP BY date(paid_at, 'localtime')`,
     )
-    .get(fromISO, toExclusiveISO) as { total: number }).total;
+    .all(fromISO, toExclusiveISO) as Array<{ date: string; supplierPaymentsPesewas: number }>;
+  for (const row of supplierPaymentRows) {
+    const d = series.get(row.date);
+    if (d) d.supplierPaymentsPesewas = row.supplierPaymentsPesewas;
+  }
+
+  const rows = Array.from(series.values()).sort((a, b) => a.date.localeCompare(b.date));
   const taxPaidPesewas = listTaxPaymentsForPeriod(db, {
     locationId: DEFAULT_LOCATION_ID,
     fromDate: input.fromDate,
@@ -1389,7 +1398,7 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
       taxPayablePesewas: acc.taxPayablePesewas + r.taxPayablePesewas,
       expensesPesewas: acc.expensesPesewas + r.expensesPesewas,
       drawingsPesewas: acc.drawingsPesewas + r.drawingsPesewas,
-      supplierPaymentsPesewas: acc.supplierPaymentsPesewas,
+      supplierPaymentsPesewas: acc.supplierPaymentsPesewas + r.supplierPaymentsPesewas,
       taxPaidPesewas: acc.taxPaidPesewas,
       creditOutstandingPesewas: acc.creditOutstandingPesewas,
       stockAtCostPesewas: acc.stockAtCostPesewas,
@@ -1401,7 +1410,7 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
       taxPayablePesewas: 0,
       expensesPesewas: 0,
       drawingsPesewas: 0,
-      supplierPaymentsPesewas,
+      supplierPaymentsPesewas: 0,
       taxPaidPesewas,
       creditOutstandingPesewas,
       stockAtCostPesewas,
@@ -1582,7 +1591,7 @@ export function getGraphsReport(db: DB, input: GraphsReportInput): GraphsReportR
     .all(fromISO, toExclusiveISO) as GraphsReportResult['drawingsByCategory'];
 
   const moneyOut = [
-    { kind: 'Supplier payments', amountPesewas: supplierPaymentsPesewas },
+    { kind: 'Supplier payments', amountPesewas: totals.supplierPaymentsPesewas },
     { kind: 'Tax paid', amountPesewas: taxPaidPesewas },
     { kind: 'Expenses', amountPesewas: totals.expensesPesewas },
     { kind: 'Drawings', amountPesewas: totals.drawingsPesewas },

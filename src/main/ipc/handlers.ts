@@ -2287,7 +2287,7 @@ import {
 } from '../../shared/types/ipc.js';
 import {
   expenseTotalsForShift, listExpensesForShift, recordExpense,
-  EXPENSE_PHOTO_THRESHOLD_PESEWAS, EXPENSE_SUPERVISOR_THRESHOLD_PESEWAS,
+  EXPENSE_SUPERVISOR_THRESHOLD_PESEWAS,
 } from '../services/expenses.js';
 import { savePhoto } from '../db/photos.js';
 
@@ -2366,7 +2366,6 @@ export function registerSession17ExpenseHandlers(
     ),
   );
   // Expose constants too — renderer can read these to gate the UI.
-  void EXPENSE_PHOTO_THRESHOLD_PESEWAS;
   void EXPENSE_SUPERVISOR_THRESHOLD_PESEWAS;
 }
 

@@ -240,6 +240,7 @@ another copy needs a supervisor. Verify with
 
 If the printer is offline at sale time the receipt is queued in the
 `pending_receipt_reprints` table — see Settings → To review → Reprints.
+Close shift doesn't ask about them; they wait there.
 
 ## 4. Backups
 
@@ -1490,7 +1491,9 @@ grouped into Sales, Stock, Money and Staff. Sales compares with the same number 
 days before (dashed line, "9% up"), and has a busy-hours grid. Clicking a day or a
 product opens Recent sales filtered to it; a customer opens What they buy; a stock
 bar opens its history. Figures are net of returns and count a crate as its pieces.
-Tax shows only in the VAT build. Verify with
+Tax shows only in the VAT build. Money out counts supplier payments (by the date
+paid), expenses, drawings and tax paid; only tax is left off the by-day chart.
+Verify with
 `npx vitest --run tests/reportsGraphs.test.ts tests/charts-ui.test.tsx`.
 
 ## 23. Shifts that close by themselves

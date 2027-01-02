@@ -303,14 +303,16 @@ function StockCharts({ data, theme, onOpen }: {
   );
 }
 
-type OutKey = 'expensesPesewas' | 'drawingsPesewas';
+type OutKey = 'supplierPaymentsPesewas' | 'expensesPesewas' | 'drawingsPesewas';
 
 function MoneyCharts({ data, theme }: { data: ReportsGraphsResponse; theme: ChartTheme }) {
   const { totals } = data;
   const red = theme.series[3]!;
   const blue = theme.series[4]!;
+  const orange = theme.series[2]!;
   const [hidden, setHidden] = useState<ReadonlySet<OutKey>>(new Set());
   const outSeries: Array<{ key: OutKey; label: string; color: string }> = [
+    { key: 'supplierPaymentsPesewas', label: 'Supplier payments', color: orange },
     { key: 'expensesPesewas', label: 'Expenses', color: red },
     { key: 'drawingsPesewas', label: 'Drawings', color: blue },
   ];
@@ -331,8 +333,9 @@ function MoneyCharts({ data, theme }: { data: ReportsGraphsResponse; theme: Char
 
   return (
     <>
-      <section aria-label="Totals" className="grid grid-cols-2 gap-3 @4xl:grid-cols-4">
+      <section aria-label="Totals" className={`grid grid-cols-2 gap-3 ${hasTax ? '@4xl:grid-cols-3' : '@4xl:grid-cols-5'}`}>
         <FigureCard label="Money out" value={money(totalOut)} />
+        <FigureCard label="Supplier payments" value={money(totals.supplierPaymentsPesewas)} />
         <FigureCard label="Expenses" value={money(totals.expensesPesewas)} />
         <FigureCard label="Drawings" value={money(totals.drawingsPesewas)} />
         <FigureCard label="Customers owe now" value={money(totals.creditOutstandingPesewas)} />
@@ -349,13 +352,13 @@ function MoneyCharts({ data, theme }: { data: ReportsGraphsResponse; theme: Char
               detail: `${Math.round((r.amountPesewas / totalOut) * 100)}% of money out`,
             }))} />
         </ChartCard>
-        <ChartCard title="Expenses and drawings by day"
+        <ChartCard title="Money out by day" caption={totals.taxPaidPesewas > 0 ? 'Tax payments are not on this chart' : undefined}
           actions={<SeriesLegend items={outSeries} hidden={hidden} onToggle={(key) => setHidden((h) => {
             const next = new Set(h);
             if (!next.delete(key)) next.add(key);
             return next;
           })} />}>
-          {totals.expensesPesewas + totals.drawingsPesewas === 0 ? <EmptyChart /> : (
+          {totals.supplierPaymentsPesewas + totals.expensesPesewas + totals.drawingsPesewas === 0 ? <EmptyChart /> : (
             <ResponsiveContainer width="100%" height={260}>
               <BarChart data={data.series} margin={margin} barGap={2}>
                 {axes}
