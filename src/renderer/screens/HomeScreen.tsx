@@ -79,8 +79,6 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   const [settingsPage, setSettingsPage] = useState<SettingsPage>('workers');
   const [closing, setClosing] = useState(false);
   const [step, setStep] = useState<'idle' | 'count' | 'reconciled'>('idle');
-  const [pendingReprints, setPendingReprints] = useState<Array<{ id: string; saleId: string; saleTotalPesewas: number; reason: string }>>([]);
-  const [reprintAck, setReprintAck] = useState(false);
   const [pendingOrderCount, setPendingOrderCount] = useState(0);
   const [oldestOrderAt, setOldestOrderAt] = useState<string | null>(null);
   // Which counts have arrived. Until they all have, zero means "not known yet".
@@ -182,39 +180,6 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [view]);
 
-  // Reset the "close anyway" acknowledgement whenever the pending list
-  // changes — a successful reprint or discard alters the count, and the
-  // user should re-affirm against the new state rather than coast on a
-  // stale checkbox.
-  useEffect(() => {
-    setReprintAck(false);
-  }, [pendingReprints.length]);
-
-  async function refreshReprints() {
-    const r = await counter.listPendingReprints();
-    if (r.success) {
-      setPendingReprints(r.data.reprints.map((x) => ({
-        id: x.id, saleId: x.saleId, saleTotalPesewas: x.saleTotalPesewas, reason: x.reason,
-      })));
-    }
-  }
-
-  // When we open the count step, refresh the reprint list. Doing it here keeps
-  // the call cheap (one query) and avoids polling.
-  useEffect(() => {
-    if (step === 'count') void refreshReprints();
-  }, [step]);
-
-  async function retryOneReprint(id: string) {
-    const r = await counter.retryReprint({ reprintId: id });
-    if (r.success && r.data.printed) await refreshReprints();
-  }
-  async function discardOneReprint(id: string) {
-    const reason = prompt('Discard reason (logged):') ?? '';
-    if (!reason.trim()) return;
-    const r = await counter.discardReprint({ reprintId: id, reason: reason.trim() });
-    if (r.success) await refreshReprints();
-  }
   const [counted, setCounted] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [reconciled, setReconciled] = useState<{
@@ -419,37 +384,6 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
                 <Button variant="secondary" className="mt-3" onClick={() => setView(isSenior ? 'voidApprovals' : 'void')}>{isSenior ? 'Review requests' : 'View my requests'}</Button>
               </div>
             )}
-            {pendingReprints.length > 0 && (
-              <div className="bg-warning/10 border border-warning rounded p-4 space-y-2">
-                <div className="text-warning font-semibold">
-                  {pendingReprints.length} receipt(s) still queued from this shift
-                </div>
-                <div className="text-xs text-text-secondary">
-                  Print or discard them before closing — otherwise they hang
-                  over into the next shift and the cashier may forget which
-                  customer they belonged to.
-                </div>
-                <ul className="text-sm">
-                  {pendingReprints.map((r) => (
-                    <li key={r.id} className="flex items-center gap-2 py-1">
-                      <span className="font-mono text-xs">#{r.saleId.slice(-6)}</span>
-                      <span className="font-mono">{formatMoneyWithCurrency(r.saleTotalPesewas)}</span>
-                      <span className="text-text-tertiary text-xs flex-1">{r.reason}</span>
-                      <Button size="sm" onClick={() => void retryOneReprint(r.id)}>
-                        Print now
-                      </Button>
-                      <Button variant="danger" size="sm" onClick={() => void discardOneReprint(r.id)}>
-                        Discard
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-                <label className="flex items-center gap-2 text-sm pt-2 border-t border-warning/30">
-                  <input type="checkbox" checked={reprintAck} onChange={(e) => setReprintAck(e.target.checked)} />
-                  Close anyway. I accept that {pendingReprints.length} receipt(s) are still pending.
-                </label>
-              </div>
-            )}
             {FRIENDLY_UI_ENABLED ? (
               <section className="panel p-5 sm:p-8 flex flex-col gap-5">
                 <div className="flex items-center gap-4">
@@ -471,8 +405,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
                 <div className="grid grid-cols-1 @xl:grid-cols-2 gap-3">
                   <Button size="xl" className="min-h-16 rounded-xl border-2 text-xl" type="button" onClick={() => { setStep('idle'); setCounted(''); setError(null); }}>Cancel</Button>
                   <Button variant="primary" size="xl" className="min-h-16 rounded-xl text-xl" type="button" onClick={() => void submitCountAndClose()}
-                    disabled={closing || voidCounts.currentShiftPendingCount > 0 || (pendingReprints.length > 0 && !reprintAck)}
-                    title={pendingReprints.length > 0 && !reprintAck ? 'Resolve pending receipts or acknowledge first' : ''}>
+                    disabled={closing || voidCounts.currentShiftPendingCount > 0}>
                     {closing ? 'Checking the count…' : 'Confirm count'}
                   </Button>
                 </div>
@@ -493,8 +426,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
             <div className="flex gap-3">
               <Button size="lg" onClick={() => { setStep('idle'); setCounted(''); setError(null); }}>Cancel</Button>
               <Button variant="primary" size="lg" onClick={() => void submitCountAndClose()}
-                disabled={closing || voidCounts.currentShiftPendingCount > 0 || (pendingReprints.length > 0 && !reprintAck)}
-                title={pendingReprints.length > 0 && !reprintAck ? 'Resolve pending receipts or acknowledge first' : ''}>
+                disabled={closing || voidCounts.currentShiftPendingCount > 0}>
                 {closing ? 'Reconciling…' : 'Confirm count'}
               </Button>
             </div>

@@ -29,7 +29,6 @@ const CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'OTHER',     label: 'Other' },
 ];
 
-const PHOTO_THRESHOLD = 5000;       // ₵50
 const SUPERVISOR_THRESHOLD = 10000; // ₵100
 
 export function ExpenseModal({
@@ -57,7 +56,6 @@ export function ExpenseModal({
   const [error, setError] = useState<string | null>(null);
 
   const amount = parseCedisToPesewas(amountRaw);
-  const needsPhoto = amount != null && amount >= PHOTO_THRESHOLD;
   const needsSupervisor = amount != null && amount >= SUPERVISOR_THRESHOLD;
   const cashierIsSupervisor = meRole === 'SUPERVISOR' || meRole === 'OWNER' || meRole === 'FOUNDER';
 
@@ -93,7 +91,6 @@ export function ExpenseModal({
   async function submit() {
     setError(null);
     if (amount == null || amount <= 0) return setError('Enter a positive amount.');
-    if (needsPhoto && !photoBase64) return setError(`Receipts ≥ ₵50 need a photo of the receipt.`);
     if (needsSupervisor) {
       // Cashier who is themselves a supervisor can self-approve.
       if (cashierIsSupervisor && !supervisorWorkerId) {
@@ -148,12 +145,10 @@ export function ExpenseModal({
             placeholder="e.g. Ghana Water Company, Kwesi the runner" />
         </Field>
 
-        {needsPhoto && (
-          <Field label="Receipt photo (required for ≥ ₵50)" hint={photoBase64 ? <span className="text-success">Photo attached.</span> : undefined}>
-            <input type="file" accept="image/*" onChange={onPickPhoto}
-              className="w-full text-sm text-text-secondary file:mr-3 file:rounded file:border file:border-border-strong file:bg-bg-elevated file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-text-primary" />
-          </Field>
-        )}
+        <Field label="Receipt photo (optional)" hint={photoBase64 ? <span className="text-success">Photo attached.</span> : undefined}>
+          <input type="file" accept="image/*" onChange={onPickPhoto}
+            className="w-full text-sm text-text-secondary file:mr-3 file:rounded file:border file:border-border-strong file:bg-bg-elevated file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-text-primary" />
+        </Field>
 
         {needsSupervisor && !cashierIsSupervisor && (
           <div className="space-y-2 border-t border-border-subtle pt-3">

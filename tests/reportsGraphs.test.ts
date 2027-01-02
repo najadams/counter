@@ -111,6 +111,21 @@ describe('getGraphsReport', () => {
     expect(g.previous.revenueChangePct).toBe(0);
   });
 
+  it('counts a supplier payment as money out on the day it was paid', () => {
+    db.prepare("INSERT INTO suppliers (id, name, created_by, updated_by, device_id) VALUES ('sup-g', 'Graph Supplies', ?, ?, ?)").run(SUP, SUP, D);
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    db.prepare(
+      `INSERT INTO supplier_payments (id, supplier_id, amount_pesewas, payment_method, paid_at, approved_by, created_by, updated_by, device_id)
+       VALUES ('spay-g', 'sup-g', 5000, 'CASH', ?, ?, ?, ?, ?)`,
+    ).run(noon.toISOString(), SUP, SUP, SUP, D);
+    const g = report(localDate(-1), localDate());
+    expect(g.totals.supplierPaymentsPesewas).toBe(5000);
+    expect(g.series.map((d) => d.supplierPaymentsPesewas)).toEqual([0, 5000]);
+    expect(g.moneyOut).toEqual([{ kind: 'Supplier payments', amountPesewas: 5000 }]);
+    expect(report(localDate(-1), localDate(-1)).moneyOut).toEqual([]);
+  });
+
   it('groups sales by local weekday and hour', async () => {
     await sell(1);
     await sell(2);
