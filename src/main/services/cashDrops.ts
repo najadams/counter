@@ -7,7 +7,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { logAudit } from '../db/audit.js';
 import { verifyPin } from './workers.js';
 import { isLedgerActive, postOwnerDrawingIfActive } from './ledger.js';
-import { cashFromSales, cashRefunded } from './drawerCash.js';
+import { cashFromSales, cashMovedNet, cashRefunded } from './drawerCash.js';
 
 const SUPERVISOR_ROLES = new Set(['SUPERVISOR', 'OWNER', 'FOUNDER']);
 const DRAWING_CATEGORIES = new Set(['OWNER_DRAWING', 'FAMILY_SUPPORT', 'OWNER_SALARY', 'OTHER_DRAWING']);
@@ -82,40 +82,7 @@ export function recordCashDrop(
   if (!shift) throw new Error(`recordCashDrop: shift ${input.shiftId} not found`);
   if (shift.closed_at) throw new Error(`recordCashDrop: shift already closed`);
 
-  // Compute current expected cash:
-  //  opening + cash sales + debt payments in cash - refunds - drops - expenses
-  const cashSales = cashFromSales(db, input.shiftId) - cashRefunded(db, input.shiftId);
-  const debtPaymentsCash = (db
-    .prepare(
-      `SELECT COALESCE(SUM(amount_pesewas), 0) AS total FROM customer_payments
-         WHERE shift_id = ? AND payment_method = 'CASH'`,
-    )
-    .get(input.shiftId) as { total: number }).total;
-  const priorDrops = (db
-    .prepare(
-      `SELECT COALESCE(SUM(counted_pesewas), 0) AS total FROM cash_counts
-         WHERE shift_id = ? AND count_type = 'CASH_DROP'`,
-    )
-    .get(input.shiftId) as { total: number }).total;
-
-  const expensesPriorRow = db
-    .prepare(
-      `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
-         FROM petty_cash_expenses
-         WHERE shift_id = ?`,
-    )
-    .get(input.shiftId) as { total: number };
-  const expensesPrior = expensesPriorRow.total;
-  const taxPaymentsCash = (db
-    .prepare(
-      `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
-         FROM tax_payments
-        WHERE shift_id = ? AND payment_method = 'CASH'`,
-    )
-    .get(input.shiftId) as { total: number }).total;
-
-  const currentExpected =
-    shift.opening_cash_pesewas + cashSales + debtPaymentsCash - priorDrops - expensesPrior - taxPaymentsCash;
+  const currentExpected = getCurrentExpectedCash(db, input.shiftId);
   if (input.amountPesewas > currentExpected) {
     throw new Error(
       `recordCashDrop: drop amount (${input.amountPesewas}) exceeds current expected cash (${currentExpected})`,
@@ -129,7 +96,7 @@ export function recordCashDrop(
   }
   if (category === 'GENERIC_DROP' && isLedgerActive(db, shift.location_id)) {
     throw new Error(
-      'recordCashDrop: generic drops are disabled after ledger activation; use a transfer, expense, supplier payment, or drawing',
+      'recordCashDrop: say where the cash went. Move it to the safe or the bank, or record it as an expense or the owner\'s money',
     );
   }
   const recipientNote =
@@ -351,7 +318,8 @@ export function getCurrentExpectedCash(db: DB, shiftId: string): number {
         WHERE shift_id = ? AND payment_method = 'CASH'`,
     )
     .get(shiftId) as { total: number }).total;
-  return shift.opening_cash_pesewas + cashSales + debtPaymentsCash - drops - expenses - taxPaymentsCash;
+  return shift.opening_cash_pesewas + cashSales + debtPaymentsCash - drops - expenses - taxPaymentsCash
+    + cashMovedNet(db, shiftId);
 }
 
 export function listDrawingPolicies(db: DB): DrawingPolicyRow[] {

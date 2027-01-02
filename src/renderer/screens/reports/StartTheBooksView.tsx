@@ -70,7 +70,7 @@ export function StartTheBooksView({ reportAccessToken, onExit, onOpenStocktake }
     return () => { cancelled = true; };
   }, [reportAccessToken]);
 
-  const moneyAccounts = useMemo(() => (data?.accounts ?? []).filter((account) =>
+  const moneyAccounts = useMemo(() => (data?.accounts ?? []).filter((account) => !account.inTransit &&
     account.active && (bankInUse || account.kind !== 'BANK')), [data, bankInUse]);
   const suggestions = preview?.suggestedBalances ?? [];
   const taken = new Set([

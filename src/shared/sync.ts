@@ -60,6 +60,8 @@ export const MUTABLE_EVENT_TABLES: readonly SyncedEventTable[] = [
   'variance_case_settings', 'variance_cases',
   'stock_receipt_requests',
   'intelligence_items',
+  // Cash on the way to the bank is later deposited or brought back.
+  'account_transfers',
   // A promise turns KEPT / BROKEN / CANCELLED after it is made.
   'customer_debt_followups', 'customer_payment_promises',
 ];

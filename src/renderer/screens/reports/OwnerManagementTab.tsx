@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { counter } from '../../lib/ipc';
-import { formatMoneyWithCurrency } from '../../../shared/lib/money';
+import { formatMoneyWithCurrency, parseCedisToPesewas } from '../../../shared/lib/money';
 import { useBankInUse } from '../../store/paymentSettings';
 import type {
   IpcResponse,
@@ -21,6 +21,7 @@ import type {
   ManagementShadowResponse,
 } from '../../../shared/types/ipc';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
+import { MoneyOnTheWay } from '../../components/MoneyOnTheWay';
 import { DateRangePicker, useReportRange } from '../../components/DateRangePicker';
 import { buildCsvFilename, exportRowsAsCsv, pesewasToCsvNumber } from '../../lib/csv';
 import { Button } from '../../components/ui/button';
@@ -329,7 +330,7 @@ export function OwnerManagementTab({ view, reportAccessToken, onStartBooks, onOp
           data={data.obligations}
           compact={false}
           pin={pin}
-          accounts={withoutIdleBank(accountData?.accounts ?? [], bankInUse)}
+          accounts={withoutIdleBank(accountData?.accounts ?? [], bankInUse).filter((account) => !account.inTransit)}
           onPaid={load}
           onPinConsumed={() => setPin('')}
           onDrilldown={openDrilldown}
@@ -441,9 +442,20 @@ function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinCha
   const [assetProceedsAccountId, setAssetProceedsAccountId] = useState(data.accounts[0]?.id ?? '');
   const [capitalAccountId, setCapitalAccountId] = useState(data.accounts[0]?.id ?? '');
   const [capitalAmount, setCapitalAmount] = useState('');
+  const [transferFee, setTransferFee] = useState('');
+  const [transferDate, setTransferDate] = useState(today);
+  const [transferSlip, setTransferSlip] = useState('');
+  const [carriedBy, setCarriedBy] = useState('');
+  const [alreadyInBank, setAlreadyInBank] = useState(false);
+  const [moves, setMoves] = useState(0);
   const cutoverActive = data.dataQuality.cutoverDate != null;
   const bankInUse = useBankInUse();
-  const moneyAccounts = withoutIdleBank(data.accounts, bankInUse);
+  const places = withoutIdleBank(data.accounts, bankInUse);
+  const moneyAccounts = places.filter((account) => !account.inTransit);
+  const kindOf = (id: string) => data.accounts.find((account) => account.id === id)?.kind;
+  const cashToBank = kindOf(toId) === 'BANK' && ['TILL', 'SAFE', 'OTHER_CASH'].includes(kindOf(fromId) ?? '');
+  const needsCarrier = cashToBank && !alreadyInBank;
+  const fee = parseCedisToPesewas(transferFee.trim() || '0');
 
   async function runMutation<T>(operation: () => Promise<IpcResponse<T>>): Promise<IpcResponse<T>> {
     if (pin.length < 4) {
@@ -496,11 +508,22 @@ function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinCha
     const amountPesewas = Math.round(Number(transferAmount) * 100);
     const result = await runMutation(() => counter.managementTransfer({
       fromFinancialAccountId: fromId, toFinancialAccountId: toId,
-      amountPesewas, pin,
+      amountPesewas, feePesewas: fee ?? 0,
+      // Today's moves take the time they are entered; a past day, its midday.
+      occurredAt: transferDate === today() ? undefined : `${transferDate}T12:00:00.000Z`,
+      reference: transferSlip.trim() || null,
+      carriedBy: needsCarrier ? carriedBy.trim() : null,
+      alreadyInBank: cashToBank && alreadyInBank,
+      pin,
     }));
-    setMessage(result.success ? 'Money moved.' : result.error);
+    setMessage(!result.success ? result.error
+      : result.data.status === 'ON_THE_WAY' ? 'Recorded. It is on the way until someone confirms it reached the bank.'
+        : 'Money moved.');
     if (result.success) {
       setTransferAmount('');
+      setTransferFee('');
+      setTransferSlip('');
+      setMoves((n) => n + 1);
       await onRefresh();
     }
   }
@@ -636,6 +659,8 @@ function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinCha
   }
 
   return (
+    <>
+    <MoneyOnTheWay reload={moves} onChanged={() => void onRefresh()} />
     <MoneyCard title="Record money" answer="Write down costs, and money you move, count or put in. Each one needs your PIN, at the bottom of the screen.">
       <div className="grid @4xl:grid-cols-2 gap-4">
         <ControlBox title="Add a cost or a bill">
@@ -670,8 +695,23 @@ function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinCha
             <Input className="px-2" value={transferAmount} onChange={(e) => setTransferAmount(e.target.value)}
               inputMode="decimal" placeholder="Amount (GHS)" />
           </div>
+          <div className="grid grid-cols-1 @xl:grid-cols-3 gap-2 mt-2">
+            <label className="text-xs text-text-secondary">Charge, if any (GHS)<Input className="px-2 mt-1" value={transferFee} onChange={(e) => setTransferFee(e.target.value)} inputMode="decimal" placeholder="0.00" /></label>
+            <label className="text-xs text-text-secondary">Date<Input className="px-2 mt-1" type="date" max={today()} value={transferDate} onChange={(e) => setTransferDate(e.target.value)} /></label>
+            <label className="text-xs text-text-secondary">Slip or transaction number<Input className="px-2 mt-1" value={transferSlip} onChange={(e) => setTransferSlip(e.target.value)} /></label>
+          </div>
+          {cashToBank && (
+            <div className="mt-2 flex flex-col gap-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={alreadyInBank} onChange={(e) => setAlreadyInBank(e.target.checked)} /> It is already in the bank
+              </label>
+              {!alreadyInBank && (
+                <label className="text-xs text-text-secondary">Who is taking it to the bank?<Input className="px-2 mt-1" value={carriedBy} onChange={(e) => setCarriedBy(e.target.value)} /></label>
+              )}
+            </div>
+          )}
           <Button className="mt-2" onClick={() => void transfer()}
-            disabled={fromId === toId || !(Number(transferAmount) > 0)}>Move money</Button>
+            disabled={fromId === toId || !(Number(transferAmount) > 0) || fee == null || !transferDate || (needsCarrier && !carriedBy.trim())}>Move money</Button>
         </ControlBox>
 
         <ControlBox title="Count the money in a place">
@@ -702,7 +742,7 @@ function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinCha
       <div className="grid @4xl:grid-cols-2 gap-4">
         <ControlBox title="Places you keep money">
           <div className="space-y-2 mb-3">
-            {moneyAccounts.map((account) => (
+            {places.filter((account) => !account.inTransit || account.balancePesewas !== 0).map((account) => (
               <div key={account.id} className="flex justify-between gap-3 text-sm border-b border-border-subtle pb-2">
                 <span>{account.name} <span className="text-text-tertiary">({codeLabel(account.kind)})</span></span>
                 {cutoverActive
@@ -737,7 +777,7 @@ function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinCha
               setEditMasked(next?.maskedIdentifier ?? '');
               setEditActive(next?.active ?? true);
             }}>
-              {data.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.active ? '' : ' — not in use'}</option>)}
+              {data.accounts.filter((account) => !account.inTransit).map((account) => <option key={account.id} value={account.id}>{account.name}{account.active ? '' : ' — not in use'}</option>)}
             </NativeSelect>
             <Input className="px-2" value={editAccountName} onChange={(e) => setEditAccountName(e.target.value)}
               placeholder="Name" />
@@ -893,6 +933,7 @@ function FinancialControls({ pin, data, fixedAssets, shadow, onRefresh, onPinCha
         )}
       </div>
     </MoneyCard>
+    </>
   );
 }
 
@@ -1058,9 +1099,10 @@ function CashView({ data, onDrilldown }: { data: ManagementCashflowResponse; onD
   const bankInUse = useBankInUse();
   return (
     <MoneyMovedCard data={data}>
-      <Sum title="Where the money is now" lines={withoutIdleBank(data.accounts, bankInUse).map((account) => ({
+      <Sum title="Where the money is now" lines={withoutIdleBank(data.accounts, bankInUse)
+        .filter((account) => !account.inTransit || account.balancePesewas !== 0).map((account) => ({
         label: account.name, amountPesewas: account.balancePesewas, always: true,
-        help: account.lastReconciledAt
+        help: account.inTransit ? 'Waiting for the deposit to be confirmed' : account.lastReconciledAt
           ? `Last counted ${day(account.lastReconciledAt.slice(0, 10))}`
           : account.balancePesewas !== 0 ? 'Not counted yet' : undefined,
         onSource: () => void onDrilldown({ financialAccountId: account.id, fromDate: data.fromDate, toDate: data.toDate }),

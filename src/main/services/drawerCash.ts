@@ -1,4 +1,6 @@
-// Cash that moved through one till drawer (one shift) because of sales.
+// Cash that moved through one till drawer (one shift) because of sales, cash
+// moved between that drawer and the safe, a bank or another till, and cash an
+// owner paid out of it or put into it.
 //
 // Every place that says what a drawer should hold (shift close, cash drops,
 // the Overview's "Cash in tills", the position report) adds these the same
@@ -38,4 +40,22 @@ export function cashRefunded(db: DB, shiftId: string, beforeISO?: string): numbe
       WHERE shift_id = ? ${beforeISO ? 'AND created_at < ?' : ''}`,
   ).get(...(beforeISO ? [shiftId, beforeISO] : [shiftId])) as { total: number };
   return row.total;
+}
+
+/** Cash moved into this shift's drawer less cash moved out of it to the safe,
+ *  the bank or another till (moneyMoves.ts), charges paid in cash included.
+ *  Cash brought back counts as in. So do an owner's payments from this drawer
+ *  and cash they put in (tillCash.ts). Optionally only before `beforeISO`. */
+export function cashMovedNet(db: DB, shiftId: string, beforeISO?: string): number {
+  const before = beforeISO ?? '9999-12-31';
+  return (db.prepare(
+    `SELECT COALESCE((SELECT SUM(amount_pesewas) FROM account_transfers
+                       WHERE to_shift_id = @shiftId AND status = 'DONE' AND occurred_at < @before), 0)
+          + COALESCE((SELECT SUM(amount_pesewas) FROM account_transfers
+                       WHERE returned_shift_id = @shiftId AND settled_at < @before), 0)
+          - COALESCE((SELECT SUM(amount_pesewas + fee_pesewas) FROM account_transfers
+                       WHERE from_shift_id = @shiftId AND occurred_at < @before), 0)
+          + COALESCE((SELECT SUM(amount_pesewas) FROM till_cash_entries
+                       WHERE shift_id = @shiftId AND occurred_at < @before), 0) AS total`,
+  ).get({ shiftId, before }) as { total: number }).total;
 }

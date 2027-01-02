@@ -24,6 +24,8 @@ const KIND_LABEL: Record<DirectActionKind, string> = {
   SALE_PRICE: 'Changed a price',
   STOCK_RECEIPT: 'Received stock',
   SHIFT_AUTO_CLOSED: 'Shift closed by itself',
+  CASH_MOVED: 'Moved cash',
+  DEPOSIT_SETTLED: 'Confirmed a deposit',
 };
 
 function amountLabel(row: DirectActionRow): string {

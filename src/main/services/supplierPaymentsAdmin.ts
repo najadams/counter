@@ -14,7 +14,9 @@
 import type { Database as DB } from 'better-sqlite3';
 import { v4 as uuidv4 } from 'uuid';
 import { logAudit } from '../db/audit.js';
-import { postSupplierPaymentIfActive } from './ledger.js';
+import { DEFAULT_LOCATION_ID } from '../../shared/lib/constants.js';
+import { isLedgerPostingEnabled, mappedFinancialAccount, postSupplierPaymentIfActive } from './ledger.js';
+import { cashAccount, recordTillCash } from './tillCash.js';
 
 const ADMIN_ROLES = new Set(['OWNER', 'FOUNDER']);
 
@@ -224,6 +226,11 @@ export interface RecordSupplierPaymentInput {
   paidAt?: string | null;        // ISO; defaults to now
   allocations?: Array<{ supplierInvoiceId: string; amountPesewas: number }>;
   notes?: string | null;
+  /** CASH only: the till or safe it came from, once the books run. Left out, it
+   *  is the account cash payments usually come from. */
+  cashFromAccountId?: string | null;
+  /** CASH only, before the books start: the open shift whose drawer it came from. */
+  cashFromShiftId?: string | null;
   actorWorkerId: string;
   deviceId: string;
 }
@@ -286,6 +293,18 @@ export function recordSupplierPayment(
   if (!sup) throw new Error(`supplier ${input.supplierId} not found`);
   // Inactive suppliers are allowed (paying off old debt), but warn upstream if needed.
 
+  const isCash = pm.code === 'CASH';
+  if (!isCash && (input.cashFromAccountId || input.cashFromShiftId)) {
+    throw new Error('Only a cash payment comes from a till or a safe.');
+  }
+  const booksRun = isLedgerPostingEnabled(db, DEFAULT_LOCATION_ID);
+  // Once the books run the account says which drawer; a shift sent instead would
+  // let the two disagree.
+  const cashFromAccountId = isCash && booksRun
+    ? cashAccount(db, input.cashFromAccountId
+        ?? mappedFinancialAccount(db, DEFAULT_LOCATION_ID, 'CASH', 'OUT').financialAccountId, DEFAULT_LOCATION_ID).id
+    : null;
+
   const paymentId = `spay-${uuidv4()}`;
   const now = new Date().toISOString();
   const paidAt = input.paidAt ?? now;
@@ -294,15 +313,23 @@ export function recordSupplierPayment(
     db.prepare(
       `INSERT INTO supplier_payments (
          id, supplier_id, amount_pesewas, payment_method, payment_reference,
-         paid_at, approved_by, notes,
+         paid_at, approved_by, notes, financial_account_id,
          created_by, updated_by, device_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       paymentId, input.supplierId, input.amountPesewas,
       input.paymentMethod, input.paymentReference?.trim() || null,
-      paidAt, input.actorWorkerId, input.notes?.trim() || null,
+      paidAt, input.actorWorkerId, input.notes?.trim() || null, cashFromAccountId,
       input.actorWorkerId, input.actorWorkerId, input.deviceId,
     );
+    if (isCash) {
+      recordTillCash(db, {
+        financialAccountId: cashFromAccountId, shiftId: booksRun ? null : input.cashFromShiftId,
+        amountPesewas: -input.amountPesewas,
+        sourceType: 'SUPPLIER_PAYMENT', sourceId: paymentId, happenedAt: paidAt,
+        actorWorkerId: input.actorWorkerId, deviceId: input.deviceId,
+      });
+    }
 
     const openInvoices = listOpenSupplierInvoices(db, input.supplierId);
     let plan: Array<{ supplierInvoiceId: string; amountPesewas: number }>;
@@ -414,6 +441,7 @@ export function recordSupplierPayment(
         paymentMethod: input.paymentMethod,
         paymentReference: input.paymentReference?.trim() || null,
         paidAt,
+        cashFromAccountId, cashFromShiftId: booksRun ? null : input.cashFromShiftId ?? null,
         totalAllocatedPesewas: totalAllocated,
         unallocatedPesewas: input.amountPesewas - totalAllocated,
         allocations: plan,

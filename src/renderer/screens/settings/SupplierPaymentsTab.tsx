@@ -13,7 +13,7 @@ import { useSession } from '../../store/session';
 import { useBankInUse } from '../../store/paymentSettings';
 import { formatMoneyWithCurrency, parseCedisToPesewas } from '../../../shared/lib/money';
 import type {
-  SupplierInvoiceRow, SupplierPaymentRow, SupplierStatementRow,
+  SupplierCashPlacesResponse, SupplierInvoiceRow, SupplierPaymentRow, SupplierStatementRow,
 } from '../../../shared/types/ipc';
 import { FeedbackBanner } from '../../components/FeedbackBanner';
 import { Button } from '../../components/ui/button';
@@ -325,6 +325,18 @@ function RecordPaymentModal({
   const method = PAYMENT_METHODS.find((m) => m.code === paymentMethod)!;
   const needsRef = method.needsRef;
 
+  // Cash has to say where it came from, so the right drawer expects less.
+  const [cashPlaces, setCashPlaces] = useState<SupplierCashPlacesResponse | null>(null);
+  const [cashFrom, setCashFrom] = useState('');
+  useEffect(() => {
+    void counter.supplierCashPlaces().then((r) => {
+      if (r.success) setCashPlaces(r.data);
+      else setErr(r.error);
+    });
+  }, []);
+  // Before the books start only an open drawer matters; with none open, nothing to ask.
+  const askCashFrom = paymentMethod === 'CASH' && !!cashPlaces?.places.length;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
@@ -332,6 +344,10 @@ function RecordPaymentModal({
     const amount = parseCedisToPesewas(amountStr);
     if (amount == null || amount <= 0) return setErr('Enter a valid amount in cedis (e.g. 250.00).');
     if (needsRef && !reference.trim()) return setErr(`${method.label} requires a reference number.`);
+
+    if (paymentMethod === 'CASH' && !cashPlaces) return setErr('Still checking where the cash can come from. Try again in a moment.');
+    if (askCashFrom && !cashFrom) return setErr('Choose where the cash came from.');
+    const place = askCashFrom ? cashPlaces!.places[Number(cashFrom)] : undefined;
 
     setBusy(true);
     // Store paidAt as the chosen date at noon UTC so it sorts predictably
@@ -344,6 +360,8 @@ function RecordPaymentModal({
       paymentReference: reference.trim() || null,
       paidAt: paidAtISO,
       notes: notes.trim() || null,
+      cashFromAccountId: place?.financialAccountId ?? null,
+      cashFromShiftId: place?.shiftId ?? null,
     });
     setBusy(false);
     if (!r.success) return setErr(r.error);
@@ -380,6 +398,16 @@ function RecordPaymentModal({
             ))}
           </NativeSelect>
         </Field>
+
+        {askCashFrom && (
+          <Field label="Where did the cash come from?">
+            <NativeSelect value={cashFrom} onChange={(e) => setCashFrom(e.target.value)}>
+              <option value="">Choose…</option>
+              {cashPlaces!.places.map((place, index) => <option key={place.label} value={index}>{place.label}</option>)}
+              {!cashPlaces!.booksStarted && <option value="other">Not from a till</option>}
+            </NativeSelect>
+          </Field>
+        )}
 
         <Field label={<>Reference{needsRef ? '' : ' (optional)'}</>}>
           <Input value={reference} onChange={(e) => setReference(e.target.value)}

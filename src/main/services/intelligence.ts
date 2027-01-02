@@ -561,6 +561,7 @@ function controlCandidates(db: DB, locationId: string, now: string): Intelligenc
   });
 
   for (const account of listFinancialAccounts(db, locationId)) {
+    if (account.inTransit) continue;
     const allowedDays = account.kind === 'TILL' ? 1 : 7;
     const ageDays = account.lastReconciledAt ? daysBetween(account.lastReconciledAt, now) : null;
     if ((ageDays ?? allowedDays + 1) <= allowedDays || Math.abs(account.balancePesewas) < 1000) continue;
