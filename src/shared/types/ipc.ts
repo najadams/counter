@@ -716,7 +716,8 @@ export interface SaleEditResponse extends SaleCorrectResponse {
 
 // --- supervisors' direct actions (owner's to-check list) ------------------
 
-export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT' | 'SHIFT_AUTO_CLOSED';
+export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT' | 'SHIFT_AUTO_CLOSED'
+  | 'CASH_MOVED' | 'DEPOSIT_SETTLED';
 export interface DirectActionRow {
   id: string; kind: DirectActionKind; entityId: string; saleId: string | null;
   workerId: string; workerName: string; summary: string; amountPesewas: number;
@@ -873,6 +874,10 @@ export const IPC_CHANNELS_S5 = {
   CASH_DROP_RECORD: 'cash-drop:record',
   CASH_DROP_LIST: 'cash-drop:list',
   CASH_DROP_GET_EXPECTED: 'cash-drop:get-expected',
+  MONEY_MOVE_PLACES: 'money-move:places',
+  MONEY_MOVE_RECORD: 'money-move:record',
+  MONEY_ON_THE_WAY: 'money-move:on-the-way',
+  MONEY_MOVE_SETTLE: 'money-move:settle',
   DRAWING_POLICY_LIST: 'drawing-policy:list',
   DRAWING_POLICY_UPSERT: 'drawing-policy:upsert',
   DRAWING_REPORT: 'drawing:report',
@@ -936,6 +941,45 @@ export interface CashDropListResponse {
 }
 export interface CashDropGetExpectedRequest { shiftId: string }
 export interface CashDropGetExpectedResponse { expectedCashPesewas: number }
+
+/** Moving till cash to the safe or the bank (moneyMoves.ts). No balances. */
+export interface MoneyMovePlace { id: string; name: string; kind: 'TILL' | 'SAFE' | 'BANK' | 'MOMO' | 'OTHER_CASH' }
+export interface MoneyMoveRow {
+  id: string; fromName: string; toName: string; amountPesewas: number; feePesewas: number;
+  occurredAt: string; carriedBy: string | null; reference: string | null; notes: string | null;
+  status: 'DONE' | 'ON_THE_WAY' | 'DEPOSITED' | 'RETURNED';
+  /** The supervisor or owner who approved it. */
+  movedBy: string; movedByName: string;
+}
+export interface MoneyMovePlacesRequest { shiftId: string | null }
+export interface MoneyMovePlacesResponse {
+  /** False: the books aren't started, so cash leaves as a plain cash drop. */
+  booksStarted: boolean;
+  till: MoneyMovePlace | null;
+  safes: MoneyMovePlace[];
+  banks: MoneyMovePlace[];
+  /** What has already left this shift's drawer. */
+  moves: MoneyMoveRow[];
+  /** What an owner paid from this drawer (negative) or put into it. */
+  ownerCash: TillCashRow[];
+}
+export interface TillCashRow { id: string; amountPesewas: number; sourceType: string; occurredAt: string }
+export interface MoneyMoveRecordRequest {
+  toFinancialAccountId: string; amountPesewas: number;
+  carriedBy?: string | null; notes?: string | null;
+  supervisorWorkerId: string; supervisorPin: string;
+}
+export interface MoneyMoveRecordResponse {
+  transferId: string; status: MoneyMoveRow['status']; expectedCashPesewas: number;
+}
+export interface MoneyOnTheWayResponse { moves: MoneyMoveRow[] }
+export interface MoneyMoveSettleRequest {
+  transferId: string; outcome: 'DEPOSITED' | 'RETURNED';
+  arrivedPesewas?: number; returnedToFinancialAccountId?: string;
+  reference?: string | null; notes?: string | null;
+  supervisorWorkerId: string; supervisorPin: string;
+}
+export interface MoneyMoveSettleResponse { missingPesewas: number }
 
 export type DrawingCategory = 'OWNER_DRAWING' | 'FAMILY_SUPPORT' | 'OWNER_SALARY' | 'OTHER_DRAWING';
 export type DrawingCadence = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'AD_HOC';
@@ -2511,6 +2555,7 @@ export interface ReturnListResponse { rows: ReturnListRow[] }
 
 export const IPC_CHANNELS_SUP_PAY = {
   SUPPLIER_PAYMENT_LIST: 'supplier-payment:list',
+  SUPPLIER_CASH_PLACES: 'supplier-payment:cash-places',
   SUPPLIER_PAYMENT_RECORD: 'supplier-payment:record',
   SUPPLIER_STATEMENTS_LIST: 'supplier-payment:statements',
   SUPPLIER_INVOICE_LIST: 'supplier-payment:invoice-list',
@@ -2553,7 +2598,13 @@ export interface SupplierPaymentRecordRequest {
   paidAt?: string | null;
   allocations?: Array<{ supplierInvoiceId: string; amountPesewas: number }>;
   notes?: string | null;
+  /** From SUPPLIER_CASH_PLACES, for a cash payment. */
+  cashFromAccountId?: string | null;
+  cashFromShiftId?: string | null;
 }
+/** A till or safe (books running), or an open shift's drawer (before that). */
+export interface SupplierCashPlace { financialAccountId: string | null; shiftId: string | null; label: string }
+export interface SupplierCashPlacesResponse { booksStarted: boolean; places: SupplierCashPlace[] }
 export interface SupplierPaymentRecordResponse {
   paymentId: string;
   newSupplierBalancePesewas: number;
@@ -3160,6 +3211,8 @@ export interface ManagementFinancialAccount {
   maskedIdentifier: string | null;
   allowNegative: boolean;
   active: boolean;
+  /** Cash on the way to the bank: shown, but never counted or paid from. */
+  inTransit: boolean;
   balancePesewas: number;
   lastReconciledAt: string | null;
 }
@@ -3211,9 +3264,13 @@ export interface ManagementAccountTransferRequest {
   fromFinancialAccountId: string;
   toFinancialAccountId: string;
   amountPesewas: number;
+  feePesewas?: number;
   occurredAt?: string;
   reference?: string | null;
   notes?: string | null;
+  carriedBy?: string | null;
+  /** Cash to a bank: skip "on the way", it is already deposited. */
+  alreadyInBank?: boolean;
   pin: string;
 }
 export interface ManagementAccountReconcileResponse {
@@ -3224,6 +3281,7 @@ export interface ManagementAccountReconcileResponse {
 export interface ManagementAccountTransferResponse {
   transferId: string;
   journalEntryId: string;
+  status: MoneyMoveRow['status'];
 }
 export interface ManagementExpenseCreateRequest {
   locationId?: string;

@@ -589,7 +589,13 @@ function buildKeptAndFree(
     if (!cashByCode.has(account.ledgerCode)) continue;
     const amount = cashByCode.get(account.ledgerCode)!;
     listedCodes.add(account.ledgerCode);
-    if (amount === 0 && (!account.active || (!bankInUse && account.kind === 'BANK'))) continue;
+    if (amount === 0 && (!account.active || account.inTransit || (!bankInUse && account.kind === 'BANK'))) continue;
+    if (account.inTransit) {
+      cashAccounts.push({
+        code: account.ledgerCode, label: account.name, amountPesewas: amount, note: 'Deposit not confirmed yet',
+      });
+      continue;
+    }
     // An empty account has nothing to count, so it is never flagged.
     const counted = amount === 0 || isRecentlyCounted(account, asOfDate);
     if (!counted) notCounted += Math.max(0, amount);
@@ -892,7 +898,8 @@ export function getManagementCashflow(
   const financing: ManagementLine[] = [];
   const transfers = db.prepare(
     `SELECT atx.id AS code,
-            f.name || ' → ' || t.name AS label,
+            f.name || ' → ' || t.name || CASE atx.status
+              WHEN 'ON_THE_WAY' THEN ' (on the way)' WHEN 'RETURNED' THEN ' (brought back)' ELSE '' END AS label,
             atx.amount_pesewas AS amountPesewas
        FROM account_transfers atx
        JOIN financial_accounts f ON f.id = atx.from_financial_account_id

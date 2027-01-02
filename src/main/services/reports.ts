@@ -18,7 +18,7 @@ import { extractInclusiveVat, inputTaxForCost, splitInclusiveVat, VAT_ENABLED, t
 import { listTaxPaymentsForPeriod, type TaxPaymentRow } from './taxPayments.js';
 import { creditPrincipalExpr } from './customerCredit.js';
 import { logAudit } from '../db/audit.js';
-import { cashFromSales, cashRefunded } from './drawerCash.js';
+import { cashFromSales, cashMovedNet, cashRefunded } from './drawerCash.js';
 
 const ALLOWED_ROLES = new Set(['OWNER', 'FOUNDER', 'SUPERVISOR']);
 
@@ -736,7 +736,8 @@ export function getReportsOverview(db: DB, input: GetReportsOverviewInput): Repo
       )
       .get(s.id) as { s: number };
     openTillExpected +=
-      s.openingCashPesewas + cashSales.s + debtPaymentsCash.s - drops.s - expenses.s - taxPaymentsCash.s;
+      s.openingCashPesewas + cashSales.s + debtPaymentsCash.s - drops.s - expenses.s - taxPaymentsCash.s
+      + cashMovedNet(db, s.id);
   }
 
   const lastClosed = db
@@ -2334,7 +2335,8 @@ function getOpenTillCashAsOf(db: DB, locationId: string, toExclusiveISO: string)
             AND paid_at < ?`,
       )
       .get(shift.id, toExclusiveISO) as { total: number }).total;
-    total += shift.openingCashPesewas + cashSales + debtPaymentsCash - drops - expenses - taxPaymentsCash;
+    total += shift.openingCashPesewas + cashSales + debtPaymentsCash - drops - expenses - taxPaymentsCash
+      + cashMovedNet(db, shift.id, toExclusiveISO);
   }
   return total;
 }

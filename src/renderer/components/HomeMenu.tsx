@@ -7,7 +7,7 @@
 
 import type { ReactNode } from 'react';
 import {
-  BanknoteArrowUpIcon, CircleCheckIcon, ClipboardCheckIcon, FileClockIcon, MessageCircleIcon, PackageCheckIcon,
+  BanknoteArrowUpIcon, CircleCheckIcon, LandmarkIcon, ClipboardCheckIcon, FileClockIcon, MessageCircleIcon, PackageCheckIcon,
   PackagePlusIcon, ReceiptTextIcon, ScaleIcon, ShoppingCartIcon, UserCheckIcon, UsersIcon, type LucideIcon,
 } from 'lucide-react';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
@@ -24,6 +24,10 @@ export interface HomeCounts extends NavCounts {
   oldestOrderAt: string | null;
   overdueVarianceCases: number;
   unresolvedVariancePesewas: number;
+  /** Cash taken for the bank that nobody has confirmed (supervisors and owners). */
+  depositsToConfirm: number;
+  depositsToConfirmPesewas: number;
+  oldestDepositAt: string | null;
 }
 
 export interface WaitingItem {
@@ -62,6 +66,10 @@ export function waitingItems({ isSenior, isOwner, counts, bills, now = Date.now(
     if (counts.reviewableStockRequests > 0) items.push({
       view: 'stockApprovals', icon: PackageCheckIcon, title: `${plural(counts.reviewableStockRequests, 'delivery', 'deliveries')} to approve`,
       detail: 'Stock doesn’t change until you approve.', action: 'Review',
+    });
+    if (counts.depositsToConfirm > 0) items.push({
+      view: 'moneyOut', icon: LandmarkIcon, title: `${plural(counts.depositsToConfirm, 'deposit')} to confirm`,
+      detail: `${formatMoneyWithCurrency(counts.depositsToConfirmPesewas)} on the way to the bank${counts.oldestDepositAt ? `, taken ${ago(counts.oldestDepositAt, now)}` : ''}`, action: 'Confirm',
     });
     if (counts.openVarianceCases > 0) items.push({
       view: 'varianceCases', icon: ScaleIcon, title: `${plural(counts.openVarianceCases, 'difference')} to check`,

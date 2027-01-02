@@ -14,6 +14,7 @@ import { verifyPin } from './workers.js';
 import { creditPrincipalExpr } from './customerCredit.js';
 import { VAT_ENABLED, inclusiveBaseSql, inputTaxForCost, vatForSale } from '../../shared/lib/vat.js';
 import { maybeOpenFinancialAccountVarianceCase } from './varianceCases.js';
+import { recordTillCash } from './tillCash.js';
 
 export type LedgerAccountClass = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'COGS' | 'EXPENSE';
 export type FinancialAccountKind = 'TILL' | 'SAFE' | 'BANK' | 'MOMO' | 'OTHER_CASH';
@@ -154,7 +155,7 @@ function accountByCode(db: DB, locationId: string, code: string): {
   return row;
 }
 
-function financialAccount(db: DB, id: string): {
+export function financialAccount(db: DB, id: string): {
   id: string;
   locationId: string;
   ledgerAccountId: string;
@@ -532,6 +533,8 @@ export interface FinancialAccountRow {
   active: boolean;
   balancePesewas: number;
   lastReconciledAt: string | null;
+  /** Cash between the shop and the bank (moneyMoves.ts). */
+  inTransit: boolean;
 }
 
 export interface LedgerAccountRow {
@@ -565,7 +568,7 @@ export function listFinancialAccounts(
     `SELECT fa.id, fa.location_id AS locationId, fa.ledger_account_id AS ledgerAccountId,
             la.code AS ledgerCode, fa.name, fa.kind, fa.provider,
             fa.masked_identifier AS maskedIdentifier,
-            fa.allow_negative AS allowNegative, fa.active,
+            fa.allow_negative AS allowNegative, fa.active, fa.in_transit AS inTransit,
             COALESCE(SUM(CASE WHEN je.status = 'POSTED'
                               THEN jl.debit_pesewas - jl.credit_pesewas ELSE 0 END), 0)
               AS balancePesewas,
@@ -581,11 +584,18 @@ export function listFinancialAccounts(
                             WHEN 'BANK' THEN 3 WHEN 'MOMO' THEN 4 ELSE 5 END,
                fa.name`,
   ).all(locationId, includeInactive ? 1 : 0).map((row) => {
-    const r = row as Omit<FinancialAccountRow, 'allowNegative' | 'active'> & {
-      allowNegative: number; active: number;
+    const r = row as Omit<FinancialAccountRow, 'allowNegative' | 'active' | 'inTransit'> & {
+      allowNegative: number; active: number; inTransit: number;
     };
-    return { ...r, allowNegative: r.allowNegative === 1, active: r.active === 1 };
+    return { ...r, allowNegative: r.allowNegative === 1, active: r.active === 1, inTransit: r.inTransit === 1 };
   }) as FinancialAccountRow[];
+}
+
+/** Money on the way to the bank isn't a place to count, rename or pay from. */
+function assertNotInTransit(db: DB, financialAccountId: string): void {
+  if (db.prepare('SELECT in_transit FROM financial_accounts WHERE id = ?').pluck().get(financialAccountId) === 1) {
+    throw new Error('Money on the way to the bank is settled by confirming the deposit.');
+  }
 }
 
 export function createFinancialAccount(
@@ -665,6 +675,7 @@ export function updateFinancialAccount(
     id: string; locationId: string; ledgerAccountId: string; active: number; ledgerName: string;
   } | undefined;
   if (!current) throw new Error('financial account not found');
+  assertNotInTransit(db, current.id);
   const nextActive = input.active ?? current.active === 1;
   if (!nextActive && current.active === 1) {
     const balance = financialAccountBalanceAsOf(db, current.id, '9999-12-31T23:59:59.999Z');
@@ -720,6 +731,7 @@ export function setPaymentAccountMapping(
   const locationId = input.locationId ?? DEFAULT_LOCATION_ID;
   const account = financialAccount(db, input.financialAccountId);
   if (account.locationId !== locationId) throw new Error('financial account belongs to another location');
+  assertNotInTransit(db, account.id);
   const exists = db.prepare('SELECT 1 FROM payment_methods WHERE code = ? AND active = 1')
     .get(input.paymentMethod);
   if (!exists) throw new Error(`unknown payment method ${input.paymentMethod}`);
@@ -784,71 +796,6 @@ export function financialAccountBalanceAsOf(
   ).get(...args) as { balance: number }).balance;
 }
 
-export function createAccountTransfer(
-  db: DB,
-  input: {
-    locationId?: string;
-    fromFinancialAccountId: string;
-    toFinancialAccountId: string;
-    amountPesewas: number;
-    occurredAt?: string;
-    reference?: string | null;
-    notes?: string | null;
-    actorWorkerId: string;
-    deviceId: string;
-  },
-): { transferId: string; journalEntryId: string } {
-  requireOwnerFounder(db, input.actorWorkerId);
-  if (!Number.isInteger(input.amountPesewas) || input.amountPesewas <= 0) {
-    throw new Error('transfer amount must be positive integer pesewas');
-  }
-  const locationId = input.locationId ?? DEFAULT_LOCATION_ID;
-  const from = financialAccount(db, input.fromFinancialAccountId);
-  const to = financialAccount(db, input.toFinancialAccountId);
-  if (from.locationId !== locationId || to.locationId !== locationId) {
-    throw new Error('transfer accounts must belong to the selected location');
-  }
-  if (from.id === to.id) throw new Error('transfer source and destination must differ');
-  const available = financialAccountBalanceAsOf(db, from.id);
-  if (!from.active || (available < input.amountPesewas && !db.prepare(
-    'SELECT allow_negative FROM financial_accounts WHERE id = ?',
-  ).pluck().get(from.id))) {
-    throw new Error(`transfer exceeds available balance (${available} pesewas)`);
-  }
-  const occurredAt = input.occurredAt ?? new Date().toISOString();
-  const transferId = `ft-${uuidv4()}`;
-  let journalEntryId = '';
-  db.transaction(() => {
-    journalEntryId = postJournal(db, {
-      locationId,
-      businessDate: businessDate(occurredAt),
-      occurredAt,
-      sourceType: 'ACCOUNT_TRANSFER',
-      sourceId: transferId,
-      postingType: 'TRANSFER',
-      description: `Transfer from ${from.name} to ${to.name}`,
-      actorWorkerId: input.actorWorkerId,
-      deviceId: input.deviceId,
-      lines: [
-        { ledgerAccountId: to.ledgerAccountId, debitPesewas: input.amountPesewas },
-        { ledgerAccountId: from.ledgerAccountId, creditPesewas: input.amountPesewas },
-      ],
-    }).journalEntryId;
-    db.prepare(
-      `INSERT INTO account_transfers (
-         id, location_id, from_financial_account_id, to_financial_account_id,
-         amount_pesewas, occurred_at, reference, notes, journal_entry_id,
-         created_by, updated_by, device_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      transferId, locationId, from.id, to.id, input.amountPesewas, occurredAt,
-      input.reference?.trim() || null, input.notes?.trim() || null, journalEntryId,
-      input.actorWorkerId, input.actorWorkerId, input.deviceId,
-    );
-  })();
-  return { transferId, journalEntryId };
-}
-
 export function recordOwnerContribution(
   db: DB,
   input: {
@@ -871,7 +818,13 @@ export function recordOwnerContribution(
   }
   const receivedAt = input.receivedAt ?? new Date().toISOString();
   const contributionId = `oc-${uuidv4()}`;
-  const journalEntryId = postJournal(db, {
+  const journalEntryId = db.transaction(() => {
+    recordTillCash(db, {
+      financialAccountId: account.id, amountPesewas: input.amountPesewas,
+      sourceType: 'OWNER_CONTRIBUTION', sourceId: contributionId, happenedAt: receivedAt,
+      actorWorkerId: input.actorWorkerId, deviceId: input.deviceId,
+    });
+    return postJournal(db, {
     locationId: account.locationId,
     businessDate: businessDate(receivedAt),
     occurredAt: receivedAt,
@@ -885,7 +838,8 @@ export function recordOwnerContribution(
       { ledgerAccountId: account.ledgerAccountId, debitPesewas: input.amountPesewas },
       { accountCode: LEDGER_CODES.OWNER_CAPITAL, creditPesewas: input.amountPesewas },
     ],
-  }).journalEntryId;
+    }).journalEntryId;
+  })();
   logAudit(db, {
     workerId: input.actorWorkerId,
     action: 'OWNER_CONTRIBUTION_RECORDED',
@@ -920,6 +874,7 @@ export function reconcileFinancialAccount(
     throw new Error('observed balance must be non-negative integer pesewas');
   }
   const account = financialAccount(db, input.financialAccountId);
+  assertNotInTransit(db, account.id);
   const reconciledAt = input.reconciledAt ?? new Date().toISOString();
   const expected = financialAccountBalanceAsOf(db, account.id, reconciledAt);
   const variance = input.observedPesewas - expected;
@@ -1118,7 +1073,7 @@ export function getFinancialDataQuality(
     ).all(locationId) as Array<{ id: string }>).map((r) => r.id),
   );
   for (const account of accounts) {
-    if (!everUsed.has(account.id) && account.balancePesewas === 0) continue;
+    if (account.inTransit || (!everUsed.has(account.id) && account.balancePesewas === 0)) continue;
     const maxAgeDays = account.kind === 'TILL' ? 1 : 7;
     const age = account.lastReconciledAt
       ? Math.floor((nowMs - new Date(account.lastReconciledAt).getTime()) / 86_400_000)
@@ -1778,6 +1733,11 @@ export function createBusinessExpense(
         input.paidAt ?? new Date().toISOString(), input.paymentReference?.trim() || null,
         input.notes?.trim() || null, journalEntryId, input.actorWorkerId, input.deviceId,
       );
+      recordTillCash(db, {
+        financialAccountId: input.financialAccountId, amountPesewas: -input.amountPesewas,
+        sourceType: 'BUSINESS_EXPENSE', sourceId: expenseId, happenedAt: input.incurredDate,
+        actorWorkerId: input.actorWorkerId, deviceId: input.deviceId,
+      });
     } else {
       createObligationRow(db, {
         locationId,
@@ -1910,6 +1870,11 @@ export function createLiabilityAgreement(
       input.startDate, input.endDate ?? null, input.notes?.trim() || null,
       journalEntryId, input.actorWorkerId, input.actorWorkerId, input.deviceId,
     );
+    recordTillCash(db, {
+      financialAccountId: input.receivedFinancialAccountId, amountPesewas: input.originalPrincipalPesewas,
+      sourceType: 'LOAN_RECEIPT', sourceId: agreementId, happenedAt: input.startDate,
+      actorWorkerId: input.actorWorkerId, deviceId: input.deviceId,
+    });
     input.schedule.forEach((row, index) => {
       obligationIds.push(createObligationRow(db, {
         locationId,
@@ -2036,6 +2001,11 @@ export function payObligation(
       allocationId, obligation.id, allocationId, account.id,
       principal, interest, paidAt, journalEntryId, input.actorWorkerId, input.deviceId,
     );
+    recordTillCash(db, {
+      financialAccountId: account.id, amountPesewas: -input.amountPesewas,
+      sourceType: 'OBLIGATION_PAYMENT', sourceId: allocationId, happenedAt: paidAt,
+      actorWorkerId: input.actorWorkerId, deviceId: input.deviceId,
+    });
     const newPaid = obligation.totalPaidPesewas + input.amountPesewas;
     db.prepare(
       `UPDATE obligations
@@ -2214,6 +2184,11 @@ export function registerFixedAsset(
       input.sourceFinancialAccountId ?? null, input.notes?.trim() || null,
       journalEntryId, input.actorWorkerId, input.actorWorkerId, input.deviceId,
     );
+    recordTillCash(db, {
+      financialAccountId: input.sourceFinancialAccountId, amountPesewas: -input.costPesewas,
+      sourceType: 'FIXED_ASSET', sourceId: fixedAssetId, happenedAt: input.acquiredDate,
+      actorWorkerId: input.actorWorkerId, deviceId: input.deviceId,
+    });
     if (!input.sourceFinancialAccountId) {
       createObligationRow(db, {
         locationId,
@@ -2431,6 +2406,11 @@ export function disposeFixedAsset(
       `${input.disposedDate}T12:00:00.000Z`, input.proceedsPesewas,
       input.notes?.trim() || null, new Date().toISOString(), input.actorWorkerId, asset.id,
     );
+    recordTillCash(db, {
+      financialAccountId: receiving?.id, amountPesewas: input.proceedsPesewas,
+      sourceType: 'ASSET_DISPOSAL', sourceId: asset.id, happenedAt: input.disposedDate,
+      actorWorkerId: input.actorWorkerId, deviceId: input.deviceId,
+    });
     logAudit(db, {
       workerId: input.actorWorkerId,
       action: 'FIXED_ASSET_DISPOSED', entityType: 'fixed_assets', entityId: asset.id,
@@ -2639,10 +2619,11 @@ export function postSupplierPaymentIfActive(
   const row = db.prepare(
     `SELECT sp.id, sp.amount_pesewas AS amountPesewas,
             sp.payment_method AS paymentMethod, sp.paid_at AS occurredAt,
-            sp.supplier_id AS supplierId
+            sp.supplier_id AS supplierId, sp.financial_account_id AS chosenAccountId
        FROM supplier_payments sp WHERE sp.id = ?`,
   ).get(supplierPaymentId) as {
     id: string; amountPesewas: number; paymentMethod: string; occurredAt: string; supplierId: string;
+    chosenAccountId: string | null;
   } | undefined;
   if (!row) return null;
   const allocations = db.prepare(
@@ -2686,7 +2667,9 @@ export function postSupplierPaymentIfActive(
   if (!isLedgerPostingEnabled(db, DEFAULT_LOCATION_ID)) return null;
   const allocatedTotal = allocations.reduce((sum, allocation) => sum + allocation.amountPesewas, 0);
   const advance = Math.max(0, row.amountPesewas - allocatedTotal);
-  const mapped = mappedFinancialAccount(db, DEFAULT_LOCATION_ID, row.paymentMethod, 'OUT');
+  const mapped = row.chosenAccountId
+    ? { financialAccountId: row.chosenAccountId, ledgerAccountId: financialAccount(db, row.chosenAccountId).ledgerAccountId }
+    : mappedFinancialAccount(db, DEFAULT_LOCATION_ID, row.paymentMethod, 'OUT');
   db.prepare(
     'UPDATE supplier_payments SET financial_account_id = ?, updated_at = ? WHERE id = ?',
   ).run(mapped.financialAccountId, new Date().toISOString(), row.id);

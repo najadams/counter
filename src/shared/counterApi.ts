@@ -209,6 +209,14 @@ export function createCounterApi(invoke: Invoke) {
       invoke<ipc.CashDropListResponse>(ipc.IPC_CHANNELS_S5.CASH_DROP_LIST, { shiftId }),
     getExpectedCash: (shiftId: string) =>
       invoke<ipc.CashDropGetExpectedResponse>(ipc.IPC_CHANNELS_S5.CASH_DROP_GET_EXPECTED, { shiftId }),
+    moneyMovePlaces: (shiftId: string | null) =>
+      invoke<ipc.MoneyMovePlacesResponse>(ipc.IPC_CHANNELS_S5.MONEY_MOVE_PLACES, { shiftId }),
+    recordMoneyMove: (req: ipc.MoneyMoveRecordRequest) =>
+      invoke<ipc.MoneyMoveRecordResponse>(ipc.IPC_CHANNELS_S5.MONEY_MOVE_RECORD, req),
+    moneyOnTheWay: () =>
+      invoke<ipc.MoneyOnTheWayResponse>(ipc.IPC_CHANNELS_S5.MONEY_ON_THE_WAY, {}),
+    settleMoneyMove: (req: ipc.MoneyMoveSettleRequest) =>
+      invoke<ipc.MoneyMoveSettleResponse>(ipc.IPC_CHANNELS_S5.MONEY_MOVE_SETTLE, req),
     listDrawingPolicies: () =>
       invoke<ipc.DrawingPolicyListResponse>(ipc.IPC_CHANNELS_S5.DRAWING_POLICY_LIST, {}),
     upsertDrawingPolicy: (req: ipc.DrawingPolicyUpsertRequest) =>
@@ -471,6 +479,8 @@ export function createCounterApi(invoke: Invoke) {
     // --- Supplier payments ---
     listSupplierPayments: (req: ipc.SupplierPaymentListRequest) =>
       invoke<ipc.SupplierPaymentListResponse>(ipc.IPC_CHANNELS_SUP_PAY.SUPPLIER_PAYMENT_LIST, req),
+    supplierCashPlaces: () =>
+      invoke<ipc.SupplierCashPlacesResponse>(ipc.IPC_CHANNELS_SUP_PAY.SUPPLIER_CASH_PLACES, {}),
     recordSupplierPayment: (req: ipc.SupplierPaymentRecordRequest) =>
       invoke<ipc.SupplierPaymentRecordResponse>(ipc.IPC_CHANNELS_SUP_PAY.SUPPLIER_PAYMENT_RECORD, req),
     listSupplierStatements: (req: ipc.SupplierStatementsListRequest) =>

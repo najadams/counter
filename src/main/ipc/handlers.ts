@@ -963,6 +963,13 @@ import {
   listDrawingPolicies, recordCashDrop, upsertDrawingPolicy,
 } from '../services/cashDrops.js';
 import {
+  listMoneyOnTheWay, listMovesFromShift, moneyMovePlaces, moveMoney, settleMoneyOnTheWay,
+} from '../services/moneyMoves.js';
+import type {
+  MoneyMovePlacesRequest, MoneyMovePlacesResponse, MoneyMoveRecordRequest, MoneyMoveRecordResponse,
+  MoneyMoveSettleRequest, MoneyMoveSettleResponse, MoneyOnTheWayResponse,
+} from '../../shared/types/ipc.js';
+import {
   generateDailySummary, getDailySummary, listRecentDailySummaries,
 } from '../services/dailySummaries.js';
 
@@ -1042,6 +1049,56 @@ export function registerSession5Handlers(
   ipcMain.handle(IPC_CHANNELS_S5.CASH_DROP_GET_EXPECTED, wrap<CashDropGetExpectedRequest, CashDropGetExpectedResponse>(
     (req) => { requireWorker(); return { expectedCashPesewas: getCurrentExpectedCash(db, req.shiftId) }; },
     IPC_CHANNELS_S5.CASH_DROP_GET_EXPECTED,
+  ));
+  // Moving till cash to the safe or the bank, and confirming deposits. A cashier
+  // may be signed in; the supervisor or owner approving gives their own PIN. No
+  // balances go out on these, only names.
+  ipcMain.handle(IPC_CHANNELS_S5.MONEY_MOVE_PLACES, wrap<MoneyMovePlacesRequest, MoneyMovePlacesResponse>(
+    (req) => {
+      requireWorker();
+      return {
+        ...moneyMovePlaces(db, { shiftId: req.shiftId }),
+        moves: req.shiftId ? listMovesFromShift(db, req.shiftId) : [],
+        ownerCash: req.shiftId ? listTillCash(db, req.shiftId) : [],
+      };
+    },
+    IPC_CHANNELS_S5.MONEY_MOVE_PLACES,
+  ));
+  ipcMain.handle(IPC_CHANNELS_S5.MONEY_MOVE_RECORD, wrap<MoneyMoveRecordRequest, MoneyMoveRecordResponse>(
+    (req) => {
+      const w = requireWorker();
+      const own = getOpenShift(db, w.workerId);
+      const till = moneyMovePlaces(db, { shiftId: own?.id ?? null }).till;
+      if (!own || !till) throw new Error('Open a shift on this till first.');
+      const moved = moveMoney(db, {
+        fromFinancialAccountId: till.id, toFinancialAccountId: req.toFinancialAccountId,
+        amountPesewas: req.amountPesewas, carriedBy: req.carriedBy, notes: req.notes,
+        actorWorkerId: req.supervisorWorkerId, pin: req.supervisorPin,
+        signedInWorkerId: w.workerId, deviceId: currentDeviceId(deviceId),
+      });
+      return { transferId: moved.transferId, status: moved.status, expectedCashPesewas: getCurrentExpectedCash(db, own.id) };
+    },
+    IPC_CHANNELS_S5.MONEY_MOVE_RECORD,
+  ));
+  ipcMain.handle(IPC_CHANNELS_S5.MONEY_ON_THE_WAY, wrap<unknown, MoneyOnTheWayResponse>(
+    () => {
+      const w = requireWorker();
+      return { moves: ['SUPERVISOR', 'OWNER', 'FOUNDER'].includes(w.role) ? listMoneyOnTheWay(db) : [] };
+    },
+    IPC_CHANNELS_S5.MONEY_ON_THE_WAY,
+  ));
+  ipcMain.handle(IPC_CHANNELS_S5.MONEY_MOVE_SETTLE, wrap<MoneyMoveSettleRequest, MoneyMoveSettleResponse>(
+    (req) => {
+      requireWorker();
+      const { missingPesewas } = settleMoneyOnTheWay(db, {
+        transferId: req.transferId, outcome: req.outcome, arrivedPesewas: req.arrivedPesewas,
+        returnedToFinancialAccountId: req.returnedToFinancialAccountId,
+        reference: req.reference, notes: req.notes,
+        actorWorkerId: req.supervisorWorkerId, pin: req.supervisorPin, deviceId: currentDeviceId(deviceId),
+      });
+      return { missingPesewas };
+    },
+    IPC_CHANNELS_S5.MONEY_MOVE_SETTLE,
   ));
   ipcMain.handle(IPC_CHANNELS_S5.DRAWING_POLICY_LIST, wrap<unknown, DrawingPolicyListResponse>(
     () => { requireWorker(); return { policies: listDrawingPolicies(db) }; },
@@ -1584,7 +1641,7 @@ export function registerSession11Handlers(
           canStart: reason == null,
           reason,
           bankInUse: getPaymentSettings(db).bankInUse,
-          accounts: listFinancialAccounts(db).map((account) => ({
+          accounts: listFinancialAccounts(db).filter((account) => !account.inTransit).map((account) => ({
             id: account.id, name: account.name, kind: account.kind,
           })),
         };
@@ -2796,6 +2853,9 @@ import {
   getSupplierStatementLines, listSupplierInvoices,
   listSupplierPayments, listSupplierStatements, recordSupplierPayment,
 } from '../services/supplierPaymentsAdmin.js';
+import { listTillCash, supplierCashPlaces } from '../services/tillCash.js';
+import { isLedgerPostingEnabled } from '../services/ledger.js';
+import type { SupplierCashPlacesResponse } from '../../shared/types/ipc.js';
 
 export function registerSupplierPaymentsHandlers(
   ipcMain: IpcRegistrar,
@@ -2806,6 +2866,19 @@ export function registerSupplierPaymentsHandlers(
     wrap<SupplierPaymentListRequest, SupplierPaymentListResponse>(
       (req) => { requireWorker(); return listSupplierPayments(db, req ?? {}); },
       IPC_CHANNELS_SUP_PAY.SUPPLIER_PAYMENT_LIST,
+    ),
+  );
+
+  ipcMain.handle(IPC_CHANNELS_SUP_PAY.SUPPLIER_CASH_PLACES,
+    wrap<unknown, SupplierCashPlacesResponse>(
+      () => {
+        requireWorker();
+        return {
+          booksStarted: isLedgerPostingEnabled(db, DEFAULT_LOCATION_ID),
+          places: supplierCashPlaces(db, DEFAULT_LOCATION_ID),
+        };
+      },
+      IPC_CHANNELS_SUP_PAY.SUPPLIER_CASH_PLACES,
     ),
   );
 
@@ -2821,6 +2894,8 @@ export function registerSupplierPaymentsHandlers(
           paidAt: req.paidAt ?? null,
           allocations: req.allocations,
           notes: req.notes ?? null,
+          cashFromAccountId: req.cashFromAccountId ?? null,
+          cashFromShiftId: req.cashFromShiftId ?? null,
           actorWorkerId: w.workerId,
           deviceId,
         });
@@ -2925,7 +3000,6 @@ import { recordTaxPayment } from '../services/taxPayments.js';
 import {
   activateFinancialCutover,
   authorizeFinancialAccess,
-  createAccountTransfer,
   createBusinessExpense,
   createFinancialAccount,
   updateFinancialAccount,
@@ -3352,9 +3426,7 @@ export function registerReportsHandlers(
     wrap<ManagementAccountTransferRequest, ManagementAccountTransferResponse>(
       (req) => {
         const w = requireWorker();
-        return createAccountTransfer(db, {
-          ...req, actorWorkerId: w.workerId, deviceId: _deviceId,
-        });
+        return moveMoney(db, { ...req, actorWorkerId: w.workerId, deviceId: _deviceId });
       },
       IPC_CHANNELS_REPORTS.MANAGEMENT_ACCOUNT_TRANSFER,
     ),

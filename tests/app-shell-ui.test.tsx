@@ -159,6 +159,7 @@ describe('Waiting for you', () => {
     pendingOrders: 2, oldestOrderAt: '2026-12-30T09:46:00Z', myVoidRequests: 1, reviewableVoidRequests: 1,
     myStockRequests: 1, reviewableStockRequests: 3, openVarianceCases: 2, overdueVarianceCases: 1,
     unresolvedVariancePesewas: 6400, uncheckedSupervisorActions: 4,
+    depositsToConfirm: 1, depositsToConfirmPesewas: 80000, oldestDepositAt: '2026-12-30T08:00:00Z',
   };
   const bills = { overdueCount: 1, overduePesewas: 25000, dueNext7DaysCount: 0, dueNext7DaysPesewas: 0, missingDueDateCount: 2 };
   const list = (role: 'cashier' | 'supervisor' | 'owner', counts = ALL) => waitingItems({
@@ -167,8 +168,8 @@ describe('Waiting for you', () => {
 
   it('gives each role its own list', () => {
     expect(list('cashier').map((i) => i.view)).toEqual(['pendingOrders', 'void', 'stock']);
-    expect(list('supervisor').map((i) => i.view)).toEqual(['pendingOrders', 'voidApprovals', 'stockApprovals', 'varianceCases']);
-    expect(list('owner').map((i) => i.view)).toEqual(['pendingOrders', 'voidApprovals', 'stockApprovals', 'varianceCases', 'supervisorActions', 'reports']);
+    expect(list('supervisor').map((i) => i.view)).toEqual(['pendingOrders', 'voidApprovals', 'stockApprovals', 'moneyOut', 'varianceCases']);
+    expect(list('owner').map((i) => i.view)).toEqual(['pendingOrders', 'voidApprovals', 'stockApprovals', 'moneyOut', 'varianceCases', 'supervisorActions', 'reports']);
   });
 
   it('says what is waiting in plain words', () => {
@@ -176,8 +177,9 @@ describe('Waiting for you', () => {
     expect(owner[0]).toMatchObject({ title: '2 WhatsApp orders', detail: 'Oldest came in 14 minutes ago' });
     expect(owner[1]!.title).toBe('1 sale to cancel');
     expect(owner[2]!.title).toBe('3 deliveries to approve');
-    expect(owner[3]!.detail).toBe('GHS 64.00 unresolved, 1 overdue');
-    expect(owner[5]).toMatchObject({ title: '1 bill overdue, GHS 250.00', detail: '2 with no due date' });
+    expect(owner[3]).toMatchObject({ title: '1 deposit to confirm', detail: 'GHS 800.00 on the way to the bank, taken 2 hours ago' });
+    expect(owner[4]!.detail).toBe('GHS 64.00 unresolved, 1 overdue');
+    expect(owner[6]).toMatchObject({ title: '1 bill overdue, GHS 250.00', detail: '2 with no due date' });
   });
 
   it('never says nothing is waiting before it has checked, or when it could not', () => {

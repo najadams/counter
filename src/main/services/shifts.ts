@@ -11,7 +11,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { logAudit } from '../db/audit.js';
 import { isLedgerPostingEnabled, mappedFinancialAccount } from './ledger.js';
 import { assertNoPendingVoidRequestsForShift } from './voids.js';
-import { cashFromSales, cashRefunded } from './drawerCash.js';
+import { cashFromSales, cashMovedNet, cashRefunded } from './drawerCash.js';
 import { maybeOpenTillVarianceCase } from './varianceCases.js';
 
 export interface OpenShiftInput {
@@ -214,7 +214,8 @@ export function submitClosingCount(
 /**
  * Cash the books expect in the drawer at the end of a shift:
  *   opening + cash sales + cash debt payments - cash refunds - drops
- *   - petty cash - cash tax. (Cash sales and refunds: drawerCash.ts.)
+ *   - petty cash - cash tax + money moved in less moved out.
+ *   (Cash sales, refunds and money moves: drawerCash.ts.)
  *
  * Extracted so the owner close-out can show the same number the close will
  * reconcile against — a preview computed any other way would disagree with
@@ -275,7 +276,8 @@ export function expectedCashForShift(
     - refunds
     - cashDropsRow.total
     - expensesRow.total
-    - taxPaymentsCashRow.total;
+    - taxPaymentsCashRow.total
+    + cashMovedNet(db, shiftId);
   return expected;
 }
 

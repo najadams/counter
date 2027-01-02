@@ -1501,3 +1501,53 @@ The usual shift-close backups run. With no shift open, a waiting update can inst
 (§16).
 
 Verify with `npx vitest --run tests/auto-close-shifts.test.ts tests/print-and-shift-settings-ui.test.tsx`.
+
+## 24. Moving money: till, safe, bank, MoMo
+
+`src/main/services/moneyMoves.ts`, migration 0062. A move is never income or a
+cost; only a charge is (bank fees). It needs the shop's books started (§18).
+
+**The cashier's drawer stays right.** A move out of a till with an open shift
+names that shift (`account_transfers.from_shift_id`, `to_shift_id` for cash coming
+in), and the drawer stops expecting the cash at once. Every place that works out
+drawer cash adds `cashMovedNet()` (`drawerCash.ts`): shift close, Money out,
+"Cash in tills", the position report. Add it to any new one. The limit is what the
+drawer should hold; for other places, the account's balance. A past-dated move
+from before the shift opened leaves the drawer alone.
+
+**So do an owner's payments** (`src/main/services/tillCash.ts`, table
+`till_cash_entries`). Cash paid from a till to a supplier, for a cost, bill or
+equipment, and a loan, sale of equipment or the owner's own money put into it,
+is tied to the shift open on that till and counted in `cashMovedNet()`. It
+refuses more than the drawer should hold. A payment dated before the shift
+opened, or from a till with no open shift, leaves drawers alone. Any new way to
+pay from an account must call `recordTillCash` in its own transaction. Cash to a
+supplier asks *Where did the cash come from?*; before the books start that lists
+the open shifts, and an owner's cost means the one open shift (refused when
+several are open). The cashier sees these in Money out, without names. The table
+isn't synced: the payments themselves are.
+
+**On the way to the bank.** Cash going to a bank is `ON_THE_WAY` until someone
+confirms it, and sits in its own account (`financial_accounts.in_transit`), so it
+stays in the shop's total. Then, once only:
+
+- **It reached the bank** (`DEPOSITED`), with the slip number. Less than was sent
+  needs an owner and a note; the rest is a loss (`CASH_OVER_SHORT`).
+- **It came back** (`RETURNED`), to the safe, or for an owner to the open till.
+
+An owner can tick *It is already in the bank* to skip this. The on-the-way account
+is never counted, renamed or paid from.
+
+| Who | May |
+|---|---|
+| Supervisor (PIN) | Move cash from an open till to the safe or a bank; confirm a deposit another person approved. Both go on the owner's **Staff actions**. |
+| Owner, founder (PIN) | Everything, including charges, past dates and their own deposits |
+
+Supervisors never see balances on these screens.
+
+**Where:** Money out → Drawings & cash → *Cash moved out* asks where it is going
+and who is taking it; before the books start it is still a plain cash drop.
+Reports → Money → *Move money* is the owner's form. *Money on the way to the bank*
+shows on both, and Home lists deposits to confirm for supervisors and owners.
+
+Verify with `npx vitest --run tests/moneyMoves.test.ts tests/tillCash.test.ts tests/money-moves-ui.test.tsx tests/cashDrops.test.ts tests/ownerManagementPack.test.ts`.

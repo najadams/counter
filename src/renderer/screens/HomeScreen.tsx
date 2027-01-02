@@ -25,7 +25,7 @@ import { UpdateBanner } from '../components/UpdateBanner';
 import { ActivationHealthBanner } from '../components/ActivationHealthBanner';
 import { formatMoney, formatMoneyWithCurrency, parseCedisToPesewas } from '../../shared/lib/money';
 import type {
-  ShiftCloseBackupResult, AccessInfoResponse, ManagementHomeWarningsResponse,
+  ShiftCloseBackupResult, AccessInfoResponse, ManagementHomeWarningsResponse, MoneyMoveRow,
 } from '../../shared/types/ipc';
 import SaleScreen from './SaleScreen';
 import VoidSaleScreen from './VoidSaleScreen';
@@ -58,7 +58,7 @@ import { Input } from '../components/ui/input';
 import { useVocabulary } from '../store/business';
 
 
-type CountName = 'voids' | 'stock' | 'staff' | 'variance' | 'bills' | 'orders';
+type CountName = 'voids' | 'deposits' | 'stock' | 'staff' | 'variance' | 'bills' | 'orders';
 
 export default function HomeScreen({ onReactivate }: { onReactivate?: () => void } = {}) {
   const words = useVocabulary();
@@ -97,6 +97,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
   const isOwner = workerRole === 'OWNER' || workerRole === 'FOUNDER';
   // Supervisors' direct voids, edits and deliveries the owner hasn't checked.
   const [uncheckedSupervisorActions, setUncheckedSupervisorActions] = useState(0);
+  const [deposits, setDeposits] = useState<MoneyMoveRow[]>([]);
   // The cart store outlives SaleScreen, so leaving for home keeps an unfinished
   // sale. The Friendly menu offers "Continue sale" while lines remain.
   const cartItemCount = useCart((s) => s.lines.reduce((n, l) => n + l.quantity, 0));
@@ -123,6 +124,14 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     const onFocus = () => void refresh(); window.addEventListener('focus', onFocus);
     return () => { cancelled = true; window.clearInterval(interval); window.removeEventListener('focus', onFocus); };
   }, [view]);
+
+  useEffect(() => {
+    if (!isSenior) return;
+    let cancelled = false;
+    async function refresh() { const result = await counter.moneyOnTheWay(); if (cancelled) return; noteCheck('deposits', result.success); if (result.success) setDeposits(result.data.moves); }
+    void refresh(); const interval = window.setInterval(() => void refresh(), 10_000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [isSenior, view]);
 
   useEffect(() => {
     if (!isOwner) return;
@@ -281,8 +290,11 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
     overdueVarianceCases: varianceCounts.overdueCount,
     unresolvedVariancePesewas: varianceCounts.unresolvedPesewas,
     uncheckedSupervisorActions,
+    depositsToConfirm: deposits.length,
+    depositsToConfirmPesewas: deposits.reduce((sum, move) => sum + move.amountPesewas, 0),
+    oldestDepositAt: deposits[0]?.occurredAt ?? null,
   };
-  const needed: CountName[] = ['orders', 'voids', 'stock', ...(isSenior ? ['variance' as const] : []), ...(isOwner ? ['staff' as const, 'bills' as const] : [])];
+  const needed: CountName[] = ['orders', 'voids', 'stock', ...(isSenior ? ['variance' as const, 'deposits' as const] : []), ...(isOwner ? ['staff' as const, 'bills' as const] : [])];
   const checkState = needed.some((n) => checks[n] === 'failed') ? 'failed' : needed.every((n) => checks[n]) ? 'done' : 'checking';
   const shell = (content: ReactNode) => (
     <AppShell

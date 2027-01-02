@@ -6,12 +6,12 @@ import { runMigrations } from '../src/main/db/migrations';
 import { runSeed } from '../src/main/db/seed';
 import { openShift } from '../src/main/services/shifts';
 import { completeSaleCore } from '../src/main/services/sales';
+import { moveMoney } from '../src/main/services/moneyMoves';
 import { VAT_ENABLED, inputTaxForCost, vatForSale } from '../src/shared/lib/vat';
 import { setPaymentSettings } from '../src/main/services/paymentSettings';
 import { createSaleVoidRequest, reviewSaleVoidRequest } from '../src/main/services/voids';
 import {
   activateFinancialCutover,
-  createAccountTransfer,
   createBusinessExpense,
   createFinancialAccount,
   createLiabilityAgreement,
@@ -328,11 +328,11 @@ describe('owner management ledger foundation', () => {
     const bank = (db.prepare(
       "SELECT id FROM financial_accounts WHERE ledger_account_id = ?",
     ).get(ledgerAccountId('CASH_BANK_DEFAULT')) as { id: string }).id;
-    createAccountTransfer(db, {
+    moveMoney(db, {
+      alreadyInBank: true,
       fromFinancialAccountId: till,
       toFinancialAccountId: bank,
       amountPesewas: 2000,
-      occurredAt: `${addDays(cutoverDate, 1)}T12:00:00.000Z`,
       actorWorkerId: OWNER,
       pin: PIN,
       deviceId: DEVICE,
@@ -340,8 +340,8 @@ describe('owner management ledger foundation', () => {
     const cash = getManagementCashflow(db, {
       actorWorkerId: OWNER, pin: PIN, deviceId: DEVICE,
       locationId: LOCATION,
-      fromDate: addDays(cutoverDate, 1),
-      toDate: addDays(cutoverDate, 1),
+      fromDate: cutoverDate,
+      toDate: cutoverDate,
     });
     expect(cash.transferLines).toHaveLength(1);
     expect(cash.netExternalCashflowPesewas).toBe(0);

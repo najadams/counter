@@ -27,7 +27,8 @@ import {
 const SENIOR_ROLES = new Set(['SUPERVISOR', 'OWNER', 'FOUNDER']);
 const OWNER_ROLES = new Set(['OWNER', 'FOUNDER']);
 
-export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT' | 'SHIFT_AUTO_CLOSED';
+export type DirectActionKind = 'SALE_VOID' | 'SALE_EDIT' | 'SALE_PRICE' | 'STOCK_RECEIPT' | 'SHIFT_AUTO_CLOSED'
+  | 'CASH_MOVED' | 'DEPOSIT_SETTLED';
 
 export interface DirectActionRow {
   id: string;
