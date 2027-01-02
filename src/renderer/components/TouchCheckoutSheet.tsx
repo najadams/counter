@@ -23,6 +23,8 @@ import { Input } from './ui/input';
 import { Kbd } from './ui/kbd';
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
+import { cashSuggestions } from '../../shared/lib/cashSuggestions';
+import { useIsTablet, useIsTouch } from '../hooks/useIsTouch';
 import { NumberPad } from './friendly/NumberPad';
 import { TaskIllustration } from './friendly/TaskIllustration';
 import { useVocabulary } from '../store/business';
@@ -56,6 +58,10 @@ type Tab = 'CASH' | 'MOMO' | 'CREDIT';
 
 export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
   const words = useVocabulary();
+  const isTouch = useIsTouch();
+  // On a tablet the number pad sits beside the field, so the tablet's own
+  // keyboard must not come up over it. Attached keyboards still type.
+  const isTablet = useIsTablet();
   const [tab, setTab] = useState<Tab>(p.initialMethod === 'CREDIT' ? 'CREDIT' : p.initialMethod?.startsWith('MOMO_') ? 'MOMO' : 'CASH');
   const [cashRaw, setCashRaw] = useState(formatMoney(p.totalPesewas)); // exact preset
   const [refRaw, setRefRaw] = useState(p.paymentReference);
@@ -92,7 +98,10 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
     (tab === 'CREDIT' && !!p.customer && !p.customer.cashOnly);
 
   function pressKey(k: string): void {
-    setCashRaw((cur) => {
+    const pristine = cashPristine;
+    setCashPristine(false);
+    setCashRaw((prev) => {
+      const cur = pristine && k !== '⌫' ? '' : prev;
       if (k === '⌫') return cur.slice(0, -1);
       if (k === '.') return cur.includes('.') ? cur : (cur === '' ? '0.' : cur + '.');
       return cur === '0' ? k : cur + k;
@@ -103,6 +112,30 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
     setCashPristine(false);
     setCashRaw(next);
   }
+
+  // One tap for the notes the customer is likely to hand over.
+  // On a tablet the exact amount shares the row; elsewhere it has its own button.
+  const amounts = isTouch ? cashSuggestions(p.totalPesewas) : [];
+  const exactInRow = isTablet && FRIENDLY_UI_ENABLED;
+  const suggestions = exactInRow || amounts.length > 0 ? (
+    <div role="group" aria-label="Customer gives" className={`grid gap-2 ${exactInRow ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-3'}`}>
+      {exactInRow && (
+        <Button size="xl" className="min-h-14 rounded-xl px-1 text-lg"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => { setCashRaw(formatMoney(p.totalPesewas)); setCashPristine(true); }}
+          aria-label={`Exact amount, ${formatMoney(p.totalPesewas)}`}>
+          Exact
+        </Button>
+      )}
+      {amounts.map((amount) => (
+        <Button key={amount} size="xl" className="min-h-14 rounded-xl px-1 font-mono text-lg tnum"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => { setCashRaw(formatMoney(amount)); setCashPristine(true); }}>
+          {formatMoney(amount)}
+        </Button>
+      ))}
+    </div>
+  ) : null;
 
   const close = () => { if (!p.submitting) p.onClose(); };
   // Only the topmost dialog gets F-keys, so while New customer is open these
@@ -146,6 +179,9 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
   );
 
   if (FRIENDLY_UI_ENABLED) {
+    // A tablet held sideways is short: the Total moves into the header and the
+    // buttons lose their key chips, so Change to give shows without scrolling.
+    const showKeys = p.keyboardShortcuts && !isTablet;
     const methodBtn = (t: Tab, label: string, art: 'cash' | 'momo' | 'credit', hot: string): JSX.Element => (
       <button
         type="button"
@@ -153,14 +189,28 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
         aria-pressed={t === tab}
         aria-label={label}
         className={[
-          'min-h-24 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 px-2 py-2 text-xl font-semibold',
+          'rounded-2xl border-2 flex items-center justify-center px-2 text-xl font-semibold',
+          isTablet ? 'min-h-16 gap-3 py-1.5 short:min-h-12 short:py-0' : 'min-h-24 flex-col gap-1 py-2',
           t === tab ? 'border-accent bg-accent/15 text-text-primary' : 'border-border bg-bg-elevated text-text-primary hover:border-border-strong',
         ].join(' ')}
       >
-        <TaskIllustration name={art} size={48} />
+        <TaskIllustration name={art} size={isTablet ? 40 : 48} />
         <span>{label}</span>
-        {p.keyboardShortcuts && <span aria-hidden className="hidden sm:inline-flex"><Kbd>{hot}</Kbd></span>}
+        {showKeys && <span aria-hidden className="hidden sm:inline-flex"><Kbd>{hot}</Kbd></span>}
       </button>
+    );
+    const totalFigure = (
+      <div className={`flex items-baseline gap-3 ${isTablet ? '' : 'justify-between'}`}>
+        <span className="text-2xl font-semibold">Total</span>
+        <span className="text-right">
+          <span className="block font-mono tnum text-3xl sm:text-4xl font-bold text-accent whitespace-nowrap">{formatMoneyWithCurrency(p.totalPesewas)}</span>
+          {vat && p.totalPesewas > 0 && (
+            <span className="block text-base text-text-secondary">
+              incl. VAT <span className="font-mono tnum">{formatMoney(vat.vatPesewas + vat.nhilPesewas + vat.getfundPesewas)}</span>
+            </span>
+          )}
+        </span>
+      </div>
     );
     // A bottom sheet on a phone, a centred card from the small breakpoint up.
     return (
@@ -169,26 +219,17 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
           showCloseButton={false}
           className="w-full sm:w-[min(56rem,calc(100%-3rem))] max-h-[94dvh] gap-0 overflow-hidden rounded-t-3xl rounded-b-none bg-bg-surface p-0 sm:rounded-3xl max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:data-starting-style:translate-y-8 max-sm:data-starting-style:scale-100"
         >
-          <div className="shrink-0 px-5 py-3 border-b border-border flex flex-wrap items-center justify-between gap-3">
-            <DialogTitle className="text-2xl sm:text-3xl font-bold">Take payment</DialogTitle>
+          <div className={`shrink-0 px-5 py-3 border-b border-border flex items-center justify-between gap-3 ${isTablet ? 'short:py-1.5' : 'flex-wrap'}`}>
+            <DialogTitle className={`text-2xl font-bold ${isTablet ? 'max-md:sr-only md:text-3xl' : 'sm:text-3xl'}`}>Take payment</DialogTitle>
+            {isTablet && totalFigure}
             <Button type="button" size="xl" onClick={close} disabled={p.submitting} className="rounded-xl border-2 border-border text-lg">
-              Back to cart {p.keyboardShortcuts && <span aria-hidden className="hidden sm:inline-flex"><Kbd>Esc</Kbd></span>}
+              Back to cart {showKeys && <span aria-hidden className="hidden sm:inline-flex"><Kbd>Esc</Kbd></span>}
             </Button>
           </div>
 
-          <div className="min-h-0 overflow-y-auto p-5 friendly-checkout-body">
-          <fieldset disabled={p.submitting} className="min-w-0 flex flex-col gap-4">
-          <div className="rounded-2xl bg-bg-elevated border-2 border-border px-5 py-3 flex items-baseline justify-between gap-3">
-            <span className="text-2xl font-semibold">Total</span>
-            <span className="text-right">
-              <span className="block font-mono tnum text-3xl sm:text-4xl font-bold text-accent whitespace-nowrap">{formatMoneyWithCurrency(p.totalPesewas)}</span>
-              {vat && p.totalPesewas > 0 && (
-                <span className="block text-base text-text-secondary">
-                  incl. VAT <span className="font-mono tnum">{formatMoney(vat.vatPesewas + vat.nhilPesewas + vat.getfundPesewas)}</span>
-                </span>
-              )}
-            </span>
-          </div>
+          <div className={`min-h-0 overflow-y-auto friendly-checkout-body ${isTablet ? 'p-4 short:p-3' : 'p-5'}`}>
+          <fieldset disabled={p.submitting} className="min-w-0 flex flex-col gap-4 short:gap-2">
+          {!isTablet && <div className="rounded-2xl bg-bg-elevated border-2 border-border px-5 py-3">{totalFigure}</div>}
 
           <div role="group" aria-label="How is the customer paying?" className="grid grid-cols-3 gap-2">
             {methodBtn('CASH', 'Cash', 'cash', 'F4')}
@@ -197,19 +238,19 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
           </div>
 
           {tab === 'CASH' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-              <div className="flex flex-col gap-3">
-              <label htmlFor="checkout-cash" className="text-xl font-semibold">Money received</label>
-              <div className="flex flex-col items-stretch gap-3">
-                <Input className="flex-1 border-2 rounded-xl text-4xl font-mono tnum text-right h-auto py-3 px-4"
+            <div className={`grid items-start ${isTablet ? 'grid-cols-2 gap-3 md:gap-5' : 'grid-cols-1 gap-5 md:grid-cols-2'}`}>
+              <div className="flex flex-col gap-3 short:gap-2">
+              <label htmlFor="checkout-cash" className="text-xl font-semibold short:sr-only">Money received</label>
+              <div className="flex flex-col items-stretch gap-3 short:gap-2">
+                <Input className="flex-1 border-2 rounded-xl text-4xl font-mono tnum text-right h-auto py-3 px-4 short:py-1"
                   id="checkout-cash"
                   autoFocus
                   value={cashRaw}
                   onChange={(e) => { setCashPristine(false); setCashRaw(e.target.value); }}
                   onFocus={(e) => e.target.select()}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmAndComplete(); } }}
-                  inputMode="decimal" />
-                <Button
+                  inputMode={isTablet ? 'none' : 'decimal'} />
+                {!isTablet && <Button
                   type="button"
                   size="xl"
                   onMouseDown={(e) => e.preventDefault()}
@@ -217,11 +258,12 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
                   className="rounded-xl border-2 border-border text-lg"
                 >
                   <span>Exact amount (<span className="font-mono tnum">{formatMoney(p.totalPesewas)}</span>)</span>
-                </Button>
+                </Button>}
+                {suggestions}
               </div>
               <div
                 aria-live="polite"
-                className={`rounded-2xl border-2 px-5 py-3 flex flex-wrap items-baseline justify-between gap-x-3 ${change != null && change < 0 ? 'border-danger bg-danger/10' : 'border-success bg-success/10'}`}
+                className={`rounded-2xl border-2 px-5 py-3 short:py-1.5 flex flex-wrap items-baseline justify-between gap-x-3 ${change != null && change < 0 ? 'border-danger bg-danger/10' : 'border-success bg-success/10'}`}
               >
                 {change != null && change < 0 ? (
                   <>
@@ -247,9 +289,9 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
           )}
 
           {tab === 'MOMO' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+            <div className={`grid items-start ${isTablet ? 'grid-cols-2 gap-3 md:gap-5' : 'grid-cols-1 gap-5 md:grid-cols-2'}`}>
               <div className="flex flex-col gap-3">
-              <div role="group" aria-label="MoMo network" className="grid grid-cols-3 gap-2">
+              <div role="group" aria-label="MoMo network" className={`grid gap-2 ${isTablet ? 'grid-cols-1 md:grid-cols-3' : 'grid-cols-3'}`}>
                 {(['MOMO_MTN', 'MOMO_VODAFONE', 'MOMO_AIRTELTIGO'] as const).map((m) => (
                   <button
                     key={m}
@@ -257,7 +299,7 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
                     aria-pressed={m === momoProvider}
                     onClick={() => setMomoProvider(m)}
                     className={[
-                      'min-h-14 rounded-xl border-2 text-xl font-semibold',
+                      'min-h-14 short:min-h-12 rounded-xl border-2 text-xl font-semibold',
                       m === momoProvider ? 'bg-accent/15 border-accent text-text-primary' : 'border-border bg-bg-elevated text-text-primary',
                     ].join(' ')}
                   >
@@ -273,7 +315,7 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
                 value={refRaw}
                 onChange={(e) => setRefRaw(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmAndComplete(); } }}
-                inputMode="numeric"
+                inputMode={isTablet ? 'none' : 'numeric'}
                 placeholder="e.g. 7812345678" />
               </div>
               <NumberPad label="Transaction number pad" value={refRaw} onChange={setRefRaw} disabled={p.submitting} />
@@ -286,7 +328,7 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
               <label htmlFor="checkout-customer" className="sr-only">Find customer</label>
               <Input className="border-2 rounded-xl text-2xl h-auto py-3 px-4"
                 id="checkout-customer"
-                autoFocus
+                autoFocus={!isTouch}
                 value={custQuery}
                 onChange={(e) => setCustQuery(e.target.value)}
                 placeholder="Type a name or phone number" />
@@ -346,17 +388,17 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
           {p.error && <FeedbackBanner className="text-lg">{p.error}</FeedbackBanner>}
           </fieldset>
           </div>
-          <footer className="friendly-checkout-footer relative shrink-0 border-t border-border p-4 bg-bg-surface grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-3">
+          <footer className={`friendly-checkout-footer relative shrink-0 border-t border-border p-4 bg-bg-surface grid gap-3 ${isTablet ? 'grid-cols-[3fr_2fr] md:grid-cols-[2fr_1fr]' : 'grid-cols-1 sm:grid-cols-[2fr_1fr]'}`}>
 
           <Button
             type="button"
             variant="primary"
             onClick={confirmAndComplete}
             disabled={!canConfirm || p.submitting}
-            className="h-auto min-h-20 rounded-2xl text-3xl font-bold"
+            className={`h-auto rounded-2xl text-3xl font-bold ${isTablet ? 'min-h-16' : 'min-h-20'}`}
           >
             {p.submitting ? 'Saving the sale…' : 'Complete sale'}
-            {p.keyboardShortcuts && <span aria-hidden className="hidden sm:inline-flex ml-1"><Kbd onAccent>F2</Kbd></span>}
+            {showKeys && <span aria-hidden className="hidden sm:inline-flex ml-1"><Kbd onAccent>F2</Kbd></span>}
           </Button>
           <Button
             type="button"
@@ -408,14 +450,15 @@ export function TouchCheckoutSheet(p: TouchCheckoutSheetProps): JSX.Element {
               <Input
                 aria-label="Cash received"
                 value={cashRaw}
-                onChange={(e) => setCashRaw(e.target.value)}
-                inputMode="decimal"
+                onChange={(e) => { setCashPristine(false); setCashRaw(e.target.value); }}
+                inputMode={isTablet ? 'none' : 'decimal'}
                 className="h-14 flex-1 text-3xl font-mono tnum text-right"
               />
-              <Button size="xl" className="text-base" onClick={() => setCashRaw(formatMoney(p.totalPesewas))}>
+              <Button size="xl" className="text-base" onClick={() => { setCashRaw(formatMoney(p.totalPesewas)); setCashPristine(true); }}>
                 Exact
               </Button>
             </div>
+            {suggestions}
             {change != null && change >= 0 && (
               <div className="text-text-secondary text-base">Change <span className="font-mono tnum text-text-primary text-xl">{formatMoneyWithCurrency(change)}</span></div>
             )}

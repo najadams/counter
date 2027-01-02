@@ -9,6 +9,7 @@ import { AppHeader } from '../components/AppHeader';
 import { formatMoney, parseCedisToPesewas } from '../../shared/lib/money';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
+import { useIsTablet } from '../hooks/useIsTouch';
 import { NumberPad } from '../components/friendly/NumberPad';
 import { TaskIllustration } from '../components/friendly/TaskIllustration';
 import VoidApprovalsScreen from './VoidApprovalsScreen';
@@ -19,6 +20,8 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 
 export default function OpenShiftScreen() {
+  // The number pad is on screen, so a tablet's own keyboard stays away.
+  const isTablet = useIsTablet();
   const [raw, setRaw] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +123,7 @@ export default function OpenShiftScreen() {
               id="friendly-opening-cash"
               ref={inputRef}
               type="text"
-              inputMode="decimal"
+              inputMode={isTablet ? 'none' : 'decimal'}
               value={raw}
               onChange={(e) => setRaw(e.target.value)}
               onKeyDown={onKeyDown}
@@ -142,7 +145,7 @@ export default function OpenShiftScreen() {
                 enterDisabled={!valid}
               />
             </div>
-            <p className="hidden sm:block text-base text-text-secondary text-center">Keyboard: type the amount, then press <span className="kbd">Enter</span> or <span className="kbd">F2</span>.</p>
+            <p className="key-hint hidden sm:block text-base text-text-secondary text-center">Keyboard: type the amount, then press <span className="kbd">Enter</span> or <span className="kbd">F2</span>.</p>
             {error && <FeedbackBanner className="text-lg">{error}</FeedbackBanner>}
           </section>
         ) : (

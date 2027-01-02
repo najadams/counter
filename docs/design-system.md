@@ -266,3 +266,25 @@ the app always has. Every dialog in the app now uses `Dialog` or `Sheet`;
 | 3 | Every dialog on `Dialog`/`Sheet`; quick picks; lucide icons; charts on tokens; panels as white cards | PR #11 |
 | 3b | Screens' buttons, fields and tables onto the components; `NavTab`; grey containers become cards; `@container` layouts for sale, home, reports and settings | PR #12 |
 | 4 | Motion: screen fade-in, dialog enter, cart line and total animation, disclosure reveal, report skeletons | This branch |
+
+## Tablets
+
+`useIsTablet()` (`src/renderer/hooks/useIsTouch.ts`) is a touch device at least
+520px wide whose screen's short side is 500px or more, including one with a pen
+or mouse. The sale screen then:
+
+- shows products and cart side by side in both orientations, each scrolling by
+  itself, with **Total and the pay button always on screen**;
+- gives the icon rail's room to selling; the menu button opens the named sidebar;
+- never brings up the tablet's own keyboard by itself. Quantities, cash and MoMo
+  numbers use on-screen pads (`inputMode="none"`, so attached keyboards still
+  type), and search focuses only when tapped, or when a paired scanner or
+  keyboard starts typing;
+- hides the Help button, whose subject is keys.
+
+Every screen hides key chips on a touch device (`<html data-touch>`, set by
+`markTouchDevice()`), though the keys still work. Put `key-hint` on a sentence
+that is only about keys; `data-keep-keys` keeps them, as in the key list.
+
+Targets are 44px or more. Check changes at 810×1080, 1080×810, 1024×768 and
+1024×600, 600×960 and 960×534; `?touch=1` turns touch on in a desktop browser, `?touch=0` off.

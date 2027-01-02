@@ -50,6 +50,7 @@ import { IntelligenceBriefPanel } from '../components/IntelligenceBriefPanel';
 import IntelligenceScreen from './IntelligenceScreen';
 import { useCart } from '../store/cart';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
+import { useIsTablet } from '../hooks/useIsTouch';
 import { HomeMenu, waitingItems, type HomeCounts } from '../components/HomeMenu';
 import { NumberPad } from '../components/friendly/NumberPad';
 import { TaskIllustration } from '../components/friendly/TaskIllustration';
@@ -61,6 +62,8 @@ import { useVocabulary } from '../store/business';
 type CountName = 'voids' | 'deposits' | 'stock' | 'staff' | 'variance' | 'bills' | 'orders';
 
 export default function HomeScreen({ onReactivate }: { onReactivate?: () => void } = {}) {
+  // The number pad is on screen, so a tablet's own keyboard stays away.
+  const isTablet = useIsTablet();
   const words = useVocabulary();
   const shiftId = useSession((s) => s.shiftId);
   const opening = useSession((s) => s.shiftOpeningCashPesewas);
@@ -394,7 +397,7 @@ export default function HomeScreen({ onReactivate }: { onReactivate?: () => void
                   </div>
                 </div>
                 <label htmlFor="friendly-closing-count" className="text-lg font-semibold">Money in the drawer (GHS)</label>
-                <Input className="border-2 rounded-xl text-5xl font-mono tnum text-right h-auto py-4 px-5" id="friendly-closing-count" type="text" inputMode="decimal" autoFocus value={counted}
+                <Input className="border-2 rounded-xl text-5xl font-mono tnum text-right h-auto py-4 px-5" id="friendly-closing-count" type="text" inputMode={isTablet ? 'none' : 'decimal'} autoFocus value={counted}
                   onChange={(e) => setCounted(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') void submitCountAndClose(); }}
                   disabled={closing} placeholder="0.00" />

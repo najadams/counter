@@ -9,6 +9,7 @@ import { AppHeader } from '../components/AppHeader';
 import { RecoveryResetModal } from '../components/RecoveryResetModal';
 import { FeedbackBanner } from '../components/FeedbackBanner';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
+import { useIsTablet } from '../hooks/useIsTouch';
 import { NumberPad } from '../components/friendly/NumberPad';
 import { TaskIllustration } from '../components/friendly/TaskIllustration';
 import { Button } from '../components/ui/button';
@@ -18,6 +19,8 @@ import { roleLabel } from '../lib/labels';
 interface Candidate { id: string; fullName: string; role: string }
 
 export default function LoginScreen() {
+  // The number pad is on screen, so a tablet's own keyboard stays away.
+  const isTablet = useIsTablet();
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [pin, setPin] = useState('');
@@ -139,7 +142,7 @@ export default function LoginScreen() {
               id="friendly-pin"
               ref={pinInputRef}
               type="password"
-              inputMode="numeric"
+              inputMode={isTablet ? 'none' : 'numeric'}
               autoComplete="off"
               maxLength={6}
               value={pin}
@@ -180,7 +183,7 @@ export default function LoginScreen() {
           <div className="eyebrow mb-4">Choose your worker profile</div>
           {loading && <div className="text-text-tertiary">Loading…</div>}
           {!loading && candidates.length === 0 && (
-            <div className="text-text-tertiary">No active workers. Run <span className="kbd">npm run db:reset</span> to seed dev fixtures.</div>
+            <div className="text-text-tertiary">No active workers. Run <span data-keep-keys><span className="kbd">npm run db:reset</span></span> to seed dev fixtures.</div>
           )}
           <ul className="flex flex-col gap-2">
             {candidates.map((c, i) => {
@@ -204,7 +207,7 @@ export default function LoginScreen() {
               );
             })}
           </ul>
-          <div className="hidden sm:block mt-4 text-text-tertiary text-xs">
+          <div className="key-hint hidden sm:block mt-4 text-text-tertiary text-xs">
             <span className="kbd">↑</span> <span className="kbd">↓</span> select worker
           </div>
         </section>
@@ -224,7 +227,7 @@ export default function LoginScreen() {
            
             placeholder="••••" />
           <div className="text-text-tertiary text-xs">
-            4–6 digits. <span className="kbd">Enter</span> to submit.
+            4–6 digits. <span className="key-hint"><span className="kbd">Enter</span> to submit.</span>
           </div>
           <Button variant="primary"
             type="button"

@@ -12,7 +12,7 @@
 //   F2              complete sale (when payment is ready)
 //   F9              go back to home
 
-import { ChevronDownIcon, CircleCheckIcon, FlashlightIcon, KeyboardIcon, PlusIcon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react';
+import { ChevronDownIcon, CircleCheckIcon, FlashlightIcon, KeyboardIcon, PlusIcon, ScanBarcodeIcon, Trash2Icon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BrowserMultiFormatOneDReader,
@@ -36,6 +36,7 @@ import {
 } from '../../shared/lib/constants';
 import { SupervisorPinModal } from '../components/SupervisorPinModal';
 import { TouchCheckoutSheet } from '../components/TouchCheckoutSheet';
+import { QuantityPadDialog } from '../components/QuantityPadDialog';
 import { QUICK_PICK_COUNT, QuickPicks, quickPickIndex } from '../components/QuickPicks';
 import { SaleKeysDialog } from '../components/SaleKeysDialog';
 import { FeedbackBanner } from '../components/FeedbackBanner';
@@ -43,7 +44,7 @@ import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
-import { useIsTouch } from '../hooks/useIsTouch';
+import { useIsTablet, useIsTouch } from '../hooks/useIsTouch';
 import { chimeSuccess, chimeWarning, flashBody } from '../lib/feedback';
 import { FRIENDLY_UI_ENABLED } from '../../shared/lib/buildFlags';
 import { TaskIllustration } from '../components/friendly/TaskIllustration';
@@ -169,7 +170,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   }
   function nextSale() {
     setCompletedInfo(null); setCompletedToast(null);
-    searchRef.current?.focus();
+    focusSearch();
   }
   async function persistSale(input: Parameters<typeof counter.completeSale>[0]) {
     try {
@@ -268,6 +269,10 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   }, [customer, channel, priceListsInUse]);
   const [showPaymentModal, setShowPaymentModal] = useState<PaymentMethod | null>(null);
   const isTouch = useIsTouch();
+  // Two panes, a pinned Total and number pads (docs/design-system.md, "Tablets").
+  const isTablet = useIsTablet();
+  const [quantityFor, setQuantityFor] = useState<CartLine | null>(null);
+  const [showCartOptions, setShowCartOptions] = useState(false);
   // The key list behind the header's Help button (F1).
   const [showKeys, setShowKeys] = useState(false);
   // The search side's scroll area; arrow keys keep the highlighted result in
@@ -292,7 +297,33 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   const checkoutSheetAvailable = isTouch || FRIENDLY_UI_ENABLED;
 
   const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { searchRef.current?.focus(); }, []);
+  // Ready for the next item. Not on a touch device: focus there brings up the
+  // on-screen keyboard over half the screen.
+  function focusSearch() {
+    if (isTouch) searchRef.current?.blur();
+    else searchRef.current?.focus();
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { focusSearch(); }, []);
+
+  // So on touch, typing goes to search from anywhere: a Bluetooth scanner or
+  // keyboard paired with the tablet works without tapping the box first.
+  useEffect(() => {
+    if (!isTouch) return;
+    function onType(e: KeyboardEvent) {
+      if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[data-counter-dialog]:not([data-closed])')) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.matches('input, textarea, select, [contenteditable]')) return;
+      const search = searchRef.current;
+      if (!search || search.matches(':disabled')) return;
+      // Selected, so a new scan replaces the last one instead of joining it.
+      search.focus();
+      search.select();
+    }
+    window.addEventListener('keydown', onType, true);
+    return () => window.removeEventListener('keydown', onType, true);
+  }, [isTouch]);
 
   // Push discount input to the cart store
   useEffect(() => {
@@ -316,7 +347,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(async () => {
-      const res = await counter.searchProducts(query, channel, 12);
+      const res = await counter.searchProducts(query, channel, isTouch ? 60 : 12);
       if (cancelled) return;
       if (res.success) {
         setHits(res.data.products);
@@ -324,7 +355,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       }
     }, 150);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [query, channel]);
+  }, [query, channel, isTouch]);
 
   function addProductHitToCart(hit: ProductHit) {
     addLine({
@@ -363,7 +394,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   const addQuickPick = useRef<(index: number) => void>(() => {});
   addQuickPick.current = (index: number) => {
     const pick = quickPicks[index];
-    if (pick && !submitLockRef.current) addProductHitToCart(pick);
+    if (pick && !submitLockRef.current) { addProductHitToCart(pick); if (isTouch) searchRef.current?.blur(); }
   };
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -448,7 +479,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       // The checkout sheet handles its own keys (and Esc must close it, not
       // clear the cart underneath).
       if (submitLockRef.current || submitting || document.querySelector('[data-counter-dialog]')) return;
-      if (showTouchSheet || showSplit || showCustomerPicker || swapUnitFor || needsDiscountSupervisor || showReceiptPrint || showBarcodeScanner || showEditSave) return;
+      if (showTouchSheet || showSplit || showCustomerPicker || swapUnitFor || needsDiscountSupervisor || showReceiptPrint || showBarcodeScanner || showEditSave || quantityFor) return;
       // Don't intercept while a modal is open and an input is focused
       if (showPaymentModal && document.activeElement?.tagName === 'INPUT') return;
 
@@ -468,7 +499,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showPaymentModal, showTouchSheet, showSplit, showCustomerPicker, swapUnitFor, needsDiscountSupervisor, showReceiptPrint, showBarcodeScanner, showEditSave, editing, submitting, paymentMethod, paymentReference, cashGiven, customer, lines.length, lastReceipt, unprinted, allowUnrecordedStock]);
+  }, [showPaymentModal, showTouchSheet, showSplit, showCustomerPicker, swapUnitFor, needsDiscountSupervisor, showReceiptPrint, showBarcodeScanner, showEditSave, quantityFor, editing, submitting, paymentMethod, paymentReference, cashGiven, customer, lines.length, lastReceipt, unprinted, allowUnrecordedStock]);
 
   useEffect(() => {
     if (!scrollHitIntoView.current) return;
@@ -562,7 +593,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     setHits([]);
     setShowPaymentModal(null);
     scheduleCompletionClear();
-    searchRef.current?.focus();
+    focusSearch();
   }
 
   function openEditSave() {
@@ -667,7 +698,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
     setHits([]);
     setShowPaymentModal(null);
     scheduleCompletionClear();
-    searchRef.current?.focus();
+    focusSearch();
   }
 
   // Barcode-scanner detection. USB scanners type ~ms-fast digit bursts
@@ -700,6 +731,8 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
       setHitIdx((i) => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      // Puts the on-screen keyboard away; the next scan starts afresh.
+      if (isTouch) e.currentTarget.blur();
       // If we just received a fast digit burst, try the barcode path first.
       if (burstLenRef.current >= 6) {
         burstLenRef.current = 0;
@@ -786,18 +819,20 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
   const receiptDialog = showReceiptPrint && lastReceipt && (
     <ReceiptPrintModal receipt={lastReceipt} onClose={() => setShowReceiptPrint(false)} />
   );
+  const cartOptionsInUse = discountRaw.trim() !== '' || discount > 0 || allowUnrecordedStock || error !== null;
+  const cartOptionsOpen = !isTablet || showCartOptions || cartOptionsInUse;
   return (
     // The cashier (often standing, in low warehouse light) reported text was
     // too small to read at a glance. `sale-type` runs this screen's type one
     // notch above the fluid scale on counter-PC widths (styles/index.css).
     // From lg up the screen is exactly the window's height and the search
     // side and the cart scroll separately; on a phone it is one long page.
-    <div className={`min-h-screen lg:h-dvh lg:overflow-hidden bg-bg-deep text-text-primary flex flex-col ${FRIENDLY_UI_ENABLED ? '' : 'sale-type'}`}>
+    <div className={`${isTablet ? 'h-dvh overflow-hidden' : 'min-h-screen lg:h-dvh lg:overflow-hidden'} bg-bg-deep text-text-primary flex flex-col ${FRIENDLY_UI_ENABLED ? '' : 'sale-type'}`}>
       <AppHeader
         subtitle={FRIENDLY_UI_ENABLED ? `Sell ${words.items}` : 'sale'}
         onBack={() => { if (!submitLockRef.current) onExit(); }}
         backDisabled={submitting}
-        actions={(FRIENDLY_UI_ENABLED || !isTouch) && (
+        actions={!isTablet && (FRIENDLY_UI_ENABLED || !isTouch) && (
           <Button
             size="sm"
             shortcut="F1"
@@ -829,13 +864,13 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
           Ringing paper receipt #{sourcePaperReceiptId.slice(-6)} — queue will update after sale is saved
         </div>
       )}
-      {/* One column on phones (LAN access), two panes on desktop. */}
-      <main className={`flex-1 grid grid-cols-1 gap-0 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] ${FRIENDLY_UI_ENABLED ? "lg:grid-cols-[3fr_2fr]" : "lg:grid-cols-[2fr_1fr]"}`}>
+      {/* One column on phones (LAN access), two panes on tablets and desktop. */}
+      <main className={isTablet ? 'flex-1 grid min-h-0 grid-cols-2 min-[700px]:grid-cols-[minmax(0,1fr)_minmax(20rem,40%)] grid-rows-[minmax(0,1fr)]' : `flex-1 grid grid-cols-1 gap-0 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] ${FRIENDLY_UI_ENABLED ? "lg:grid-cols-[3fr_2fr]" : "lg:grid-cols-[2fr_1fr]"}`}>
         <fieldset disabled={submitting} className="contents">
         {/* Left: search + results */}
-        <section className="@container border-b lg:border-b-0 lg:border-r border-border flex flex-col lg:min-h-0">
-          <div className={`${FRIENDLY_UI_ENABLED ? 'px-5 py-3' : 'px-6 py-4'} border-b border-border bg-bg-surface`}>
-            {FRIENDLY_UI_ENABLED && (
+        <section className={`@container border-border flex flex-col ${isTablet ? 'min-h-0 border-r' : 'border-b lg:border-b-0 lg:border-r lg:min-h-0'}`}>
+          <div className={`${FRIENDLY_UI_ENABLED ? 'px-5 py-3' : 'px-6 py-4'} ${isTablet ? '@max-sm:px-3' : ''} border-b border-border bg-bg-surface`}>
+            {FRIENDLY_UI_ENABLED && !isTablet && (
               <label htmlFor="sale-search" className="flex items-center gap-2.5 mb-2">
                 <TaskIllustration name="sell" size={40} />
                 <span className="text-xl font-semibold">Find {withArticle(words.item)}</span>
@@ -855,27 +890,35 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={searchKey}
-                placeholder={FRIENDLY_UI_ENABLED ? 'Name or barcode' : 'Search by SKU, name, or barcode...'}
+                aria-label={isTablet ? `Find ${withArticle(words.item)}` : undefined}
+                placeholder={isTablet ? `Find ${withArticle(words.item)}` : FRIENDLY_UI_ENABLED ? 'Name or barcode' : 'Search by SKU, name, or barcode...'}
                 className={FRIENDLY_UI_ENABLED
                   ? 'flex-1 h-14 border-2 rounded-xl px-4 text-xl'
                   : 'flex-1 h-12 px-4 text-lg'}
               />
+              {isTouch && query !== '' && (
+                <Button size="lg" className="min-h-12 w-14 shrink-0 px-0" aria-label="Clear search"
+                  onClick={() => { setQuery(''); searchRef.current?.blur(); }}>
+                  <XIcon aria-hidden="true" className="size-6" />
+                </Button>
+              )}
               {isTouch && (
-                <Button size="lg" className="shrink-0"
+                <Button size="lg" className={`shrink-0 ${isTablet ? '@max-sm:min-h-12 @max-sm:w-13 @max-sm:px-0' : ''}`}
                   type="button"
                   onClick={() => setShowBarcodeScanner(true)}
                  
                   aria-label="Scan barcode with camera"
                   title="Scan barcode">
-                  Scan
+                  {isTablet && <ScanBarcodeIcon aria-hidden="true" className="size-6 @sm:hidden" />}
+                  <span className={isTablet ? '@max-sm:hidden' : ''}>Scan</span>
                 </Button>
               )}
             </div>
           </div>
           {/* Quick picks and results scroll together under the search box. */}
-          <div ref={resultsRef} className="flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
-          {!editing?.quantitiesOnly && <QuickPicks picks={quickPicks} onPick={(i) => addQuickPick.current(i)} announceKeys={!isTouch} />}
-          <ul className="overflow-y-auto max-h-[45vh] lg:max-h-none lg:overflow-visible">
+          <div ref={resultsRef} className={isTablet ? 'flex flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain' : 'flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-y-auto'}>
+          {!editing?.quantitiesOnly && <QuickPicks picks={quickPicks} onPick={(i) => addQuickPick.current(i)} announceKeys={!isTouch} tablet={isTablet} />}
+          <ul className={isTablet ? undefined : 'overflow-y-auto max-h-[45vh] lg:max-h-none lg:overflow-visible'}>
             {hits.length === 0 && (
               <li className={FRIENDLY_UI_ENABLED ? 'px-5 py-5 text-lg text-text-secondary' : 'px-6 py-4 text-text-tertiary'}>{FRIENDLY_UI_ENABLED ? (query.trim() === '' ? `Type ${withArticle(words.item)} name above to find it.` : `No ${words.items} match. Check the spelling, or try fewer letters.`) : 'No products match.'}</li>
             )}
@@ -887,10 +930,11 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   {FRIENDLY_UI_ENABLED ? (
                     <button
                       type="button"
-                      onClick={() => { setHitIdx(i); addHitToCart(i); }}
+                      onClick={() => { setHitIdx(i); addHitToCart(i); if (isTouch) searchRef.current?.blur(); }}
                       aria-label={`Add ${p.name}, per ${p.defaultUnitName.toLowerCase()}, ${formatMoneyWithCurrency(p.unitPricePesewas)}`}
                       className={[
                         'w-full min-h-16 text-left px-5 py-2.5 flex items-center gap-3 border-b border-border',
+                        isTablet ? '@max-sm:px-3 @max-sm:gap-2' : '',
                         active ? 'bg-bg-elevated shadow-[inset_4px_0_0_rgb(var(--c-accent))]' : 'bg-bg-surface hover:bg-bg-elevated',
                       ].join(' ')}
                     >
@@ -898,7 +942,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                         <div className="text-lg font-semibold text-text-primary leading-snug wrap-break-word">{p.name}</div>
                         <div className="text-base text-text-secondary">
                           per {p.defaultUnitName.toLowerCase()}
-                          <span className={lowStock ? 'text-danger font-semibold' : ''}> · {p.unitsOnHand < 0 ? `${-p.unitsOnHand} units awaiting restock entry` : `${p.unitsOnHand} recorded in stock`}</span>
+                          <span className={lowStock ? 'text-danger font-semibold' : ''}> · {p.unitsOnHand < 0 ? `${-p.unitsOnHand} units awaiting restock entry` : <>{p.unitsOnHand} <span className={isTablet ? '@max-sm:hidden' : ''}>recorded </span>in stock</>}</span>
                         </div>
                       </div>
                       <div className="font-mono tnum text-xl font-semibold text-text-primary">{formatMoney(p.unitPricePesewas)}</div>
@@ -907,7 +951,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   ) : (
                   <button
                     type="button"
-                    onClick={() => { setHitIdx(i); addHitToCart(i); }}
+                    onClick={() => { setHitIdx(i); addHitToCart(i); if (isTouch) searchRef.current?.blur(); }}
                     className={[
                       'w-full text-left px-6 py-3 grid grid-cols-[1fr_auto_auto] gap-4 items-baseline border-b border-border',
                       active ? 'bg-bg-elevated' : 'bg-bg-surface hover:bg-bg-elevated',
@@ -931,11 +975,11 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
         </section>
 
         {/* Right: cart + totals + payment. One scroll area of its own. */}
-        <section className="flex flex-col bg-bg-surface lg:min-h-0 lg:overflow-y-auto">
-          <div className={`${FRIENDLY_UI_ENABLED ? 'px-5 py-3 gap-2.5' : 'px-6 py-4 gap-3'} border-b border-border flex flex-col`}>
-            <div className={FRIENDLY_UI_ENABLED ? 'text-xl font-semibold' : 'text-base font-semibold text-text-primary'}>Cart</div>
+        <section aria-label="Cart" className={`flex flex-col bg-bg-surface ${isTablet ? '@container min-h-0' : 'lg:min-h-0 lg:overflow-y-auto'}`}>
+          <div className={`${isTablet ? 'px-4 py-3 gap-2.5 @max-xs:px-3 short:py-1.5' : FRIENDLY_UI_ENABLED ? 'px-5 py-3 gap-2.5' : 'px-6 py-4 gap-3'} border-b border-border flex flex-col`}>
+            {!isTablet && <div className={FRIENDLY_UI_ENABLED ? 'text-xl font-semibold' : 'text-base font-semibold text-text-primary'}>Cart</div>}
             {!editing && (priceListsInUse || channel !== 'WALK_IN') && <div>
-              <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-secondary text-xs mb-1'}>{FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}</div>
+              {!isTablet && <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-secondary text-xs mb-1'}>{FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}</div>}
               <Segmented
                 label={FRIENDLY_UI_ENABLED ? 'Price type' : 'Channel'}
                 size={FRIENDLY_UI_ENABLED ? 'lg' : 'md'}
@@ -950,7 +994,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
               />
             </div>}
             {!editing && <div>
-              <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-secondary text-xs mb-1'}>Customer</div>
+              {!isTablet && <div className={FRIENDLY_UI_ENABLED ? 'text-sm text-text-secondary mb-1' : 'text-text-secondary text-xs mb-1'}>Customer</div>}
               {customer ? (
                 <div className="rounded-lg flex items-baseline justify-between gap-2 bg-bg-deep border border-border px-3 py-1.5">
                   <div className="min-w-0">
@@ -975,6 +1019,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   onClick={() => setShowCustomerPicker(true)}
                   className={FRIENDLY_UI_ENABLED
                     ? 'w-full min-h-11 px-4 py-2 border-2 border-border rounded-xl bg-bg-deep text-text-primary hover:bg-bg-elevated text-base text-left'
+                    : isTablet ? 'w-full min-h-11 px-4 py-2 border border-border rounded-lg bg-bg-deep text-text-primary text-base text-left'
                     : 'w-full px-3 py-1.5 border border-border bg-bg-deep text-text-primary hover:bg-bg-elevated text-xs text-left'}>
                   {FRIENDLY_UI_ENABLED ? '+ Add a customer (optional)' : '+ Attach customer (optional)'}
                 </button>
@@ -995,13 +1040,21 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
               </FeedbackBanner>
             )}
           </div>
-          <ul className="flex-1 overflow-y-auto max-h-[40vh] lg:max-h-none lg:overflow-visible">
+          <ul className={`flex-1 overflow-y-auto ${isTablet ? 'min-h-0 overscroll-contain' : 'max-h-[40vh] lg:max-h-none lg:overflow-visible'}`}>
             {lines.length === 0 && (
               <li className={FRIENDLY_UI_ENABLED ? 'px-5 py-5 text-lg text-text-secondary' : 'px-6 py-6 text-text-tertiary'}>{FRIENDLY_UI_ENABLED ? `The cart is empty. Tap ${withArticle(words.item)} to add it.` : 'Empty.'}</li>
             )}
             {/* LIFO: newest line at the top. Visual only — submit/receipt keep
                 scan order. Reverse a copy so the store array isn't mutated. */}
-            {[...lines].reverse().map((l) => FRIENDLY_UI_ENABLED ? (
+            {[...lines].reverse().map((l) => isTablet ? (
+              <TabletCartLine key={`${l.productId}:${l.unitId}`} line={l} canSetPrice={canSetPrice}
+                canSwapUnit={!editing?.quantitiesOnly}
+                onBump={(delta) => bumpQuantity(l.productId, delta, l.unitId)}
+                onQuantity={() => setQuantityFor(l)}
+                onSwapUnit={() => setSwapUnitFor({ productId: l.productId, unitId: l.unitId })}
+                onSetPrice={(pesewas) => setLinePrice(l.productId, l.unitId, pesewas)}
+                onRemove={() => removeLine(l.productId, l.unitId)} />
+            ) : FRIENDLY_UI_ENABLED ? (
               <li key={`${l.productId}:${l.unitId}`} className="px-5 py-3 border-b border-border animate-cart-line-in">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-lg font-semibold text-text-primary wrap-break-word min-w-0">{l.name}<EditNote line={l} /></span>
@@ -1093,7 +1146,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             ))}
           </ul>
 
-          <div className={`border-t border-border ${FRIENDLY_UI_ENABLED ? 'px-5 py-3' : 'px-6 py-4'} flex flex-col gap-2`}>
+          <div className={`border-t border-border ${isTablet ? 'shrink-0 px-4 py-3 shadow-card @max-xs:px-3 short:gap-0 short:py-1.5' : FRIENDLY_UI_ENABLED ? 'px-5 py-3' : 'px-6 py-4'} flex flex-col gap-2`}>
             {editing && edit ? (<>
               <Row label="Was" value={formatMoney(editing.totalPesewas)} />
               {FRIENDLY_UI_ENABLED ? (
@@ -1118,11 +1171,23 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                 Cancel edit
               </Button>
             </>) : (<>
+            {/* On a tablet the discount and restock boxes fold away so the cart
+                keeps the room. They stay open while in use, and open when a
+                sale is refused, since the fix is often one of them. */}
+            {isTablet && !cartOptionsInUse && (
+              <Button variant="ghost" className="min-h-11 justify-between px-1 text-base" aria-expanded={showCartOptions}
+                onClick={() => setShowCartOptions((open) => !open)}>
+                Discount or restock
+                <ChevronDownIcon aria-hidden="true" className={`size-5 transition-transform ${showCartOptions ? 'rotate-180' : ''}`} />
+              </Button>
+            )}
+            {/* Scrolls by itself on a short tablet, so Total and pay stay put. */}
+            {cartOptionsOpen && (<div className={isTablet ? 'flex max-h-[26dvh] flex-col gap-2 overflow-y-auto' : 'contents'}>
             <Row label="Subtotal" value={formatMoney(subtotal)} />
 
             <div className="grid grid-cols-[1fr_2fr] gap-2 items-baseline">
               <span className="text-text-secondary text-sm">Discount</span>
-              <Input className="font-mono tnum text-right h-8 px-2"
+              <Input aria-label="Discount" inputMode="decimal" className={`font-mono tnum text-right px-2 ${isTablet ? 'h-11 text-lg' : 'h-8'}`}
                 value={discountRaw}
                 onChange={(e) => setDiscountRaw(e.target.value)}
                 placeholder="0.00" />
@@ -1130,7 +1195,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             {discount > 0 && (
               <div className="grid grid-cols-[1fr_2fr] gap-2 items-baseline">
                 <span className="text-text-secondary text-sm">Reason</span>
-                <Input className="h-8 px-2"
+                <Input aria-label="Discount reason" className={`px-2 ${isTablet ? 'h-11 text-base' : 'h-8'}`}
                   value={discountReason}
                   onChange={(e) => setDiscountReason(e.target.value)}
                   placeholder="why? (e.g. regular customer)" />
@@ -1146,6 +1211,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                 <small className="block text-xs text-text-secondary">The goods are here. Record the full delivery later; earlier sales will already be deducted.</small>
               </span>
             </label>
+            </div>)}
             {discount > 0 && (() => {
               const limit = Math.max(Math.floor((subtotal * DISCOUNT_PERCENT_THRESHOLD_BPS) / 10000), DISCOUNT_ABS_THRESHOLD_PESEWAS);
               return discount > limit ? (
@@ -1155,9 +1221,9 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
               ) : null;
             })()}
             {FRIENDLY_UI_ENABLED ? (
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 mt-1 pt-2 border-t-2 border-border">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 mt-1 pt-2 border-t-2 border-border short:mt-0 short:pt-1">
                 <span className="text-xl font-semibold">Total</span>
-                <span key={total} className="inline-block font-mono tnum text-3xl font-bold text-accent whitespace-nowrap animate-value-bump">{formatMoneyWithCurrency(total)}</span>
+                <span key={total} className="inline-block font-mono tnum text-3xl @max-xs:text-2xl font-bold text-accent whitespace-nowrap animate-value-bump">{formatMoneyWithCurrency(total)}</span>
               </div>
             ) : (
             <Row label="TOTAL" value={formatMoney(total)} large />
@@ -1171,7 +1237,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
               </div>
             )}
 
-            {paymentMethod && (
+            {paymentMethod && !isTablet && (
               <div className="text-text-secondary text-xs mt-2">
                 Payment: <span className="text-text-primary">{paymentMethod}</span>
                 {paymentMethod.startsWith('MOMO_') && paymentReference && (
@@ -1192,11 +1258,12 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   type="button"
                   onClick={() => { if (FRIENDLY_UI_ENABLED) openPayment('CASH'); else if (lines.length > 0) setShowTouchSheet(true); }}
                   disabled={lines.length === 0 || submitting}
-                  className="mt-2 min-h-16 w-full flex items-center justify-center gap-3 rounded-2xl bg-accent text-ink text-xl font-bold whitespace-nowrap px-3 hover:bg-accent-light disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="mt-2 min-h-16 short:mt-1 short:min-h-12 w-full flex items-center justify-center gap-3 rounded-2xl bg-accent text-ink text-xl font-bold whitespace-nowrap px-3 hover:bg-accent-light disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <TaskIllustration name="cash" size={40} />
                   Take payment
                 </button>
+                {!isTablet && (<>
                 <div className="mt-1 text-sm text-text-secondary">Or choose with the keyboard:</div>
                 <div className="grid grid-cols-3 gap-2">
                   <PayBtn label="Cash" hot="F4" illustration="cash" onClick={() => openPayment('CASH')} active={paymentMethod === 'CASH'} />
@@ -1210,7 +1277,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
                   <TaskIllustration name="split" size={28} />
                   Split payment
                 </Button>
-
+                </>)}
               </>
             ) : isTouch ? (
               <Button variant="primary" size="lg" className="text-lg rounded-lg mt-2"
@@ -1380,7 +1447,7 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             void (async () => {
               await addBarcodeToCart(code);
               setShowBarcodeScanner(false);
-              searchRef.current?.focus();
+              focusSearch();
             })();
           }}
         />
@@ -1399,6 +1466,11 @@ export default function SaleScreen({ onExit }: { onExit: () => void }) {
             setShowCustomerPicker(false);
           }}
         />
+      )}
+      {quantityFor && (
+        <QuantityPadDialog name={quantityFor.name} unitName={quantityFor.unitName} quantity={quantityFor.quantity}
+          onCommit={(n) => setQuantity(quantityFor.productId, n, quantityFor.unitId)}
+          onClose={() => setQuantityFor(null)} />
       )}
       {swapUnitFor && (
         <UnitSwapModal
@@ -1815,8 +1887,8 @@ function QuantityInput({
 // founder clicks it to type another price, up or down. Enter keeps it, Esc
 // cancels, and blank goes back to the catalog price. A changed price is
 // marked so nobody mistakes it for the catalog's.
-function LinePrice({ line, canSet, onSet, large = false }: {
-  line: CartLine; canSet: boolean; onSet: (pesewas: number | null) => void; large?: boolean;
+function LinePrice({ line, canSet, onSet, large = false, tablet = false }: {
+  line: CartLine; canSet: boolean; onSet: (pesewas: number | null) => void; large?: boolean; tablet?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [raw, setRaw] = useState('');
@@ -1833,7 +1905,7 @@ function LinePrice({ line, canSet, onSet, large = false }: {
   if (!editing) {
     return (
       <button type="button"
-        className={`${large ? 'min-h-12 text-base' : ''} text-text-secondary underline decoration-dotted underline-offset-4 hover:text-text-primary`}
+        className={`${large ? 'min-h-12 text-base' : tablet ? 'min-h-11 pr-3' : ''} text-text-secondary underline decoration-dotted underline-offset-4 hover:text-text-primary`}
         aria-label={`Change price of ${line.name}, now ${formatMoney(line.unitPricePesewas)} each`}
         onClick={() => { setRaw(formatMoney(line.unitPricePesewas).replace(/,/g, '')); setBad(false); setEditing(true); }}>
         {shown}
@@ -1861,9 +1933,45 @@ function LinePrice({ line, canSet, onSet, large = false }: {
           if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commit(); }
           else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditing(false); }
         }}
-        className={`font-mono tnum text-text-primary text-right bg-bg-input border focus:border-accent focus:outline-hidden ${bad ? 'border-danger' : 'border-border-strong'} ${large ? 'w-24 h-12 text-xl rounded-xl border-2 px-2' : 'w-20 px-1 py-0.5'}`}
+        className={`font-mono tnum text-text-primary text-right bg-bg-input border focus:border-accent focus:outline-hidden ${bad ? 'border-danger' : 'border-border-strong'} ${large || tablet ? 'w-24 h-12 text-xl rounded-xl border-2 px-2' : 'w-20 px-1 py-0.5'}`}
       />
     </span>
+  );
+}
+
+/** A cart line for fingers: every target is 44px or more, and a line is two
+ *  short rows, so four or five fit above the pinned Total. */
+function TabletCartLine({ line: l, canSetPrice, canSwapUnit, onBump, onQuantity, onSwapUnit, onSetPrice, onRemove }: {
+  line: CartLine; canSetPrice: boolean; canSwapUnit: boolean;
+  onBump: (delta: number) => void; onQuantity: () => void; onSwapUnit: () => void;
+  onSetPrice: (pesewas: number | null) => void; onRemove: () => void;
+}) {
+  return (
+    <li className="relative px-4 py-2.5 border-b border-border animate-cart-line-in @max-xs:px-3">
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0 text-base font-semibold leading-snug text-text-primary wrap-break-word">{l.name}<EditNote line={l} /></span>
+        <span key={l.quantity} className="shrink-0 inline-block font-mono tnum text-lg font-semibold leading-snug animate-value-bump">{formatMoney(l.unitPricePesewas * l.quantity)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 text-sm text-text-secondary @max-xs:min-h-11 @max-xs:pr-11">
+        <LinePrice line={l} canSet={canSetPrice} onSet={onSetPrice} tablet />
+        {l.appliedTierId && l.appliedTierMinQuantity != null && (
+          <span className="bg-accent-dim text-ink px-2 py-0.5 rounded text-xs">bulk price</span>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5 mt-1">
+        <Button className="size-11 min-h-11 px-0 rounded-xl text-2xl" onClick={() => onBump(-1)} aria-label={`One less ${l.name}`}>−</Button>
+        <Button className="h-11 min-h-11 min-w-12 px-2 rounded-xl bg-bg-input font-mono text-xl tnum" onClick={onQuantity} aria-label={`How many ${l.name}, now ${l.quantity}`}>{l.quantity}</Button>
+        <Button className="size-11 min-h-11 px-0 rounded-xl text-2xl" onClick={() => onBump(1)} aria-label={`One more ${l.name}`}>+</Button>
+        {canSwapUnit ? (
+          <Button className="h-11 min-h-11 min-w-0 shrink px-2 gap-0.5 rounded-xl text-base" onClick={onSwapUnit} aria-label={`Change unit of ${l.name}, now ${l.unitName.toLowerCase()}`}>
+            <span className="truncate">{l.unitName.toLowerCase()}</span><ChevronDownIcon aria-hidden="true" />
+          </Button>
+        ) : <span className="min-w-0 truncate px-1 text-base text-text-secondary">{l.unitName.toLowerCase()}</span>}
+        <Button variant="ghost" className="ml-auto size-11 min-h-11 px-0 rounded-xl @max-xs:absolute @max-xs:right-1.5 @max-xs:bottom-15" onClick={onRemove} aria-label={`Remove ${l.name}`}>
+          <Trash2Icon aria-hidden="true" className="size-5" />
+        </Button>
+      </div>
+    </li>
   );
 }
 
