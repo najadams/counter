@@ -21,7 +21,7 @@ import {
 import { logAudit } from '../db/audit.js';
 import { getPaymentSettings } from './paymentSettings.js';
 import { getTaxBalanceAsOf } from './reports.js';
-import { VAT_ENABLED } from '../../shared/lib/vat.js';
+import { VAT_ENABLED, inclusiveBaseSql } from '../../shared/lib/vat.js';
 
 export type ReportBasis = 'ACCRUAL' | 'CASH';
 
@@ -167,6 +167,23 @@ function legacyAccrual(
       WHERE s.location_id = ? AND s.voided = 0
         AND s.created_at >= ? AND s.created_at < ?`,
   ).get(locationId, fromISO, toExclusiveISO) as { cogs: number };
+  // Returned goods count against the day they came back, rounded per return and
+  // per line exactly as the daily summary does. Voided sales are left out above
+  // and can't have a return (nor a returned sale be voided), so nothing is taken
+  // off twice.
+  const netOfTax = (expr: string) => (VAT_ENABLED ? inclusiveBaseSql(expr) : expr);
+  const returns = db.prepare(
+    `SELECT COALESCE(SUM(${netOfTax('total_refund_pesewas')}), 0) AS netRefund
+       FROM customer_returns
+      WHERE location_id = ? AND created_at >= ? AND created_at < ?`,
+  ).get(locationId, fromISO, toExclusiveISO) as { netRefund: number };
+  const returnedCost = db.prepare(
+    `SELECT COALESCE(SUM(${netOfTax('sm.total_value_pesewas')}), 0) AS cost
+       FROM customer_return_lines crl
+       JOIN customer_returns cr ON cr.id = crl.return_id
+       JOIN stock_movements sm ON sm.id = crl.stock_movement_id
+      WHERE cr.location_id = ? AND cr.created_at >= ? AND cr.created_at < ?`,
+  ).get(locationId, fromISO, toExclusiveISO) as { cost: number };
   const legacyExpenses = db.prepare(
     `SELECT category, COALESCE(SUM(amount_pesewas), 0) AS amountPesewas
        FROM petty_cash_expenses
@@ -211,8 +228,8 @@ function legacyAccrual(
   ).get(fromISO, toExclusiveISO) as { income: number };
 
   return {
-    netSales: sales.netSales,
-    cogs: cogs.cogs,
+    netSales: sales.netSales - returns.netRefund,
+    cogs: cogs.cogs - returnedCost.cost,
     deliveryIncome: delivery.income,
     otherIncome: 0,
     operatingExpenses: Array.from(expenseMap.entries())

@@ -1144,7 +1144,8 @@ the owner settles that by counting the account. Verify with
 
 Revenue and margin in the daily summary, Overview, Sales and Margin reports are
 **net of customer returns**, dated the day of the return. The daily summary shows
-the returns and the cash paid back. Refunds used to be recorded as cash drops
+the returns and the cash paid back. Profit before the books start (§18) is net of
+them the same way (`legacyAccrual`, `tests/legacy-profit-returns.test.ts`). Refunds used to be recorded as cash drops
 (notes `customer-refund:…`); those old rows stay as they were.
 
 **Stock and returns guards** (`docs/reviews/2026-09-20-restock-and-return-safety.md`).
