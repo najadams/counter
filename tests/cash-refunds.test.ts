@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { runMigrations } from '../src/main/db/migrations';
 import { runSeed } from '../src/main/db/seed';
 import { PIN_BCRYPT_ROUNDS } from '../src/shared/lib/constants';
+import { VAT_ENABLED } from '../src/shared/lib/vat';
 import { computeAndCloseShift, openShift, submitClosingCount } from '../src/main/services/shifts';
 import { completeSale } from '../src/main/services/sales';
 import { createSaleVoidRequest, reviewSaleVoidRequest } from '../src/main/services/voids';
@@ -157,6 +158,10 @@ describe('void refunds come out of the drawer that pays them', () => {
   });
 });
 
+// Profit figures leave the 20% tax out in the VAT build, rounded per sale and per
+// return; takings, refunds and drawer cash always include it.
+const net = (gross: number) => (VAT_ENABLED ? Math.round(gross / 1.2) : gross);
+
 describe('customer returns', () => {
   it('a cash refund is taken out of the drawer and out of the day’s figures', async () => {
     const till = open(AMA, 1000);
@@ -178,9 +183,11 @@ describe('customer returns', () => {
 
     const cost = (db.prepare("SELECT cost_price_pesewas AS c FROM products WHERE id = ?").get(star) as { c: number }).c;
     const summary = generateDailySummary(db, { date: new Date().toISOString().slice(0, 10), locationId: L, workerId: SUP, deviceId: D });
-    expect(summary.totalRevenuePesewas).toBe(4000);
-    expect(summary.totalCostOfGoodsSoldPesewas).toBe(5 * cost);
-    expect(summary.grossMarginPesewas).toBe(4000 - 5 * cost);
+    const revenue = net(8000) - net(4000);
+    const cogs = net(10 * cost) - net(5 * cost);
+    expect(summary.totalRevenuePesewas).toBe(revenue);
+    expect(summary.totalCostOfGoodsSoldPesewas).toBe(cogs);
+    expect(summary.grossMarginPesewas).toBe(revenue - cogs);
     expect(summary.totalReturnsPesewas).toBe(4000);
     expect(summary.numReturns).toBe(1);
     expect(summary.cashRefundedPesewas).toBe(4000);
@@ -209,8 +216,9 @@ describe('customer returns', () => {
 
     const margin = getMarginReport(db, { actorWorkerId: SUP, fromDate: today, toDate: today });
     const row = margin.byProduct.find((p) => p.productId === star)!;
-    expect(row).toMatchObject({ unitsSold: 5, revenuePesewas: 4000, cogsPesewas: 5 * cost });
-    expect(margin.totalRevenuePesewas).toBe(4000);
-    expect(margin.byCategory.find((c) => c.category === row.category)!.revenuePesewas).toBe(4000);
+    const revenue = net(8000) - net(4000);
+    expect(row).toMatchObject({ unitsSold: 5, revenuePesewas: revenue, cogsPesewas: net(10 * cost) - net(5 * cost) });
+    expect(margin.totalRevenuePesewas).toBe(revenue);
+    expect(margin.byCategory.find((c) => c.category === row.category)!.revenuePesewas).toBe(revenue);
   });
 });
