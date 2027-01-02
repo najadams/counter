@@ -1383,7 +1383,6 @@ export interface CustomerRecordPaymentRequest {
   paymentReference?: string | null;
   allocations?: Array<{ saleId: string; amountPesewas: number }>;
   notes?: string | null;
-  shiftId?: string | null;
 }
 export interface CustomerRecordPaymentResponse {
   paymentId: string;

@@ -1128,6 +1128,20 @@ used by shift close, cash drops, "Cash in tills" and the position report). So a
 refund for a sale from an earlier shift, or from another till, doesn't show as a
 shortage on the wrong cashier.
 
+A customer paying a debt in cash puts it in a drawer too. The main process picks
+the shift (`shiftForCustomerCash` in `tillCash.ts`): the worker's own, else the one
+open shift, so an owner taking the money at the cashier's till is covered. With
+several open and none their own, it is refused. Before this fix (v0.4.17 and
+earlier) these payments named no shift, and the cashier looked over at close.
+
+Once the books run (§18), a till counted short or over at close is posted to them
+(`postShiftVarianceIfActive` in `ledger.ts`, *Cash over or short*), so the till's
+balance and the profit follow the count. If the owner counted that till in Reports
+during the shift, only what still differs is posted. An uncounted close (§23)
+posts nothing. An opening count that doesn't match the books isn't posted either;
+the owner settles that by counting the account. Verify with
+`npx vitest --run tests/tillCashGaps.test.ts`.
+
 Revenue and margin in the daily summary, Overview, Sales and Margin reports are
 **net of customer returns**, dated the day of the return. The daily summary shows
 the returns and the cash paid back. Refunds used to be recorded as cash drops

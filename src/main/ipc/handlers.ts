@@ -1382,7 +1382,8 @@ export function registerSession8Handlers(
     wrap<CustomerRecordPaymentRequest, CustomerRecordPaymentResponse>(
       (req) => {
         const w = requireWorker();
-        return recordCustomerPayment(db, { ...req, workerId: w.workerId, deviceId });
+        // The service works out whose drawer cash went into; a client can't name one.
+        return recordCustomerPayment(db, { ...req, shiftId: null, workerId: w.workerId, deviceId });
       },
       IPC_CHANNELS_S8.CUSTOMER_RECORD_PAYMENT,
     ),

@@ -15,6 +15,7 @@ import { DEFAULT_LOCATION_ID } from '../../shared/lib/constants.js';
 import { assertNotSealed } from './periods.js';
 import { postCustomerPaymentIfActive } from './ledger.js';
 import { maybeOpenCustomerBalanceVarianceCase } from './varianceCases.js';
+import { shiftForCustomerCash } from './tillCash.js';
 import { settlePromisesForPayment } from './debtPromises.js';
 
 export interface CustomerOverview {
@@ -293,6 +294,7 @@ export interface RecordPaymentInput {
   /** Optional manual allocation. If omitted, FIFO-allocates oldest first. */
   allocations?: Array<{ saleId: string; amountPesewas: number }>;
   notes?: string | null;
+  /** Left out, cash goes to the worker's own open shift, or the only one open. */
   shiftId?: string | null;
   workerId: string;
   deviceId: string;
@@ -336,6 +338,10 @@ export function recordCustomerPayment(
     .prepare('SELECT id, current_balance_pesewas FROM customers WHERE id = ? AND deleted_at IS NULL')
     .get(input.customerId) as { id: string; current_balance_pesewas: number } | undefined;
   if (!cust) throw new Error(`recordCustomerPayment: customer ${input.customerId} not found`);
+
+  // Cash goes into a drawer, so that drawer has to expect it (drawerCash.ts).
+  const shiftId = input.shiftId
+    ?? (input.paymentMethod === 'CASH' ? shiftForCustomerCash(db, input.workerId, DEFAULT_LOCATION_ID) : null);
 
   const openSales = listOpenSalesForCustomer(db, input.customerId);
 
@@ -390,7 +396,7 @@ export function recordCustomerPayment(
     ).run(
       paymentId, input.customerId, input.amountPesewas,
       input.paymentMethod, input.paymentReference ?? null,
-      now, input.workerId, input.shiftId ?? null,
+      now, input.workerId, shiftId,
       input.notes ?? null,
       input.workerId, input.workerId, input.deviceId,
     );

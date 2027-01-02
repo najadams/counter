@@ -208,7 +208,7 @@ export function TradingMoneyCard({ data }: { data: ManagementIncomeStatementResp
       : `Trading paid out ${money(-left)} more than it brought in.`}>
       <Sum
         lines={[
-          { label: 'Customers paid you', amountPesewas: c.customerCashReceivedPesewas, always: true, help: 'For sales now, and for old debts.' },
+          { label: 'Customers paid you', amountPesewas: c.customerCashReceivedPesewas, always: true, help: 'For sales now, and for old debts, less cash given back for returned goods.' },
           { label: 'You paid suppliers', amountPesewas: -c.inventoryCashPaidPesewas, always: true },
           { label: 'You paid running costs', amountPesewas: -c.operatingExpensesPaidPesewas, always: true },
           { label: 'You paid tax', amountPesewas: -c.taxPaidPesewas },

@@ -201,12 +201,14 @@ export function generateDailySummary(
     )
     .get(locationId, dayStart, next) as { total: number };
 
-  // Credit collected (customer_payments on this day)
+  // Credit collected: money customers paid on this day. RETURN_CREDIT rows are
+  // goods brought back against a debt, not money.
   const creditCollectedRow = db
     .prepare(
       `SELECT COALESCE(SUM(amount_pesewas), 0) AS total
          FROM customer_payments
-         WHERE received_at >= ? AND received_at < ?`,
+         WHERE received_at >= ? AND received_at < ?
+           AND payment_method != 'RETURN_CREDIT'`,
     )
     .get(dayStart, next) as { total: number };
 
